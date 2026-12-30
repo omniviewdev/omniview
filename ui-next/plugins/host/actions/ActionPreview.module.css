@@ -31,7 +31,7 @@
 
   .value {
     padding-inline: var(--ov-spacing-4);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-small);
     background: var(--ov-fill-quiet);
   }
 }

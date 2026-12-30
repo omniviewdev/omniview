@@ -102,6 +102,7 @@ export function SourceWorkbench({ page, actionsFor, onAdd, onSaved, late }: Prop
       data-row={key}
       className={styles.row}
       aria-current={current ? 'true' : undefined}
+      data-ov-chosen={current ? '' : undefined}
       onClick={() => {
         // Leaving the steps forgets a typed secret, as it does in the other layout.
         if (adding) {
@@ -160,7 +161,7 @@ export function SourceWorkbench({ page, actionsFor, onAdd, onSaved, late }: Prop
       grows="detail"
       chosen={chosen}
       list={
-        <div ref={list} className={styles.list}>
+        <div ref={list} className={styles.list} data-ov-chooser="">
           {sources.length < SEARCH_FROM ? null : (
             <div className={styles.search}>
               <SearchField

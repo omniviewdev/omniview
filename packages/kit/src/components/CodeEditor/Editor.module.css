@@ -94,11 +94,6 @@
     block-size: 28px;
   }
 
-  .phaseIcon:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 2px;
-  }
-
   :where(:root:not([data-ov-motion='reduced'])) .phaseIcon > svg[data-ov-editor-loading='true'] {
     animation: editorLoading 1.2s linear infinite;
   }

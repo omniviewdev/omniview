@@ -30,11 +30,11 @@
     block-size: auto;
   }
 
-  /* A box of its own: an edge and the control radius, with the rows inside it. */
+  /* A box of its own: a quiet fill and the control radius, with the rows inside it. */
   .root[data-ov-surface='bordered'] {
-    border: 1px solid var(--ov-border-control);
-    border-radius: var(--ov-radius-control);
-    background-color: var(--ov-fill);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
+    background-color: var(--ov-fill-quiet);
   }
 
   .search {
@@ -113,13 +113,8 @@
     background-color: var(--ov-hover);
   }
 
-  .row:focus {
-    outline: 0;
-  }
-
   .row:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .disclosure {

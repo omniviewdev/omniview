@@ -64,7 +64,6 @@
     overflow: hidden;
     isolation: isolate;
     cursor: grab;
-    outline: none;
     touch-action: none;
   }
 
@@ -75,8 +74,7 @@
   }
 
   .viewport:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .viewport[data-ov-over='edge'],
@@ -135,7 +133,7 @@
     overflow: auto;
     padding: var(--ov-spacing-8);
     border: 1px solid var(--ov-border-popup);
-    border-radius: var(--ov-radius-group);
+    border-radius: var(--ov-radius-floating);
     box-shadow: var(--ov-shadow-tooltip);
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-16);
@@ -167,8 +165,7 @@
   }
 
   .member:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .choicePages {

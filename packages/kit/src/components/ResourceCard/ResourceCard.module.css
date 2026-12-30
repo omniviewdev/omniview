@@ -1,7 +1,6 @@
 @layer ov.components {
-  /* The one resource card (the mock's `.resource-card`, design 14 K1): a 12 px inset inside a 1 px edge with a 4 px radius, and up to three bands 8 px
-     apart: the identity, the facts, the commands. The edge is one private property that a tone sets, so a state never repeats a colour; only the edge
-     changes with the tone, the footer's rule stays subtle.
+  /* The one resource card (the mock's `.resource-card`, design 14 K1): a 12 px inset on a quiet fill with the radius of a group, and up to three bands 8 px
+     apart: the identity, the facts, the commands. A tone changes the fill and nothing else.
 
      The card is two boxes. The root draws the edge and nothing contains it; the body inside the edge holds the inset, the bands and the containment. A
      contained box (layout and paint, and so every `content-visibility: auto` box) is painted from a rounded origin and keeps its fractional width, so in
@@ -16,17 +15,14 @@
      in the room it has. Layout containment makes a subgrid an ordinary grid, so this column stands in for it. A card as tall as its contents has no room to
      spare and is the plain column. Nothing in the body changes the page around it. */
   .root {
-    --_edge: var(--ov-border-subtle);
-
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
     width: 100%;
     min-width: 0;
     margin: 0;
-    border: 1px solid var(--_edge);
-    border-radius: var(--ov-radius-control);
-    background-color: transparent;
+    border-radius: var(--ov-radius-group);
+    background-color: var(--ov-fill-quiet);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);
@@ -55,11 +51,11 @@
   }
 
   .root[data-ov-tone='warning'] {
-    --_edge: var(--ov-warning-border);
+    background-color: var(--ov-warning-bg);
   }
 
   .root[data-ov-tone='error'] {
-    --_edge: var(--ov-error-border);
+    background-color: var(--ov-error-bg);
   }
 
   /* The identity is three columns, a lead, the title and a status, with the muted line under the title: a column that has nothing in it is 0 wide,
@@ -145,7 +141,7 @@
 
   .label {
     color: var(--ov-fg-muted);
-    font-size: var(--ov-fs-12);
+    font-size: var(--ov-fs-13);
   }
 
   .value {

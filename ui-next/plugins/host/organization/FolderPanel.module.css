@@ -16,7 +16,7 @@
     margin: 0;
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
     border: 0;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
     background-color: transparent;
     color: var(--ov-fg);
     font: inherit;
@@ -31,8 +31,7 @@
   }
 
   .line:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .name {

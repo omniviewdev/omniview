@@ -64,7 +64,7 @@
     align-items: start;
     box-sizing: border-box;
     min-inline-size: 0;
-    min-block-size: 40px;
+    min-block-size: var(--ov-height-40);
     /* The dismiss control sits 4 px into the 8 and 12 px insets: the box pads that much less at the top and the end, and the glyph and the text take the 4 back at the top. */
     padding-block: var(--ov-spacing-4) var(--ov-spacing-8);
     padding-inline: var(--ov-spacing-12) var(--ov-spacing-8);
@@ -94,13 +94,8 @@
     }
   }
 
-  .toast:focus {
-    outline: 0;
-  }
-
   .toast:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .glyph {
@@ -175,7 +170,7 @@
     min-inline-size: 0;
     overflow: hidden;
     color: var(--ov-fg-muted);
-    font-size: var(--ov-fs-12);
+    font-size: var(--ov-fs-13);
     line-height: var(--ov-lh-16);
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;

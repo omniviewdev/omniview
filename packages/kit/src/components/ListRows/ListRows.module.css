@@ -195,7 +195,7 @@
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the row padding is the density token (4 px, 3 px compact) */
     padding: var(--ov-row-pad) 0;
     border: 0;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
     background-color: transparent;
     color: inherit;
     font: inherit;
@@ -268,14 +268,16 @@
     text-decoration: none;
   }
 
-  .row > [data-ov-action][aria-pressed='true'] {
-    background-color: var(--ov-selection-quiet);
+  .row > [data-ov-action][data-ov-chosen] {
+    background-color: var(--ov-chosen-fill);
+    background-image: var(--_ov-selection-indicator, none);
+    color: var(--ov-fg);
   }
 
   .row > [data-ov-action]:focus-visible,
   .row > [data-ov-action='link']:has(> .text > [data-ov-stretch]:focus-visible) {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline: var(--ov-focus-ring-width) solid var(--ov-focus-ring);
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* Unavailable: the text is disabled, the row stays focusable and the pointer is the platform's, with no hover. */

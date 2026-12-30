@@ -525,6 +525,7 @@ export function PaletteSurface() {
             data-fixed-columns={fixedColumns ? '' : undefined}
             id={listId}
             role="listbox"
+            data-ov-chooser="always"
             aria-label={sources ? 'Sources' : 'Results'}
             aria-busy={!state.frameCurrent}
             onClick={onListClick}

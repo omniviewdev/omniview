@@ -87,8 +87,9 @@
     margin: 0;
     padding: var(--ov-spacing-8);
     overflow: auto;
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
+    background-color: var(--ov-fill-quiet);
     font-family: var(--ov-font-code);
     font-size: var(--ov-fs-12);
     white-space: pre-wrap;

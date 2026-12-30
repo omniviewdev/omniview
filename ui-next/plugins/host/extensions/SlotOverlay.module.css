@@ -47,7 +47,7 @@
     box-sizing: border-box;
     width: var(--_w, 0);
     height: var(--ov-lh-16);
-    border-radius: var(--ov-radius-mark);
+    border-radius: var(--ov-radius-small);
     background-color: var(--ov-accent);
     color: var(--ov-fg-over-accent);
     font-variant-numeric: tabular-nums;
@@ -148,7 +148,7 @@
     margin: 0;
     padding: var(--ov-spacing-4);
     border: 0;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
     background-color: transparent;
     color: inherit;
     font: inherit;
@@ -161,15 +161,14 @@
   }
 
   .row:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .number {
     display: grid;
     place-items: center;
     block-size: var(--ov-lh-16);
-    border-radius: var(--ov-radius-mark);
+    border-radius: var(--ov-radius-small);
     background-color: var(--ov-accent);
     color: var(--ov-fg-over-accent);
     font-variant-numeric: tabular-nums;

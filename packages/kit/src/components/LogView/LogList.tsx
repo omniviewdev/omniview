@@ -350,6 +350,7 @@ export function LogList({
       ref={listRef}
       className={styles.list}
       data-ov-part="log-list"
+      data-ov-chooser=""
       data-ov-wrap={wrapped ? 'true' : undefined}
       role="grid"
       tabIndex={0}

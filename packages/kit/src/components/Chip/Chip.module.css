@@ -1,10 +1,8 @@
 @layer ov.components {
-  /* The quiet chip of the mock (design 14 V3, 13 section 8): 12/16 type, a 1 px subtle edge, no fill, muted text. The paint is three private
-     properties that the shape, the tone and the pressed state set and the rules below read, so a state never repeats a colour. The
-     order of the rules is the mock's: a tone paints over the control edge of a button chip, and a pressed chip paints over its tone. */
+  /* The chip: 12/16 type on a quiet fill, with no line. The paint is two private properties that the shape, the tone and the pressed state set and the rules below read, so a state never repeats a colour.
+     A tone paints over the quiet fill, and a pressed chip paints over its tone. */
   .root {
-    --_border: var(--ov-border-subtle);
-    --_bg: transparent;
+    --_bg: var(--ov-fill-quiet);
     --_fg: var(--ov-fg-muted);
 
     display: inline-flex;
@@ -15,8 +13,8 @@
     max-width: 100%;
     margin: 0;
     padding: 0 var(--ov-spacing-6);
-    border: 1px solid var(--_border);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-small);
     background-color: var(--_bg);
     color: var(--_fg);
     font-family: var(--ov-font-ui);
@@ -92,68 +90,48 @@
     font-variant-ligatures: none;
   }
 
-  /* A toggle: the control height, the control edge and the pointer. */
+  /* A toggle: the control height. */
   .root[data-ov-shape='action'] {
-    --_border: var(--ov-edge);
-
     justify-content: flex-start;
     min-height: var(--ov-control-height);
     padding-inline: var(--ov-spacing-8);
     cursor: default;
   }
 
-  /* A chip with a Remove button: the control height and edge, and no side of its own where the button sits. */
+  /* A chip with a Remove button: the control height, and no side of its own where the button sits. */
   .root[data-ov-shape='removable'] {
-    --_border: var(--ov-edge);
-
     min-height: var(--ov-control-height);
     padding-inline: var(--ov-spacing-8) 0;
   }
 
   .root[data-ov-tone='success'] {
-    --_border: var(--ov-success-border);
     --_bg: var(--ov-success-bg);
     --_fg: var(--ov-success-fg);
   }
 
   .root[data-ov-tone='warning'] {
-    --_border: var(--ov-warning-border);
     --_bg: var(--ov-warning-bg);
     --_fg: var(--ov-warning-fg);
   }
 
   .root[data-ov-tone='error'] {
-    --_border: var(--ov-error-border);
     --_bg: var(--ov-error-bg);
     --_fg: var(--ov-error-fg);
   }
 
   .root[data-ov-tone='info'] {
-    --_border: var(--ov-info-border);
     --_bg: var(--ov-info-bg);
     --_fg: var(--ov-link);
   }
 
-  .root[data-ov-tone='muted'] {
-    --_border: var(--ov-border-subtle);
-    --_bg: var(--ov-fill-quiet);
-    --_fg: var(--ov-fg-muted);
-  }
-
-  /* Neutral labels inherit their text colour. Only static labels use the quieter edge; actions keep their resting edge. */
-  .root[data-ov-shape='static'][data-ov-tone='neutral'] {
-    --_border: var(--ov-border-popup);
-  }
-
+  /* A neutral label has the text colour of the line it is in. */
   .root[data-ov-tone='neutral'] {
-    --_bg: var(--ov-fill-quiet);
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the text colour of the context is the paint: inside a link the link's, inside a muted line the muted one */
     --_fg: currentcolor;
   }
 
-  /* Pressed: the selection fill and the raised edge, in the plain text colour, whatever the tone. */
+  /* Pressed: the quiet fill of what is chosen, in the plain text colour, whatever the tone. */
   .root[data-ov-shape='action'][aria-pressed='true'] {
-    --_border: var(--ov-border-raised);
     --_bg: var(--ov-selection-quiet);
     --_fg: var(--ov-fg);
   }
@@ -161,11 +139,6 @@
   /* The hover is layered over the fill as a gradient, so a tone fill stays under it. */
   .root[data-ov-shape='action']:hover {
     background-image: linear-gradient(var(--ov-hover), var(--ov-hover));
-  }
-
-  .root:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 2px;
   }
 
   /* The Remove button: a 24 px square in the icon role, inside the chip's edge. */
@@ -184,7 +157,6 @@
     padding: 0;
     overflow: hidden;
     border: 0;
-    border-radius: var(--ov-radius-control);
     background: transparent;
     color: var(--ov-icon);
     font: inherit;
@@ -197,7 +169,6 @@
   }
 
   .remove:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 }

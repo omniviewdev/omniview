@@ -305,7 +305,7 @@ function structureOf(element: Element, depth = 0): string {
 
 /** The list of `recorded`, as the view drew it before wrap existed (the pixels, the hashes of the names of the classes, the ids and the zone of the clock are not in it). */
 const GOLDEN_PLAIN = [
-  '<div aria-colcount="3" aria-label="Log lines, worker-0 · app" aria-multiselectable="true" aria-rowcount="7" class="list" data-ov-part="log-list" data-ov-scroll-region="" role="grid" tabindex="0">',
+  '<div aria-colcount="3" aria-label="Log lines, worker-0 · app" aria-multiselectable="true" aria-rowcount="7" class="list" data-ov-chooser="" data-ov-part="log-list" data-ov-scroll-region="" role="grid" tabindex="0">',
   '  <div class="canvas">',
   '    <div aria-rowindex="1" class="header" role="row">',
   '      <span class="head" data-ov-column="time" role="columnheader"> "Time"',
@@ -346,7 +346,7 @@ const GOLDEN_PLAIN = [
 ].join('\n');
 
 const GOLDEN_SOURCES = [
-  '<div aria-colcount="4" aria-label="Log lines, worker-0 · app" aria-multiselectable="true" aria-rowcount="3" class="list" data-ov-part="log-list" data-ov-scroll-region="" role="grid" tabindex="0">',
+  '<div aria-colcount="4" aria-label="Log lines, worker-0 · app" aria-multiselectable="true" aria-rowcount="3" class="list" data-ov-chooser="" data-ov-part="log-list" data-ov-scroll-region="" role="grid" tabindex="0">',
   '  <div class="canvas">',
   '    <div aria-rowindex="1" class="header" role="row">',
   '      <span class="head" data-ov-column="time" role="columnheader"> "Time"',
@@ -1135,12 +1135,11 @@ describe('the rules of a view with wrap', () => {
     expect((await wrapped(' .canvas')).width).toBe('100%');
   });
 
-  it("draws the control as a link in the interface's own type, one line high, with the focus ring of every control", async () => {
+  it("draws the control as a link in the interface's own type, one line high", async () => {
     const more = await rule('.more');
     expect(more.color).toBe('var(--ov-link)');
     expect(more.height).toBe('var(--ov-lh-18)');
     expect(more['font-family']).toBe('var(--ov-font-ui)');
-    expect((await rule('.more:focus-visible')).outline).toBe('2px solid var(--ov-focus-ring)');
   });
 
   it('measures a character cell as 100 of its own width in the font of the message, and a line of text as the line height of it, in a row that takes no room', async () => {

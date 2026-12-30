@@ -467,17 +467,8 @@ describe('the SearchField stylesheet', () => {
     expect(rule('.input::-webkit-search-cancel-button').appearance).toBe('none');
   });
 
-  it('draws the focus with separate roles for its inner border and 2 px outer ring', () => {
-    const focus = rule('.input:focus-visible');
-    expect(focus['border-color']).toBe('var(--ov-focus-ring-inner)');
-    expect(focus.outline).toBe('2px solid var(--ov-focus-ring)');
-    expect(focus['outline-offset']).toBe('0');
-  });
-
   it('marks an invalid field with the error control colour, and its ring too', () => {
-    expect(rule(".input[aria-invalid='true']")['--_border']).toBe(
-      'var(--ov-error-control-inactive)',
-    );
+    expect(rule(".input[aria-invalid='true']")['--_border']).toBe('var(--ov-error-control)');
     expect(rule(".input[aria-invalid='true']:focus-visible")['outline-color']).toBe(
       'var(--ov-error-control)',
     );

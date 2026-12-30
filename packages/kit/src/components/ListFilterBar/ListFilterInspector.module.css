@@ -145,8 +145,9 @@
     gap: var(--ov-spacing-2);
     min-inline-size: 0;
     padding: var(--ov-spacing-4);
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
+    background-color: var(--ov-fill-quiet);
     overflow-wrap: anywhere;
   }
 
@@ -164,7 +165,7 @@
     align-items: center;
     gap: var(--ov-spacing-4);
     box-sizing: border-box;
-    min-block-size: 33px;
+    min-block-size: var(--ov-height-32);
     padding-block: var(--ov-spacing-4);
     border-block-start: 1px solid var(--ov-border-subtle);
     color: var(--ov-fg-muted);

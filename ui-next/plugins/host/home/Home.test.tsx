@@ -1476,7 +1476,7 @@ describe("the page's stylesheet", () => {
     expect(row).toContain('min-block-size: var(--ov-row-height);');
     expect(row).toContain('padding: var(--ov-row-pad) var(--ov-spacing-12);');
     expect(row).toContain('gap: var(--ov-spacing-8);');
-    expect(row).toContain('border-radius: var(--ov-radius-control);');
+    expect(row).toContain('border-radius: var(--ov-radius-row);');
   });
 
   it('keeps the live region where a screen reader finds it and no eye does', () => {

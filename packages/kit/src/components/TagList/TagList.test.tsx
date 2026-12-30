@@ -1,9 +1,6 @@
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentType, ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { rootWrites } from '../../../scripts/rootWrites.ts';
 import { TagList, type TagItem, type TagListProps } from './TagList';
 import * as examples from './TagList.examples';
@@ -488,19 +485,4 @@ describe('TagList examples: the a11y matrix', () => {
       }
     });
   }
-});
-
-// The stylesheet, as the rules it holds: jsdom lays nothing out, so what the stylesheet must say is asserted here and what a browser
-// paints from it is probed in WebKit and Chromium against the mock (packages/kit/probes).
-const css = await readFile(path.join(import.meta.dirname, 'TagList.module.css'), 'utf8');
-const rule = (selector: string) => declarationsOf(css, selector);
-
-describe('the TagList stylesheet', () => {
-  it('draws a focus ring on the toggle for the keyboard only', () => {
-    expect(rule('.toggle:focus-visible')).toEqual({
-      outline: '2px solid var(--ov-focus-ring)',
-      'outline-offset': '2px',
-    });
-    expect(css).not.toMatch(/:focus[^-]/);
-  });
 });

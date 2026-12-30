@@ -7,7 +7,7 @@
   .result {
     margin: 0;
     padding: var(--ov-spacing-8);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-group);
     background: var(--ov-fill-quiet);
     font-family: var(--ov-font-code);
     white-space: pre-wrap;
@@ -48,11 +48,6 @@
     cursor: default;
     text-decoration: underline dotted;
     text-underline-offset: 2px;
-  }
-
-  .usedBy:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 1px;
   }
 
   /* What an action is given: each a name and its value on one line, quiet under the question's own. */

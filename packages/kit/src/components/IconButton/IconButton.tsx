@@ -12,6 +12,7 @@ export type IconButtonProps = {
   readonly icon: IconName;
   /** Its accessible name. Required: it is never taken from the glyph or from an action (design 15 C8, 14 P4). */
   readonly label: string;
+  /** `ghost`, the default: a glyph with no box until the pointer is on it. */
   readonly variant?: ButtonVariant | undefined;
   readonly tone?: ButtonTone | undefined;
   readonly size?: IconButtonSize | undefined;
@@ -35,7 +36,7 @@ export type IconButtonProps = {
 export function IconButton({
   icon,
   label,
-  variant = 'secondary',
+  variant = 'ghost',
   tone = 'neutral',
   size = 'standard',
   busy,

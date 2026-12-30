@@ -124,7 +124,6 @@ export function CoverageTrack({
           y={geometry.top + 0.5}
           width={Math.max(scale.width - 1, 0)}
           height={geometry.bottom - geometry.top - 1}
-          rx={2}
           fill={`url(#${ids.before})`}
           fillOpacity={0.5}
         />

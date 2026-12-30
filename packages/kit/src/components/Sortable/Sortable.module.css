@@ -16,7 +16,7 @@
   .marker {
     position: absolute;
     inset: 0 auto auto 0;
-    border-radius: var(--ov-radius-mark);
+    border-radius: var(--ov-radius-pill);
     background-color: var(--ov-accent);
   }
 

@@ -117,13 +117,12 @@
     min-height: 0;
     max-height: max(calc(var(--_row) * 3), min(320px, calc(100vh - 340px)));
     overflow: clip;
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
   }
 
   .frame:has(> .list:focus-visible) {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline: var(--ov-focus-ring-width) solid var(--ov-focus-ring);
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* The list: as high as its rows. It scrolls itself, and the focus is on it: the active row is what the focus is on. */
@@ -149,7 +148,7 @@
     inset-block-start: calc(var(--_start, 0) * var(--_row));
   }
 
-  /* A row: the mark of its choice, its label with the values of the dimensions under it, its state and its figure. Hover, then the choice, then the active row paint over one another in that order. */
+  /* A row: the mark of its choice, its label with the values of the dimensions under it, its state and its figure. The active one is filled; a choice says itself by its mark. */
   .option {
     display: flex;
     align-items: center;
@@ -157,7 +156,7 @@
     box-sizing: border-box;
     height: var(--_row);
     padding: 0 var(--ov-spacing-8);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
     background-color: transparent;
     color: var(--ov-fg);
     cursor: default;
@@ -167,15 +166,9 @@
     background-color: var(--ov-hover);
   }
 
-  .option[aria-selected='true'] {
-    background-color: var(--ov-selection-quiet);
-  }
-
-  .list:focus-visible .option[data-ov-active] {
-    background-color: var(--ov-selection);
+  .option[data-ov-chosen] {
+    background-color: var(--ov-chosen-fill);
     background-image: var(--_ov-selection-indicator, none);
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
   }
 
   /* The mark of a choice (the mock's `.cb`): a 16 px box with the radius of a control, the island fill and the raised edge; the accent, edge and all, with the check when the row is chosen. */
@@ -187,8 +180,8 @@
     justify-content: center;
     width: 16px;
     height: 16px;
-    border: 1px solid var(--ov-border-raised);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-border-control);
+    border-radius: var(--ov-radius-small);
     background-color: var(--ov-fill);
     color: var(--ov-fg-over-accent);
   }
@@ -196,6 +189,11 @@
   .option[aria-selected='true'] .mark {
     border-color: var(--ov-accent);
     background-color: var(--ov-accent);
+  }
+
+  /* The accent is lost on the fill of the active row: the edge there is the selection's ink. */
+  .option[data-ov-chosen] .mark {
+    border-color: var(--ov-border-control);
   }
 
   /* The glyph of a row's visual: 16 px and no more, between the mark and the label (the row's 8 px gap on both sides, so the label starts 24 px further in). It never makes a row taller: the rows are one height and the window is arithmetic. */
@@ -269,7 +267,7 @@
 
   /* The frame clips: a button of the tail line draws its ring inside itself. */
   .tail > button:focus-visible {
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .failure {

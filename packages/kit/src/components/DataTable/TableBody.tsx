@@ -4,7 +4,8 @@ import reveal from '../../shared/reveal.module.css';
 import bars from '../../shared/placeholder.module.css';
 import styles from './DataTable.module.css';
 import { Heading } from './Heading';
-import { LoadingRow, Row, type Pins } from './Row';
+import { LoadingRow, Row, type Pins, type Joins } from './Row';
+import { isBand, type BandPlaces } from './bands';
 import type { Below } from './rowsBelow';
 import type { NestEntry } from './useNestRows';
 import type {
@@ -59,6 +60,8 @@ type BodyProps<TRow> = {
   readonly identity: number;
   /** How headings are drawn and what they hold; undefined in a table that has none. */
   readonly below: Below<TRow> | undefined;
+  /** The place of each row under its heading (`bandPlaces`); undefined where the index says it. */
+  readonly places: BandPlaces;
   /** The key of the heading that holds a name field: it stays mounted. */
   readonly editing: string | undefined;
   readonly onEditing: (key: string | undefined) => void;
@@ -93,6 +96,7 @@ export function TableBody<TRow>({
   nest,
   identity,
   below,
+  places,
   editing,
   onEditing,
   onClick,
@@ -105,7 +109,12 @@ export function TableBody<TRow>({
     return (
       <tbody className={reveal.reveal} aria-hidden="true">
         {Array.from({ length: placeholderRows }, (_, index) => (
-          <tr key={index} className={styles.row} data-ov-placeholder="">
+          <tr
+            key={index}
+            className={styles.row}
+            data-ov-placeholder=""
+            data-ov-band={isBand(undefined, index) ? '' : undefined}
+          >
             {selection === undefined ? null : <td className={styles.cell} data-ov-kind="select" />}
             {columns.map((column, position) => (
               <td
@@ -135,6 +144,21 @@ export function TableBody<TRow>({
   // Keys are unique in a tree by contract; two that are not, under different parents, must still be two rows.
   const taken = nest === undefined ? undefined : new Set<string>();
 
+  const isChosen = (index: number) => {
+    const id = rows[index]?.id;
+    return id !== undefined && (id === current || selection?.selected.has(id) === true);
+  };
+
+  const joinsOf = (index: number): Joins => {
+    if (!isChosen(index)) {
+      return undefined;
+    }
+
+    const before = isChosen(index - 1);
+    const after = isChosen(index + 1);
+    return before ? (after ? 'both' : 'before') : after ? 'after' : undefined;
+  };
+
   const draw = (index: number) => {
     const row = rows[index];
     if (row === undefined) {
@@ -162,6 +186,7 @@ export function TableBody<TRow>({
           pins={pins}
           selects={selection !== undefined}
           menu={menuLabel !== undefined && !sharesMenu}
+          band={isBand(places, index)}
         />
       );
     }
@@ -225,6 +250,8 @@ export function TableBody<TRow>({
         rowKey={row.id}
         // The first row of the table has the header above it: the rule is for the rows that follow a row of another group.
         start={index > 0 && groupStart?.(row.original) === true}
+        band={isBand(places, index)}
+        joins={joinsOf(index)}
       />
     );
   };

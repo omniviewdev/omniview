@@ -46,9 +46,9 @@
     --_arrow: var(--ov-icon-disabled);
   }
 
-  /* Invalid is a colour, never a width (design 16 S127): the inactive error edge at rest, the error ring with the keyboard's focus. */
+  /* Invalid is a colour, never a width (design 16 S127): the error edge at rest, the error ring with the keyboard's focus. */
   .trigger[aria-invalid='true']:not([aria-disabled='true']) {
-    --_border: var(--ov-error-control-inactive);
+    border-color: var(--ov-error-control);
   }
 
   .trigger[aria-invalid='true']:not([aria-disabled='true']):focus-visible {
@@ -56,7 +56,7 @@
   }
 
   .trigger[data-ov-validation='warning']:not([aria-disabled='true']) {
-    --_border: var(--ov-warning-control-inactive);
+    border-color: var(--ov-warning-control);
   }
 
   .trigger[data-ov-validation='warning']:not([aria-disabled='true']):focus-visible {
@@ -158,12 +158,6 @@
     opacity: 1;
   }
 
-  .input:focus-visible {
-    border-color: var(--ov-focus-ring-inner);
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 0;
-  }
-
   /* The list: at most 242 px, and it gives way to the popup when the window is short. It scrolls itself, and a row never takes the focus: the
      field (or, with no field, the list) holds it, and the active row is what the focus is on. */
   .list {
@@ -183,8 +177,8 @@
     height: var(--_height, 0);
   }
 
-  /* An option (the mock's `.entity-select__option`): its text, and the mark of a choice at its end. Hover, then the choice, then the active row
-     paint over one another in that order. */
+  /* An option (the mock's `.entity-select__option`): its text, and the mark of a choice at its end. The active one is filled; a
+     choice says itself by its mark. */
   .option {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -193,7 +187,7 @@
     box-sizing: border-box;
     height: var(--_row);
     padding: 0 var(--ov-spacing-8);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
     background-color: transparent;
     color: var(--ov-fg);
     cursor: default;
@@ -244,15 +238,9 @@
     background-color: var(--ov-hover);
   }
 
-  .option[aria-selected='true'] {
-    background-color: var(--ov-selection-quiet);
-  }
-
-  .option[data-ov-active] {
-    background-color: var(--ov-selection);
+  .option[data-ov-chosen] {
+    background-color: var(--ov-chosen-fill);
     background-image: var(--_ov-selection-indicator, none);
-    outline: 1px solid var(--ov-focus-ring);
-    outline-offset: -1px;
   }
 
   .option[aria-disabled='true'] {
@@ -289,17 +277,17 @@
     color: var(--ov-fg-disabled);
   }
 
-  /* The arrows come to one that cannot be chosen, as in a menu: the ring alone says where they are, so that why it cannot be chosen is read on the island's own ground. */
+  /* The arrows come to one that cannot be chosen, as in a menu: the ring alone says where they are, so that why it cannot be chosen is read on the popup's own ground. */
   .option[aria-disabled='true'][data-ov-active] {
-    background-color: transparent;
-    background-image: none;
+    outline: var(--ov-focus-ring-width) solid var(--ov-focus-ring);
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .option[aria-disabled='true'][data-ov-active] .description {
     color: var(--ov-fg-muted);
   }
 
-  /* The mark of a choice (the mock's `.cb`): a 16 px box with the radius of a control, the island fill and the raised edge; the accent, edge and all,
+  /* The mark of a choice (the mock's `.cb`): a 16 px box with the control edge; the accent, edge and all,
      with the check when the option is chosen. An option that cannot be chosen draws it in the disabled roles. */
   .mark {
     display: inline-flex;
@@ -308,8 +296,8 @@
     justify-content: center;
     width: 16px;
     height: 16px;
-    border: 1px solid var(--ov-border-raised);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-border-control);
+    border-radius: var(--ov-radius-small);
     background-color: var(--ov-fill);
     color: var(--ov-fg-over-accent);
   }
@@ -319,8 +307,13 @@
     background-color: var(--ov-accent);
   }
 
+  /* The accent is lost on the fill of the active option: the edge there is the selection's ink. */
+  .option[data-ov-chosen] .mark {
+    border-color: var(--ov-border-control);
+  }
+
   .option[aria-disabled='true'] .mark {
-    border-color: var(--ov-border-disabled);
+    border-color: var(--ov-icon-disabled);
     background-color: var(--ov-fill);
     color: var(--ov-icon-disabled);
   }

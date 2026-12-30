@@ -3,10 +3,7 @@
      with showModal() is in the browser's top layer, so no z-index is needed and the page behind it is inert, and it covers the whole window. It is only the place the frame hangs in. Nothing here moves: no
      transition, no animation, so reduced motion has nothing to change.
 
-     It draws no veil over the page, like the palette: the page stays sharp and readable, and the frame's edge and shadow lift the sheet from it. A scrim colour is not a token, and a veil in the dialog's own
-     colour fades the page more than it dims it. Looked at in WebKit at 1440 x 900, with the strongest text of the page behind as 11.6 : 1 in Void, 16.5 : 1 in Light and 6.5 : 1 in Solarized Light, a veil at
-     0.5 left 3.8, 3.2 and 2.2: a wash-out in the light themes, where the page turns pale and the dialog is white on white, and at 0.2 (7.9, 8.6 and 4.0) the cue is too faint to read as modal in any theme.
-     The old Settings window, a native window of its own, never dimmed the one behind it. */
+     The page behind it is dimmed by the one scrim of every dialog (styles/base.css). */
   .scrim[open] {
     position: fixed;
     inset: 0;
@@ -24,10 +21,6 @@
     border: 0;
     background-color: transparent;
     color: inherit;
-  }
-
-  .scrim::backdrop {
-    background-color: transparent;
   }
 
   /* Settings uses the same preferred size as its native window. In a browser it leaves 24 px clear on every side. */
@@ -81,7 +74,7 @@
     align-items: center;
     gap: var(--ov-spacing-8);
     box-sizing: border-box;
-    min-height: 41px;
+    min-height: var(--ov-height-40);
     padding: var(--ov-spacing-6) var(--ov-spacing-12);
   }
 

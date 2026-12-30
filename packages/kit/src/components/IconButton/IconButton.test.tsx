@@ -17,7 +17,7 @@ describe('IconButton', () => {
     expect(button.getAttribute('aria-label')).toBe('Refresh items');
     expect(button.textContent).toBe('');
     expect(button).toHaveProperty('dataset.ovShape', 'icon');
-    expect(button).toHaveProperty('dataset.ovVariant', 'secondary');
+    expect(button).toHaveProperty('dataset.ovVariant', 'ghost');
     expect(button).toHaveProperty('dataset.ovTone', 'neutral');
     expect(button).toHaveProperty('dataset.ovSize', 'standard');
     for (const attribute of [
@@ -234,23 +234,10 @@ type Row = {
   readonly icon: string;
 };
 const MATRIX: Readonly<Record<string, Row>> = {
-  Secondary: { name: 'Refresh items', icon: 'refresh' },
-  Ghost: { name: 'Refresh items', icon: 'refresh' },
+  Default: { name: 'Refresh items', icon: 'refresh' },
   Primary: { name: 'Refresh items', icon: 'refresh' },
   Danger: { name: 'Clear selection', icon: 'close' },
-  GhostDanger: { name: 'Clear selection', icon: 'close' },
-  SecondaryDisabled: {
-    name: 'Refresh items',
-    description: 'Refreshing',
-    disabled: true,
-    icon: 'refresh',
-  },
-  GhostDisabled: {
-    name: 'Refresh items',
-    description: 'Refreshing',
-    disabled: true,
-    icon: 'refresh',
-  },
+  Disabled: { name: 'Refresh items', description: 'Refreshing', disabled: true, icon: 'refresh' },
   DisabledWithVisibleReason: {
     name: 'Refresh items',
     description: 'Refreshing',
@@ -259,7 +246,6 @@ const MATRIX: Readonly<Record<string, Row>> = {
   },
   Busy: { name: 'Refresh items', busy: true, icon: 'refresh' },
   Row: { name: 'Copy name', icon: 'copy' },
-  RowGhost: { name: 'Copy name', icon: 'copy' },
   Toggle: { name: 'Match case', icon: 'case-sensitive', pressed: false },
   TogglePressed: { name: 'Match case', icon: 'case-sensitive', pressed: true },
 };

@@ -3,7 +3,7 @@
     --_fill: var(--ov-accent);
     --_track: var(--ov-progress-track);
     --_thumb: var(--ov-fg-over-accent);
-    --_edge: var(--ov-border-raised);
+    --_edge: var(--ov-border-control);
     --_at: 0;
 
     display: inline-flex;
@@ -104,17 +104,12 @@
     inline-size: 100%;
     min-inline-size: 0;
     block-size: var(--ov-control-height);
-    min-block-size: 24px;
+    min-block-size: var(--ov-height-24);
     margin: 0;
     padding: 0;
     border-radius: var(--ov-radius-control);
     cursor: default;
     touch-action: pan-y pinch-zoom;
-  }
-
-  .input:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 0;
   }
 
   .input[aria-invalid='true']:focus-visible {
@@ -128,16 +123,16 @@
 
   .root[data-ov-disabled='true'] {
     --_fill: var(--ov-fg-disabled);
-    --_track: var(--ov-border-disabled);
+    --_track: var(--ov-icon-disabled);
     --_thumb: var(--ov-icon-disabled);
-    --_edge: var(--ov-border-disabled);
+    --_edge: var(--ov-icon-disabled);
   }
 
   .value {
     box-sizing: content-box;
     min-inline-size: 4ch;
     padding: var(--ov-spacing-2) var(--ov-spacing-6);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-small);
     background-color: var(--ov-fill-quiet);
     color: var(--ov-fg);
     font-family: var(--ov-font-code);
@@ -160,7 +155,7 @@
       content: '';
       grid-area: 1 / 1;
       block-size: 6px;
-      border-radius: var(--ov-radius-control);
+      border-radius: var(--ov-radius-pill);
       background: linear-gradient(
         var(--_direction, to right),
         var(--_fill) var(--_position, 0%),

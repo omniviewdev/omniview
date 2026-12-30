@@ -41,8 +41,8 @@
     margin: 0;
     padding: var(--ov-spacing-8);
     overflow: auto;
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
     background: var(--ov-fill-quiet);
     color: var(--ov-fg);
     font-family: var(--ov-font-code);
@@ -196,7 +196,7 @@
     min-block-size: 80px;
     margin-block: var(--ov-spacing-12);
     padding: var(--ov-spacing-12);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-group);
     background-color: var(--ov-fill-quiet);
   }
 
@@ -206,8 +206,9 @@
     min-inline-size: 0;
     margin: 0;
     padding: var(--ov-spacing-8);
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
+    background-color: var(--ov-fill-quiet);
   }
 
   .choice {

@@ -245,11 +245,11 @@ describe('the settings navigation', () => {
     const results = screen
       .getAllByRole('button')
       .filter((button) => button.hasAttribute('data-settings-result-page'));
-    expect(results[0]).toHaveAttribute('data-ov-selected', 'true');
+    expect(results[0]).toHaveAttribute('data-ov-chosen');
     act(() => {
       results[1]?.focus();
     });
-    expect(results[0]).not.toHaveAttribute('data-ov-selected');
-    expect(results[1]).toHaveAttribute('data-ov-selected', 'true');
+    expect(results[0]).not.toHaveAttribute('data-ov-chosen');
+    expect(results[1]).toHaveAttribute('data-ov-chosen');
   });
 });

@@ -4,7 +4,7 @@
     gap: var(--ov-spacing-12);
     min-width: 0;
     padding: var(--ov-spacing-12);
-    border: 1px solid var(--ov-border-subtle);
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-sheet);
     color: var(--ov-fg);
   }
@@ -12,7 +12,7 @@
   .workspace {
     min-width: 0;
     overflow: hidden;
-    border: 1px solid var(--ov-border-raised);
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-sheet);
   }
 
@@ -27,8 +27,7 @@
 
   /* Workspace tabs have a framed resting face; the toolbar tab's own hover and focus remain interactive. */
   .chrome [role='tab'][aria-selected='false']:not(:hover) {
-    border-color: var(--ov-tab-inactive-border);
-    background-color: var(--ov-tab-inactive-bg);
+    background-color: var(--ov-fill-quiet);
   }
 
   .chrome [role='tab'][aria-selected='true'] > svg {
@@ -55,7 +54,7 @@
 
   .status {
     padding: var(--ov-spacing-2) var(--ov-spacing-6);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-small);
     white-space: nowrap;
   }
 
@@ -76,7 +75,8 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    border: 1px solid var(--ov-border-subtle);
+    overflow: hidden;
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-group);
   }
 
@@ -127,7 +127,6 @@
     flex: 1;
     margin: 0;
     padding: var(--ov-spacing-12);
-    border-radius: 0 0 var(--ov-radius-sheet) var(--ov-radius-sheet);
     font-family: var(--ov-font-code);
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-18);
@@ -237,7 +236,7 @@
 
     padding: var(--ov-spacing-2) var(--ov-spacing-6);
     border-inline-start: var(--ov-spacing-4) solid var(--_hue);
-    border-radius: var(--ov-radius-mark);
+    border-radius: var(--ov-radius-small);
     background-color: var(--_tint);
     font-size: var(--ov-fs-12);
   }
@@ -294,7 +293,7 @@
   .menuSelected,
   .menu a {
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
   }
 
   .activeSelection,
@@ -308,7 +307,7 @@
   }
 
   .focused {
-    border: 1px solid var(--ov-focus-ring-inner);
+    border: 1px solid var(--ov-fill);
     background-color: var(--ov-fill-quiet);
     outline: 2px solid var(--ov-focus-ring);
   }
@@ -353,8 +352,7 @@
 
   .menuSelected:focus-visible,
   .menu a:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .tooltip,

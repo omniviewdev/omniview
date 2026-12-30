@@ -1,6 +1,6 @@
 @layer ov.shell {
   .found {
-    border: 1px solid var(--ov-border-subtle);
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-group);
     background: var(--ov-fill-quiet);
   }
@@ -10,7 +10,7 @@
     display: flex;
     align-items: center;
     gap: var(--ov-spacing-12);
-    min-block-size: 40px;
+    min-block-size: var(--ov-height-40);
     padding-inline: var(--ov-spacing-12);
   }
 

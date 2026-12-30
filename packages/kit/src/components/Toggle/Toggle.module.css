@@ -10,8 +10,8 @@
     flex-shrink: 0;
     width: 34px;
     min-width: 34px;
-    height: 24px;
-    min-height: 24px;
+    height: var(--ov-height-24);
+    min-height: var(--ov-height-24);
     margin: 0;
     padding: 0;
     border: 0;
@@ -26,8 +26,7 @@
   }
 
   .root:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* Unavailable for a reason, or read-only (the mock paints a read-only switch the same way): the disabled roles on the track and the knob;
@@ -69,7 +68,8 @@
   }
 
   .root[aria-disabled='true'] .track {
-    background-color: var(--ov-border-disabled);
+    background-color: var(--ov-fill-quiet);
+    box-shadow: inset 0 0 0 1px var(--ov-edge);
   }
 
   .root[aria-disabled='true'] .track::after {

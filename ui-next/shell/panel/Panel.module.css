@@ -47,7 +47,7 @@
   }
 
   :global([data-shell-part='window'][data-resizing='y']) .handle {
-    background-color: var(--ov-hover);
+    background-color: var(--ov-fill-quiet);
   }
 
   :global([data-shell-part='window'][data-resizing='y']) .handle::after {

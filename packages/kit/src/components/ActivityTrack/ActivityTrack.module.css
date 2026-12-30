@@ -7,7 +7,7 @@
     min-inline-size: 0;
     block-size: 6px;
     overflow: hidden;
-    border-radius: var(--ov-radius-mark);
+    border-radius: var(--ov-radius-pill);
     background-color: var(--ov-progress-track);
   }
 
@@ -28,10 +28,6 @@
     transition: flex-grow var(--ov-duration-move) var(--ov-easing-standard);
   }
 
-  .root[data-ov-pieces] > .part {
-    border-radius: var(--ov-radius-mark);
-  }
-
   .part[data-ov-role='good'] {
     background-color: var(--_done);
   }
@@ -47,7 +43,7 @@
   }
 
   .part[data-ov-role='old'] {
-    box-shadow: inset 0 0 0 1px var(--ov-border-raised);
+    box-shadow: inset 0 0 0 1px var(--ov-border-control);
   }
 
   /* The system takes the fills away, so the track draws its own there, in the system's colours. */

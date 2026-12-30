@@ -330,9 +330,9 @@ describe('Slider', () => {
     const css = readFileSync(path.join(import.meta.dirname, 'Slider.module.css'), 'utf8');
     const root = declarationsOf(css, ".root[data-ov-disabled='true']");
     expect([root['--_track'], root['--_thumb'], root['--_edge'], root['--_fill']]).toEqual([
-      'var(--ov-border-disabled)',
       'var(--ov-icon-disabled)',
-      'var(--ov-border-disabled)',
+      'var(--ov-icon-disabled)',
+      'var(--ov-icon-disabled)',
       'var(--ov-fg-disabled)',
     ]);
     expect(declarationsOf(css, ".root[data-ov-disabled='true'] > .value").color).toBe(

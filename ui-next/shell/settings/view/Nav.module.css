@@ -53,6 +53,7 @@
     line-height: var(--ov-lh-16);
     text-align: start;
     cursor: default;
+    border-radius: var(--ov-radius-row);
   }
 
   .notice {
@@ -90,24 +91,21 @@
     background-color: var(--ov-hover);
   }
 
-  /* A result is selected as a tree's row is: the filled bar, muted until the results hold the focus. */
-  .result[data-ov-selected='true'] {
-    background-color: var(--ov-selection-quiet);
-  }
-
-  .results:focus-within .result[data-ov-selected='true'],
+  /* A result is chosen as a tree's row is. */
+  .result[data-ov-chosen],
   .notice:focus {
-    background-color: var(--ov-selection);
+    background-color: var(--ov-chosen-fill);
+    background-image: var(--_ov-selection-indicator, none);
+    color: var(--ov-fg);
   }
 
-  .result:focus,
+  .result:focus-visible,
+  .notice:focus-visible {
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
+  }
+
+  .result[data-ov-chosen]:focus,
   .notice:focus {
     outline: 0;
-  }
-
-  .result:focus-visible:not([data-ov-selected='true']),
-  .notice:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
   }
 }

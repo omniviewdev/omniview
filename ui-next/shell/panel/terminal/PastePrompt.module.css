@@ -23,10 +23,6 @@
     color: inherit;
   }
 
-  .scrim::backdrop {
-    background-color: transparent;
-  }
-
   .frame {
     display: flex;
     flex-direction: column;
@@ -74,8 +70,7 @@
     margin: 0;
     padding: var(--ov-spacing-8);
     overflow: hidden;
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-group);
     font-family: var(--ov-font-code);
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-18);

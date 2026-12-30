@@ -35,7 +35,7 @@
     display: flex;
     align-items: center;
     gap: var(--ov-spacing-8);
-    min-block-size: 28px;
+    min-block-size: var(--ov-height-28);
   }
 
   .crumbs ol {
@@ -114,13 +114,6 @@
 
   .revert:hover {
     text-decoration: underline;
-  }
-
-  .crumb:focus-visible,
-  .revert:focus-visible,
-  .landingItem:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 2px;
   }
 
   /* The children of a group page, one row each: the title and what the page is for. */

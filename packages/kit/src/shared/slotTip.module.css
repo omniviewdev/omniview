@@ -6,8 +6,8 @@
 
   /* The place of a strip that the keys have. */
   [role='slider']:focus-visible > .hit {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline: var(--ov-focus-ring-width) solid var(--ov-focus-ring);
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* A keyboard has no pointer to open the tip: the place says its words above itself. */
@@ -19,7 +19,7 @@
     z-index: 5;
     padding-inline: var(--ov-spacing-6);
     border: 1px solid var(--ov-border-popup);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-small);
     background-color: var(--ov-fill);
     color: var(--ov-fg);
     font-size: var(--ov-fs-12);

@@ -90,7 +90,7 @@ export function GraphToolbar({
   }
 
   return (
-    <div className={styles.surface}>
+    <div className={styles.surface} data-ov-area="floating">
       <RovingGroup
         {...dataAttributes(rest)}
         label={label}

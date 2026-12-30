@@ -198,7 +198,7 @@
     margin: 0;
     padding: 0;
     border: 0;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
     appearance: none;
     background-color: transparent;
     color: inherit;
@@ -213,22 +213,22 @@
     margin-inline-start: var(--ov-spacing-6);
   }
 
-  button.row:not([data-ov-selected]):hover,
-  .row[data-ov-items='true']:not([data-ov-selected]):hover {
+  button.row:not([data-ov-chosen]):hover,
+  .row[data-ov-items='true']:not([data-ov-chosen]):hover {
     background-color: var(--ov-hover);
   }
 
-  .row[data-ov-selected='true'] {
-    background-color: var(--ov-selection);
+  .row[data-ov-chosen] {
+    background-color: var(--ov-chosen-fill);
+    background-image: var(--_ov-selection-indicator, none);
   }
 
-  .row[data-ov-selected='true'] .label {
+  .row[data-ov-chosen] .label {
     font-weight: 600;
   }
 
   button.row:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* A row with things that can be chosen by themselves: the label is the row's button, and its ring goes round the whole row. */
@@ -239,7 +239,7 @@
   }
 
   .row[data-ov-items='true'] {
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
     cursor: default;
   }
 
@@ -279,9 +279,9 @@
     content: '';
     position: absolute;
     inset: 0;
-    border-radius: var(--ov-radius-control);
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    border-radius: var(--ov-radius-row);
+    outline: var(--ov-focus-ring-width) solid var(--ov-focus-ring);
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
     pointer-events: none;
   }
 
@@ -345,7 +345,7 @@
     justify-content: center;
     inline-size: 20px;
     block-size: 18px;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-small);
   }
 
   .value,
@@ -438,7 +438,7 @@
     background-color: transparent;
     background-image: repeating-linear-gradient(
       to right,
-      var(--ov-border-raised) 0 3px,
+      var(--ov-border-control) 0 3px,
       transparent 3px 8px
     );
   }
@@ -492,7 +492,7 @@
 
   /* A tone does not reach 3:1 on the selection in every theme (the green of the light and dark ones): on a selected row the lead takes the
      row's text colour, as the quiet words do. Its glyph still says what it is. */
-  .row[data-ov-selected='true'] .lead {
+  .row[data-ov-chosen] .lead {
     --_lead: var(--ov-fg);
   }
 
@@ -559,6 +559,7 @@
     background-color: var(--ov-fill);
   }
 
+  /* stylelint-disable ov/single-corner -- a square end says that the span goes on */
   /* The rest of a span that is still going on: the bar fades out toward the end of the axis. */
   .tail {
     background-color: transparent;
@@ -572,6 +573,7 @@
     border-start-end-radius: 0;
     border-end-end-radius: 0;
   }
+  /* stylelint-enable ov/single-corner */
 
   .span[data-ov-tone='success'],
   .tail[data-ov-tone='success'] {
@@ -764,12 +766,6 @@
   button.span[aria-pressed='true'],
   button.mark[aria-pressed='true'] {
     outline: 1px solid var(--ov-fg);
-    outline-offset: 2px;
-  }
-
-  button.span:focus-visible,
-  button.mark:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
     outline-offset: 2px;
   }
 

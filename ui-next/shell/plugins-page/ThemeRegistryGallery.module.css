@@ -39,16 +39,16 @@
 
   .variant {
     padding: var(--ov-spacing-12);
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
     background: var(--ov-fill-quiet);
   }
 
   .swatches {
     inline-size: 120px;
     max-inline-size: 100%;
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-small);
   }
 
   .imageSlot {
@@ -59,7 +59,7 @@
   .preview {
     display: block;
     inline-size: 100%;
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
   }
 }

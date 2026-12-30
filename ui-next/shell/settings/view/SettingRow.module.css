@@ -38,7 +38,7 @@
     inline-size: var(--ov-glyph-size);
     block-size: var(--ov-glyph-size);
     border: 1px solid var(--ov-border-control);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-small);
     background-color: var(--_color);
   }
 
@@ -68,10 +68,9 @@
     min-block-size: var(--ov-control-height);
     margin: 0;
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
-    border: 1px solid var(--ov-border-control);
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-control);
-    /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a field's fill, as FormControl's (`--_bg`, control.module.css); fields move to the cover together, not one by one */
-    background: var(--ov-fill);
+    background-color: var(--ov-fill-quiet);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
     font-size: var(--ov-fs-13);
@@ -89,17 +88,15 @@
   }
 
   .listEntry > textarea:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .listEntry > textarea[aria-invalid='true'] {
-    border-color: var(--ov-error-control-inactive);
+    border-color: var(--ov-error-control);
     outline-color: var(--ov-error-control);
   }
 
   .listEntry > textarea[aria-disabled='true'] {
-    border-color: var(--ov-border-disabled);
     color: var(--ov-fg-disabled);
   }
 }

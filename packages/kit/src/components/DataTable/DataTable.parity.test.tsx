@@ -206,12 +206,12 @@ describe('the sort button (base.css 1229, 1243: a 4 px control radius, the icon 
 });
 
 describe('the selection mark (base.css 1138-1139)', () => {
-  it("is a 16 px box with the radius of a control, the content surface's cover and the raised edge when off", () => {
+  it('is a 16 px box with the small radius and the edge of a control when off', () => {
     expect(rule('.check::before')).toMatchObject({
       width: '16px',
       height: '16px',
-      border: '1px solid var(--ov-border-raised)',
-      'border-radius': 'var(--ov-radius-control)',
+      border: '1px solid var(--ov-border-control)',
+      'border-radius': 'var(--ov-radius-small)',
       'background-color': 'var(--ov-fill)',
     });
   });
@@ -234,7 +234,7 @@ describe('the selection mark (base.css 1138-1139)', () => {
         declarationsOf(css, `.check[aria-disabled='true']${state}::before`),
         state,
       ).toMatchObject({
-        'border-color': 'var(--ov-border-disabled)',
+        'border-color': 'var(--ov-icon-disabled)',
         'background-color': 'var(--ov-fill)',
       });
     }

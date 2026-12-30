@@ -58,7 +58,7 @@
     inline-size: 20px;
     block-size: 2px;
     margin-inline: var(--ov-spacing-6);
-    border-radius: var(--ov-radius-mark);
+    border-radius: var(--ov-radius-pill);
     background-color: var(--ov-accent);
   }
 
@@ -421,7 +421,7 @@
     margin: 0;
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
     border: 0;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
     background: none;
     color: inherit;
     font: inherit;
@@ -443,8 +443,7 @@
   }
 
   :is(.reel, .areas) button:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .thumb {
@@ -480,8 +479,8 @@
     align-content: center;
     box-sizing: border-box;
     padding: var(--ov-spacing-24);
-    border: 1px solid var(--ov-border-popup);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
     background-color: var(--ov-fill-quiet);
   }
 
@@ -593,7 +592,7 @@
     gap: var(--ov-spacing-2);
     block-size: 4px;
     overflow: hidden;
-    border-radius: var(--ov-radius-mark);
+    border-radius: var(--ov-radius-pill);
   }
 
   .mix i {

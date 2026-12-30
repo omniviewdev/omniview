@@ -230,7 +230,7 @@ const Row = memo(function Row({
       data-ov-id={node.id}
       data-ov-index={index}
       data-ov-depth={level - 1}
-      data-ov-selected={selected ? 'true' : undefined}
+      data-ov-chosen={selected ? '' : undefined}
       data-ov-emphasis={node.emphasis}
       data-ov-tone={node.tone}
       style={{ '--_depth': inset ? level : level - 1, '--_row': index }}
@@ -720,6 +720,7 @@ export function Tree<Node extends TreeNode = TreeNode>({
       role="tree"
       aria-label={label}
       data-ov-part="tree"
+      data-ov-chooser=""
       tabIndex={rows.length === 0 ? -1 : undefined}
       data-ov-height={height}
       data-ov-surface={surface}

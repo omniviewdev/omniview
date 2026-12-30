@@ -22,7 +22,7 @@
     align-items: center;
     gap: var(--ov-spacing-8);
     min-inline-size: 0;
-    min-block-size: 28px;
+    min-block-size: var(--ov-height-28);
   }
 
   .name {
@@ -50,7 +50,7 @@
     inline-size: max-content;
     max-inline-size: 100%;
     min-inline-size: 176px;
-    min-block-size: 28px;
+    min-block-size: var(--ov-height-28);
   }
 
   .more {
@@ -84,8 +84,9 @@
     max-inline-size: 100%;
     padding: 0 var(--ov-spacing-6);
     overflow: hidden;
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-small);
+    background-color: var(--ov-fill-quiet);
     color: var(--ov-fg-muted);
     font-family: var(--ov-font-code);
     font-size: var(--ov-fs-12);
@@ -103,7 +104,7 @@
     margin: 0;
     color: var(--ov-fg-muted);
     font-family: var(--ov-font-ui);
-    font-size: var(--ov-fs-12);
+    font-size: var(--ov-fs-13);
     font-weight: 400;
     line-height: var(--ov-lh-16);
   }
@@ -136,11 +137,6 @@
     text-decoration: underline;
   }
 
-  .externalLink:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 2px;
-  }
-
   .summary {
     display: -webkit-box;
     overflow: hidden;
@@ -156,13 +152,8 @@
     justify-content: center;
     gap: var(--ov-spacing-4);
     min-inline-size: 0;
-    min-block-size: 28px;
+    min-block-size: var(--ov-height-28);
     border-radius: var(--ov-radius-control);
-  }
-
-  .progress:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 2px;
   }
 
   .progressLabel {

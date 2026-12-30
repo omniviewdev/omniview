@@ -131,8 +131,7 @@
   }
 
   button.above:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* What a header says that has no room in the line: the first thing under it. Nothing said is no box. */
@@ -198,11 +197,6 @@
     flex: 0 1 320px;
     min-width: 0;
     border-radius: var(--ov-radius-control);
-    outline: none;
-  }
-
-  .operation:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
   }
 
   .turn {

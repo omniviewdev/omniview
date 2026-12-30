@@ -133,7 +133,6 @@ function NameCell({ row }: { readonly row: Operation }) {
       data-run={row.id}
       aria-expanded={row.pile?.isOpen}
       aria-current={isChosen ? 'true' : undefined}
-      data-current={isChosen ? '' : undefined}
       onClick={() => {
         choose(row.id);
       }}
@@ -1009,6 +1008,7 @@ export function OperationsBody({
                 table={{
                   rows,
                   getRowKey: keyOf,
+                  current: shown?.id,
                   columns: drawn,
                   layout: columns.layout,
                   onLayoutChange:

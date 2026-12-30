@@ -36,7 +36,6 @@ export function FollowLive({
         {...dataAttributes(rest)}
         icon="play"
         label={WORDS.followLive}
-        variant="secondary"
         pressed={following}
         disabledReason={disabledReason}
         onClick={toggle}

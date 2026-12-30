@@ -30,6 +30,7 @@
   }
 
   .track {
+    rx: var(--ov-radius-mark);
     fill: var(--ov-fill-quiet);
   }
 
@@ -70,7 +71,7 @@
 
   .gap {
     fill: var(--ov-fill);
-    stroke: var(--ov-border-raised);
+    stroke: var(--ov-border-control);
     stroke-width: 1;
     stroke-dasharray: 2 2;
   }
@@ -96,8 +97,9 @@
   }
 
   .placeholder {
+    rx: var(--ov-radius-mark);
     fill: none;
-    stroke: var(--ov-border-raised);
+    stroke: var(--ov-border-control);
     stroke-width: 1;
     stroke-dasharray: 2 2;
   }
@@ -123,7 +125,7 @@
   }
 
   .patternBefore {
-    stroke: var(--ov-border-raised);
+    stroke: var(--ov-border-control);
     stroke-width: 1;
   }
 

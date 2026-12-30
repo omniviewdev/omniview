@@ -7,7 +7,7 @@
     min-inline-size: 0;
     block-size: 4px;
     overflow: hidden;
-    border-radius: var(--ov-radius-mark);
+    border-radius: var(--ov-radius-pill);
     background-color: var(--ov-progress-track);
   }
 
@@ -19,7 +19,7 @@
     display: block;
     inline-size: calc(var(--_percent, 0) * 1%);
     block-size: 100%;
-    border-radius: var(--ov-radius-mark);
+    border-radius: var(--ov-radius-pill);
     background-color: var(--_fill);
   }
 

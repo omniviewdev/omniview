@@ -197,8 +197,9 @@
     flex-direction: column;
     gap: var(--ov-spacing-12);
     padding: var(--ov-spacing-12);
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
+    background-color: var(--ov-fill-quiet);
   }
 
   /* The empty line (the mock's empty block): a centred column, at least 96 px high, muted, with the title in the plain colour. */
@@ -242,8 +243,8 @@
     gap: var(--ov-spacing-8);
     margin: 0;
     padding: var(--ov-spacing-8) var(--ov-spacing-12);
-    border: 1px solid var(--ov-error-border);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
     background-color: var(--ov-error-bg);
     color: var(--ov-fg);
     font-size: var(--ov-fs-13);

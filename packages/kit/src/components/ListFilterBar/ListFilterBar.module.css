@@ -28,12 +28,10 @@
   }
 
   .add[data-ov-applied] {
-    --_border: var(--ov-tab-border);
     --_bg: var(--ov-selection-quiet);
   }
 
   .facet[data-ov-applied] {
-    --_border: var(--ov-border-raised);
     --_bg: var(--ov-selection-quiet);
   }
 
@@ -83,7 +81,7 @@
     box-sizing: border-box;
     min-inline-size: 0;
     block-size: var(--ov-control-height);
-    border: 1px solid var(--ov-border-raised);
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-selection-quiet);
   }
@@ -98,7 +96,7 @@
 
   .chip > button:focus-visible,
   .overflow:focus-visible {
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .facets > .overflow {
@@ -169,7 +167,7 @@
     max-inline-size: 100%;
     padding-inline: var(--ov-spacing-4);
     border: 1px solid var(--ov-edge);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-small);
     background-color: var(--ov-fill-quiet);
     color: var(--ov-fg);
   }
@@ -355,8 +353,9 @@
 
   .section {
     min-inline-size: 0;
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
+    background-color: var(--ov-fill-quiet);
   }
 
   .sectionHead {
@@ -364,7 +363,7 @@
     align-items: center;
     gap: var(--ov-spacing-2);
     padding: var(--ov-spacing-2);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-inner);
   }
 
   .sectionHead:hover {
@@ -372,8 +371,6 @@
   }
 
   .sectionHead > .sectionToggle {
-    --_hover: transparent;
-
     flex: 1 1 0;
     justify-content: flex-start;
     font-weight: 600;
@@ -382,11 +379,10 @@
 
   .facet:focus-visible,
   .sectionHead > button:focus-visible {
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .sectionHead > [data-ov-pinned] {
-    --_border: var(--ov-border-raised);
     --_bg: var(--ov-selection-quiet);
     --_icon: var(--ov-icon-active);
   }

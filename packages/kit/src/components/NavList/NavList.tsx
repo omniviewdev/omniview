@@ -205,6 +205,7 @@ export function NavList({
       aria-orientation={switched ? undefined : 'vertical'}
       aria-label={switched ? undefined : label}
       data-ov-part="nav-list"
+      data-ov-chooser=""
       onKeyDown={onKeyDown}
     >
       {switched ? (
@@ -246,7 +247,7 @@ export function NavList({
                 aria-label={nameOf(group, item, step)}
                 tabIndex={item.id === stop ? 0 : -1}
                 data-ov-part="item"
-                data-ov-selected={isSelected ? 'true' : undefined}
+                data-ov-chosen={isSelected ? '' : undefined}
                 data-ov-join={step === undefined ? undefined : joinOf(index, group.items.length)}
                 onClick={() => {
                   if (!isSelected) {

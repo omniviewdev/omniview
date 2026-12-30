@@ -9,9 +9,9 @@
     height: 100%;
     margin: 0;
     padding: var(--ov-spacing-12);
-    border: 1px solid var(--ov-border-subtle);
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-group);
-    background-color: transparent;
+    background-color: var(--ov-fill-quiet);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);
@@ -23,11 +23,6 @@
 
   .root:hover {
     background-color: var(--ov-hover);
-  }
-
-  .root:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 1px;
   }
 
   .head,

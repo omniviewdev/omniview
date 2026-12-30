@@ -75,6 +75,16 @@
     inset-inline-end: calc(-1 * var(--ov-radius-group));
   }
 
+  /* What a dialog lies on steps back. The palette and the switcher, which are gone with the next key, dim nothing. */
+  dialog::backdrop {
+    background-color: var(--ov-scrim);
+  }
+
+  /* The one focus ring of every control and row, around it. A part whose box is cut draws it inside (`outline-offset`), and an element that draws none says so. */
+  :focus-visible {
+    outline: var(--ov-focus-ring-width) solid var(--ov-focus-ring);
+  }
+
   /* An engine's own rule makes the text of an open modal dialog selectable again. */
   dialog {
     -webkit-user-select: none;

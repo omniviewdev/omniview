@@ -92,6 +92,7 @@ export function ResourceCard({
     <div
       {...dataAttributes(attributes)}
       className={styles.root}
+      data-ov-area="group"
       data-ov-part="resource-card"
       data-ov-tone={tone}
     >

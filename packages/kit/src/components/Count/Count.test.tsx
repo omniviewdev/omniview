@@ -75,11 +75,11 @@ describe('Count', () => {
 const css = await readFile(path.join(import.meta.dirname, 'Count.module.css'), 'utf8');
 
 describe('the Count stylesheet', () => {
-  it('paints from tokens: a quiet overlay that reads on any surface, the plain text colour, and a subtle edge that the high contrast themes show', () => {
+  it('paints from tokens: the quiet fill, which reads on any surface, the plain text colour, and an edge that the high contrast themes show', () => {
     const rule = declarationsOf(css, '.root');
-    expect(rule['background-color']).toBe('var(--ov-hover)');
+    expect(rule['background-color']).toBe('var(--ov-fill-quiet)');
     expect(rule.color).toBe('var(--ov-fg)');
-    expect(rule.border).toBe('1px solid var(--ov-border-subtle)');
+    expect(rule.border).toBe('1px solid var(--ov-edge)');
   });
   it('has no opacity and no colour of its own', () => {
     expect(css).not.toMatch(/opacity\s*:/);

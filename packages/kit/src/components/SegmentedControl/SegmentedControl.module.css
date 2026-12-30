@@ -1,16 +1,19 @@
 @layer ov.components {
-  /* The mock's `.seg` (base.css 1175 to 1184): joined faces of the control height, options that overlap by 1 px so two edges are one,
-     a 4 px outer radius. When the faces do not fit, the strip scrolls sideways. */
+  /* One well in the quiet fill, of the control height, with the faces side by side in it and no line between them; the chosen one is a raised fill 2 px inside the well. When the faces do not fit, the strip scrolls sideways. */
   .root {
     display: inline-flex;
     box-sizing: border-box;
     align-items: stretch;
     min-width: 0;
+    /* The well is as wide as its faces, also where a form stretches its controls. */
+    width: fit-content;
     max-width: 100%;
     min-height: var(--ov-control-height);
     overflow-x: auto;
     overflow-y: hidden;
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-control);
+    background-color: var(--ov-fill-quiet);
     /* A bar under the strip would move what is below it when a face grows. */
     scrollbar-width: none;
   }
@@ -34,12 +37,12 @@
     align-items: center;
     justify-content: center;
     gap: var(--ov-spacing-4);
-    min-height: var(--ov-control-height);
     margin: 0;
-    padding: var(--ov-spacing-4) var(--ov-spacing-8);
-    border: 1px solid var(--ov-edge);
-    border-radius: 0;
+    padding: 0 var(--ov-spacing-8);
+    border: 1px solid transparent;
+    border-radius: var(--ov-radius-small);
     background-color: transparent;
+    background-clip: padding-box;
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);
@@ -50,21 +53,6 @@
     line-height: var(--ov-lh-16);
     white-space: nowrap;
     cursor: default;
-  }
-
-  .option + .option {
-    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the faces overlap by 1 px so two edges are one (the mock's rule) */
-    margin-inline-start: -1px;
-  }
-
-  .option:first-child {
-    border-start-start-radius: var(--ov-radius-control);
-    border-end-start-radius: var(--ov-radius-control);
-  }
-
-  .option:last-of-type {
-    border-start-end-radius: var(--ov-radius-control);
-    border-end-end-radius: var(--ov-radius-control);
   }
 
   .option > svg {
@@ -86,32 +74,21 @@
     background-color: var(--ov-hover);
   }
 
-  /* The chosen face sits above its neighbours so its edge shows whole; it is the segment fill, and the focused fill while it holds the focus. */
   .option[aria-checked='true'] {
-    z-index: 1;
-    border-color: var(--ov-segment-border);
-    background-color: var(--ov-segment-bg);
+    border-color: var(--ov-edge);
+    background-color: var(--ov-fill-raised);
   }
 
   .option[aria-checked='true'] > svg {
     color: currentcolor;
   }
 
-  .option[aria-checked='true']:focus-visible {
-    background-color: var(--ov-segment-focused-bg);
-  }
-
   .option:focus-visible {
-    z-index: 2;
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* Unavailable for a reason: the disabled roles, never opacity. The option stays in the group and keeps its tooltip. */
   .option[aria-disabled='true'] {
-    z-index: 0;
-    border-color: var(--ov-border-disabled);
-    background-color: var(--ov-fill);
     color: var(--ov-fg-disabled);
     cursor: default;
   }

@@ -16,11 +16,6 @@
     color: var(--ov-icon-disabled);
   }
 
-  /* The draft stays readable (it is text the person types); only the edge says the field has nothing to search yet. */
-  .root[data-ov-pending] .input {
-    --_border: var(--ov-border-disabled);
-  }
-
   /* The search glyph: inside the start of the field, in the icon role, out of the pointer's way. */
   .root > svg {
     position: absolute;
@@ -78,18 +73,11 @@
     padding-inline-end: calc(var(--_hint-room, 28px) + 4px + var(--_lane));
   }
 
-  .input:focus-visible {
-    border-color: var(--ov-focus-ring-inner);
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 0;
-  }
-
   .input[aria-invalid='true'] {
-    --_border: var(--ov-error-control-inactive);
+    --_border: var(--ov-error-control);
   }
 
   .input[aria-invalid='true']:focus-visible {
-    border-color: var(--ov-fill);
     outline-color: var(--ov-error-control);
   }
 
@@ -159,7 +147,7 @@
     margin: 0;
     padding: 0;
     border: 0;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
     background-color: transparent;
     color: var(--ov-icon);
     cursor: default;
@@ -169,11 +157,6 @@
   .clear:hover {
     background-color: var(--ov-hover);
     color: var(--ov-fg);
-  }
-
-  .clear:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 0;
   }
 
   /* The row size: the field of a dense lane, such as the heading of a section beside its filter. The row target high (24 px, 22 px in compact density) with the type of the standard field, a narrower start (200 px, never under 140 px), a clear
@@ -242,22 +225,15 @@
   }
 
   .root[data-ov-modes]:focus-within {
-    border-color: var(--ov-focus-ring-inner);
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 0;
+    outline: var(--ov-focus-ring-width) solid var(--ov-focus-ring);
   }
 
   .root[data-ov-modes]:has(.input[aria-invalid='true']) {
-    border-color: var(--ov-error-control-inactive);
+    border-color: var(--ov-error-control);
   }
 
   .root[data-ov-modes]:has(.input[aria-invalid='true']):focus-within {
-    border-color: var(--ov-fill);
     outline-color: var(--ov-error-control);
-  }
-
-  .root[data-ov-modes][data-ov-pending] {
-    border-color: var(--ov-border-disabled);
   }
 
   .root[data-ov-modes] .input {
@@ -265,7 +241,6 @@
     min-height: 0;
     padding-inline-end: var(--ov-spacing-4);
     border: 0;
-    border-radius: 0;
     background-color: transparent;
     outline: 0;
   }
@@ -308,7 +283,7 @@
     margin: 0;
     padding: 0;
     border: 0;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
     background-color: transparent;
     color: var(--ov-icon);
     cursor: default;
@@ -328,12 +303,10 @@
   .mode:focus-visible {
     position: relative;
     z-index: 1;
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 0;
   }
 
   .mode[aria-pressed='true'] {
     background-color: var(--ov-selection-quiet);
-    color: var(--ov-accent);
+    color: var(--ov-fg);
   }
 }

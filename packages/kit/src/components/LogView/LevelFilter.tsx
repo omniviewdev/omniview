@@ -1,8 +1,8 @@
-import type { KeyboardEvent } from 'react';
 import { LEVEL_RANK } from '../../log/level';
 import { Button } from '../Button';
 import { IconButton } from '../IconButton';
 import { menuTrigger, useMenu } from '../Menu';
+import { SegmentedControl } from '../SegmentedControl';
 import styles from './LogView.module.css';
 
 /**
@@ -17,53 +17,21 @@ const CHOICES: ReadonlyArray<{ readonly rank: number; readonly label: string }> 
   { rank: LEVEL_RANK.error, label: 'Error+' },
 ];
 
+const OPTIONS = CHOICES.map(({ rank, label }) => ({ value: String(rank), label }));
+
 type LevelFilterProps = { readonly rank: number; readonly onChange: (rank: number) => void };
 
-/**
- * A segmented radio group (the mock's `H.seg`): one choice is on, it is the one tab stop, and the arrows move to the next or previous choice and choose it
- * (Home and End to the ends). It never wraps.
- */
+/** The choices side by side. */
 export function LevelFilter({ rank, onChange }: LevelFilterProps) {
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const at = CHOICES.findIndex((choice) => choice.rank === rank);
-    let next = at;
-    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-      next = Math.min(CHOICES.length - 1, at + 1);
-    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-      next = Math.max(0, at - 1);
-    } else if (event.key === 'Home') {
-      next = 0;
-    } else if (event.key === 'End') {
-      next = CHOICES.length - 1;
-    } else {
-      return;
-    }
-
-    event.preventDefault();
-    const choice = CHOICES[next];
-    if (choice !== undefined) {
-      onChange(choice.rank);
-      event.currentTarget.querySelectorAll('button')[next]?.focus();
-    }
-  };
-
   return (
-    <div className={styles.seg} role="radiogroup" aria-label="Minimum level" onKeyDown={onKeyDown}>
-      {CHOICES.map((choice) => (
-        <button
-          key={choice.rank}
-          type="button"
-          role="radio"
-          aria-checked={choice.rank === rank}
-          tabIndex={choice.rank === rank ? 0 : -1}
-          onClick={() => {
-            onChange(choice.rank);
-          }}
-        >
-          {choice.label}
-        </button>
-      ))}
-    </div>
+    <SegmentedControl
+      label="Minimum level"
+      options={OPTIONS}
+      value={String(rank)}
+      onValueChange={(value) => {
+        onChange(Number(value));
+      }}
+    />
   );
 }
 

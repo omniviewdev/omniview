@@ -410,10 +410,11 @@ const css = await readFile(path.join(import.meta.dirname, 'SectionCard.module.cs
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the SectionCard stylesheet', () => {
-  it('is a bounded panel: the content cover, a 1 px popup edge and the radius of a group, with no padding of its own, no shadow and no clip that would cut a ring in the lane', () => {
+  it('is a group: the ground is that of its area, with the radius of a group, no padding of its own, no shadow and no clip that would cut a ring in the lane', () => {
     const root = rule('.root');
-    expect(root.background).toBe('var(--ov-fill)');
-    expect(root.border).toBe('1px solid var(--ov-border-popup)');
+    expect(root.background ?? root['background-color']).toBeUndefined();
+    // The area draws the edge of high contrast (styles/base.css).
+    expect(root.border).toBeUndefined();
     expect(root['border-radius']).toBe('var(--ov-radius-group)');
     expect(root['min-width']).toBe('0');
     for (const property of ['padding', 'box-shadow', 'overflow']) {

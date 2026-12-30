@@ -457,8 +457,8 @@ describe('selection', () => {
       screen
         .getByRole('checkbox', { name: 'Select item-3' })
         .closest('tr')
-        ?.getAttribute('data-ov-selected'),
-    ).toBe('true');
+        ?.hasAttribute('data-ov-chosen'),
+    ).toBe(true);
     expect(onActivate).not.toHaveBeenCalled();
   });
 

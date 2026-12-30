@@ -111,20 +111,15 @@
     background-color: var(--ov-hover);
   }
 
-  .item[aria-selected='true'],
-  .item[aria-selected='true']:hover {
-    background-color: var(--ov-selection-quiet);
-  }
-
-  /* While the list has the focus, the active row says so: the stronger selection fill and a ring, as the picker's rows do. */
-  .scroller:focus-visible [data-ov-active] {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
-  }
-
-  .scroller:focus-visible .item[data-ov-active] {
-    background-color: var(--ov-selection);
+  .item[data-ov-chosen] {
+    background-color: var(--ov-chosen-fill);
     background-image: var(--_ov-selection-indicator, none);
+  }
+
+  /* The row the keys are on, where it is not the chosen one. */
+  .scroller:focus-visible [data-ov-active]:not([data-ov-chosen]) {
+    outline: var(--ov-focus-ring-width) solid var(--ov-focus-ring);
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .time {
@@ -174,9 +169,9 @@
     place-items: center;
     width: 16px;
     height: 16px;
-    border: 1px solid var(--ov-border-raised);
+    border: 1px solid var(--ov-edge);
     border-radius: 50%;
-    background-color: var(--ov-fill);
+    background-color: var(--ov-fill-quiet);
     color: var(--ov-fg);
   }
 
@@ -316,11 +311,19 @@
   }
 
   .gap {
-    background-image: repeating-linear-gradient(135deg, transparent 0 6px, var(--ov-hover) 6px 7px);
+    background-image: repeating-linear-gradient(
+      135deg,
+      transparent 0 6px,
+      var(--ov-fill-quiet) 6px 7px
+    );
   }
 
   .start {
-    background-image: repeating-linear-gradient(45deg, transparent 0 6px, var(--ov-hover) 6px 7px);
+    background-image: repeating-linear-gradient(
+      45deg,
+      transparent 0 6px,
+      var(--ov-fill-quiet) 6px 7px
+    );
   }
 
   .gap .mark,
@@ -344,7 +347,7 @@
     justify-content: space-between;
     gap: var(--ov-spacing-12);
     min-width: 0;
-    min-height: 33px;
+    min-height: var(--ov-height-32);
     padding: var(--ov-spacing-4) var(--ov-spacing-12);
     border-top: 1px solid var(--ov-border-subtle);
     color: var(--ov-fg-muted);

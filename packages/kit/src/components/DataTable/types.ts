@@ -133,7 +133,7 @@ export type DataTableSelection<TRow> = {
   /** Whether a row can be ticked. One that cannot has no box (its place is kept), and Shift, a heading's box and the keys leave it out. Absent: every row can. Keep one function. */
   readonly selectable?: ((row: TRow) => boolean) | undefined;
   /**
-   * When a row draws its box. `always` (default), or `near`: under the pointer, with the focus in its row, and on every row once anything is selected; always on a screen without a pointer. Its place
+   * When a row draws its box. `near` (default): under the pointer, with the focus in its row, and on every row once anything is selected; always on a screen without a pointer. `always`: at rest too. Its place
    * is kept, it is always there for the keyboard and assistive technology, and a press beside it in its cell ticks too. The header's box is always drawn.
    */
   readonly boxes?: 'always' | 'near' | undefined;

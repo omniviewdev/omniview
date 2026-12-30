@@ -18,7 +18,7 @@
     min-block-size: var(--ov-control-height);
     inline-size: 100%;
     max-inline-size: 240px;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-group);
     background: var(--ov-fill-quiet);
   }
 

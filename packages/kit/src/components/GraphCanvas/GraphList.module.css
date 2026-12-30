@@ -105,13 +105,6 @@
     font-weight: 600;
   }
 
-  .select:focus-visible,
-  .connection:focus-visible,
-  .action:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 2px;
-  }
-
   .action {
     margin-inline-end: var(--ov-spacing-8);
     padding: 0;

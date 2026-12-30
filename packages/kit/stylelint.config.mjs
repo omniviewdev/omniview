@@ -8,6 +8,7 @@ import {
   RADII,
   SPACING,
 } from './tokens/manifest.ts';
+import { ACCENTS, CLOSED_LINES, HEIGHTS_BY_HAND } from './stylelint/known.mjs';
 
 // Depth math: a calc() that multiplies by a literal pixel length (`calc(var(--_depth) * 16px)`). Unit casts (`* 1px`) are not depth.
 const DEPTH_MATH =
@@ -31,7 +32,7 @@ const disallowedValues = (entries) => [entries, { message: leavingMessage }];
 
 // What a window is made of is the theme's to know. A part reads the names of the area it stands in, and asks for no material, no theme and no state of the window.
 const WINDOW_QUESTION =
-  '/\\[data-(?:ov-(?:area|glass|joins|material|chosen|chooser)|window-inactive)(?![\\w-])/';
+  '/\\[data-(?:ov-(?:area|glass|joins|material|chooser)|window-inactive)(?![\\w-])/';
 const spacing = `var\\(--ov-spacing-(?:${alternatives(SPACING)})\\)`;
 // The layout tokens (the indentation scale and the page padding) and calc() of them and of a part's private depth, with unitless numbers only: no literal length gets in.
 const layoutName =
@@ -89,6 +90,12 @@ export default {
     // The layout and focus-ring rules (stylelint/layout.mjs).
     'ov/scroll-region-no-ring': true,
     'ov/focus-ring': true,
+    'ov/closed-line': [true, { known: CLOSED_LINES }],
+    'ov/state-fill': true,
+    'ov/accent-place': [true, { known: ACCENTS }],
+    'ov/height-scale': [true, { known: HEIGHTS_BY_HAND }],
+    'ov/small-corner': true,
+    'ov/single-corner': true,
     'no-unknown-custom-properties': true,
     // A fallback would hide a misspelled token (the old library read 84 undefined names, most of them with a fallback).
     // A field width is a step of one scale: name the token, so that two fields that name one width are one width and a column lines up without the view
@@ -153,6 +160,8 @@ export default {
       // The one stylesheet that declares user-select: the selection policy of the window (see its comment).
       files: ['src/styles/base.css'],
       rules: {
+        // The one focus ring is written here.
+        'ov/focus-ring': null,
         // It paints the areas, for every part.
         'selector-disallowed-list': [['/^\\*/', '/^(?:html|body)(?![\\w-])/']],
         'property-disallowed-list': refuse(
@@ -166,6 +175,7 @@ export default {
       files: ['src/**/*.examples.module.css'],
       rules: {
         'ov/components-layer': null,
+        'ov/closed-line': null,
         'declaration-property-value-disallowed-list': disallowedValues({
           '/.*/': ['/var\\(--ov-[^)]*,/', DEPTH_MATH],
         }),

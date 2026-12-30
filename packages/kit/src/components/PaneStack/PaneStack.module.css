@@ -50,16 +50,7 @@
     box-sizing: border-box;
     min-width: 0;
     height: var(--_height);
-    padding-inline: var(--ov-spacing-4) var(--ov-spacing-8);
-  }
-
-  .pane + .pane > .header {
-    border-block-start: 1px solid var(--ov-border-subtle);
-  }
-
-  /* Rows that open something and follow each other are one list: no line between them. */
-  .pane[data-ov-press] + .pane[data-ov-press] > .header {
-    border-block-start-color: transparent;
+    padding-inline: var(--ov-spacing-8);
   }
 
   /* A row is all of its header: it is pressed anywhere along it, and the one of the page on screen is selected as a tree's row is, not marked at its edge. */
@@ -69,6 +60,16 @@
 
   .pane[data-ov-press] .title {
     width: 100%;
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-13);
+    font-weight: 400;
+  }
+
+  /* Its fill stands off the edges as that of a tree's row does. */
+  .pane[data-ov-press] > .header {
+    margin-inline: var(--ov-spacing-6);
+    padding-inline: var(--ov-spacing-2) var(--ov-spacing-8);
+    border-radius: var(--ov-radius-row);
   }
 
   /* The pointer lights all of the row, not a box inside it. */
@@ -80,16 +81,9 @@
     background: transparent;
   }
 
-  .pane[data-ov-press] > .header[data-ov-current] {
-    background: var(--ov-selection-quiet);
-  }
-
-  .pane[data-ov-press] > .header[data-ov-current]:focus-within {
-    background: var(--ov-selection);
-  }
-
-  :global([data-window-inactive]) .pane[data-ov-press] > .header[data-ov-current]:focus-within {
-    background: var(--ov-selection-quiet);
+  .pane[data-ov-press] > .header[data-ov-chosen] {
+    background: var(--ov-chosen-fill);
+    color: var(--ov-fg);
   }
 
   .pane[data-ov-press] > .header[data-ov-current]::before {
@@ -115,14 +109,15 @@
     gap: var(--ov-spacing-4);
     box-sizing: border-box;
     max-width: 100%;
-    height: 24px;
+    height: var(--ov-height-24);
     margin: 0;
     padding: 0 var(--ov-spacing-4);
     border: 0;
     border-radius: var(--ov-radius-control);
     background: transparent;
-    color: inherit;
+    color: var(--ov-fg-muted);
     font: inherit;
+    font-size: var(--ov-fs-12);
     font-weight: 600;
     text-align: start;
   }
@@ -132,8 +127,7 @@
   }
 
   .title:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .title > svg {
@@ -224,7 +218,7 @@
     overflow: hidden;
   }
 
-  /* The edge takes no height: its line is the header's own top border, and it is caught 5 px above and below it. */
+  /* The edge takes no height and shows itself under the pointer: it is caught 5 px above and below it. */
   .edge {
     position: absolute;
     z-index: 1;

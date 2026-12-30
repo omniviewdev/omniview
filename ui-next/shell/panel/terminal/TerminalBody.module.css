@@ -67,7 +67,7 @@
   .screen :global(.xterm-scrollable-element > .xterm-scrollbar.xterm-vertical > .xterm-slider) {
     max-inline-size: 6px;
     margin-inline-start: var(--ov-spacing-2);
-    border-radius: var(--ov-radius-mark);
+    border-radius: var(--ov-radius-pill);
   }
 
   /* The mock's screen insets its text by 12 px on all four sides (measured: screen rect [45,639,1390,201], text inset 12). The emulator's fit subtracts its own padding, so the cells it proposes already fit. */

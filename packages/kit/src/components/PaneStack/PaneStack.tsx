@@ -495,6 +495,7 @@ export function PaneStack({ panes, onChange, onMove, ...rest }: PaneStackProps) 
               pane.note === undefined ? titleOf(pane.id) : `${titleOf(pane.id)} ${noteId}`
             }
             data-ov-part="pane"
+            data-ov-chooser=""
             data-ov-open={open ? 'true' : undefined}
             data-ov-press={pane.onPress === undefined ? undefined : 'true'}
             onFocus={
@@ -510,6 +511,7 @@ export function PaneStack({ panes, onChange, onMove, ...rest }: PaneStackProps) 
               style={{ '--_height': `${String(headerOf(at))}px` }}
               data-ov-part="pane-header"
               data-ov-current={pane.current === true && !open ? 'true' : undefined}
+              data-ov-chosen={pane.current === true && !open ? '' : undefined}
             >
               {above === undefined || sizes === undefined ? null : (
                 <Edge

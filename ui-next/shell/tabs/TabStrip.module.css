@@ -151,8 +151,7 @@
   }
 
   .tab:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .lead {
@@ -349,7 +348,7 @@
     margin: 0;
     padding: 0;
     border: 0;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-small);
     background-color: transparent;
     color: var(--ov-icon);
     cursor: default;
@@ -374,8 +373,7 @@
   }
 
   .close:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* The window is set to icon-only labels (Settings, Appearance, Tab labels): the face is as wide as its parts, not the strip's equal share, with the title and the qualifier gone. It keeps its glyph, the pin or the eye of S23 and S24, and
@@ -424,8 +422,7 @@
   }
 
   .new:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 }
 
@@ -513,14 +510,14 @@
     background-color: var(--ov-hover);
   }
 
-  .allGo[aria-current] {
-    background-color: var(--ov-selection-quiet);
+  .allGo[data-ov-chosen] {
+    background-color: var(--ov-chosen-fill);
+    color: var(--ov-fg);
   }
 
   .allGo:focus-visible,
   .allClose:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* A long name wraps here. Where it is in gives way first, however long it is, and the name keeps a least width. */

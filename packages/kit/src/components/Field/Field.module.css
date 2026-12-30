@@ -50,7 +50,7 @@
     gap: var(--ov-spacing-8);
     box-sizing: border-box;
     width: 100%;
-    min-height: 24px;
+    min-height: var(--ov-height-24);
   }
 
   .root[data-ov-layout='line'] > .label {
@@ -174,7 +174,7 @@
     flex: none;
     display: inline-flex;
     align-items: center;
-    min-height: 24px;
+    min-height: var(--ov-height-24);
     margin: 0;
     padding: var(--ov-spacing-4) 0;
     border: 0;
@@ -193,8 +193,6 @@
   .retry:focus-visible {
     position: relative;
     z-index: 1;
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 2px;
   }
 
   /* The loader turns, and comes after a second: it is in the lane from the start and the stylesheet reveals it (the mock's `field-message-reveal`,
@@ -241,7 +239,7 @@
     box-sizing: border-box;
     width: 100%;
     /* The 28 px control between two paddings of 6 px: what a row that holds nothing taller is. */
-    min-height: 40px;
+    min-height: var(--ov-height-40);
     padding-block: var(--ov-spacing-6);
     padding-inline-start: var(--ov-spacing-20);
   }
@@ -314,6 +312,6 @@
   }
 
   .root[data-ov-layout='row'] .trailing > :focus-visible {
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 }

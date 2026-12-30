@@ -149,6 +149,7 @@ export function ChangeRow({
       data-ov-option={entry.option}
       data-ov-kind={row.change}
       data-ov-dated={face.dated ? undefined : 'false'}
+      data-ov-chosen={selected ? (active ? '' : 'quiet') : undefined}
       data-ov-active={active ? '' : undefined}
       data-ov-first={entry.first ? '' : undefined}
       data-ov-last={entry.last ? '' : undefined}

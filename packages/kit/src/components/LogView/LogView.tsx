@@ -410,17 +410,16 @@ export function LogView({
             <LevelMenu rank={snapshot.minRank} onChange={chooseLevel} iconOnly={room === 'tight'} />
           )}
           {json && !wrap && !single ? (
-            <div className={styles.seg}>
-              <button
-                type="button"
-                aria-pressed={asWritten}
-                onClick={() => {
-                  setAsWritten(!asWritten);
-                }}
-              >
-                Raw JSON
-              </button>
-            </div>
+            <Button
+              size="compact"
+              variant="ghost"
+              pressed={asWritten}
+              onClick={() => {
+                setAsWritten(!asWritten);
+              }}
+            >
+              Raw JSON
+            </Button>
           ) : null}
           {readOptions === undefined ? null : (
             <div className={styles.readOptions} data-ov-part="read-options">

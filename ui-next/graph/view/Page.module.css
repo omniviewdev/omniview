@@ -490,7 +490,7 @@
     display: inline-block;
     padding: 0 var(--ov-spacing-4);
     border: 1px solid var(--ov-graph-edge-weak);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-small);
     color: var(--ov-fg);
     font-size: var(--ov-fs-12);
   }
@@ -523,8 +523,9 @@
     block-size: 208px;
     margin: 0 var(--ov-spacing-12) var(--ov-spacing-8);
     overflow: hidden;
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
+    background-color: var(--ov-fill-quiet);
   }
 
   .problems {

@@ -502,8 +502,7 @@ describe('the PathTree stylesheet', () => {
     });
     expect(declarationsOf(css, '.toggle')['min-inline-size']).toBe('0');
     expect(declarationsOf(css, '.toggle:focus-visible')).toMatchObject({
-      outline: '2px solid var(--ov-focus-ring)',
-      'outline-offset': '-2px',
+      'outline-offset': 'calc(-1 * var(--ov-focus-ring-width))',
     });
   });
 

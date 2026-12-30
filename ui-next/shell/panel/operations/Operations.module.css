@@ -111,17 +111,9 @@
     scroll-snap-align: start;
   }
 
-  .list tr:has([data-current]) > td {
-    background-color: var(--ov-selection-quiet);
-  }
-
-  .list:focus-within tr:has([data-current]) > td {
-    background-color: var(--ov-selection);
-  }
-
   /* The system draws one ground for every row there: a line says which one is shown. */
   @media (forced-colors: active) {
-    .list tr:has([data-current]) > td:first-child {
+    .list tr[aria-current] > td:first-child {
       outline: 2px solid Highlight;
       outline-offset: -2px;
     }
@@ -188,8 +180,7 @@
   }
 
   .name:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .progress {
@@ -235,8 +226,7 @@
   }
 
   .link:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .answer {

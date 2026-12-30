@@ -1,7 +1,7 @@
 @layer ov.components {
   /* Filled pips use the data hue or the state; empty pips use the progress track. The caption says the level in words. */
   .root {
-    --_fill: var(--ov-accent);
+    --_fill: var(--ov-data-blue);
 
     display: inline-flex;
     box-sizing: border-box;

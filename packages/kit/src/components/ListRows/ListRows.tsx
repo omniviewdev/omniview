@@ -100,6 +100,7 @@ export function ListRows({ label, rows, ...rest }: ListRowsProps) {
     <ul
       {...dataAttributes(rest)}
       className={styles.root}
+      data-ov-chooser=""
       role="list"
       aria-label={label}
       data-ov-part="list-rows"
@@ -224,6 +225,7 @@ function Item({ row }: { readonly row: ListRow }) {
         tabIndex={0}
         data-ov-action="button"
         aria-pressed={row.selected}
+        data-ov-chosen={row.selected === true ? '' : undefined}
         aria-disabled={reason === undefined ? undefined : 'true'}
         aria-describedby={reason === undefined ? undefined : reasonId}
         onClick={() => {

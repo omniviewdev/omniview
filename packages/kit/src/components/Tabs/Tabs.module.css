@@ -8,7 +8,7 @@
     gap: var(--ov-spacing-4);
     min-width: 0;
     max-width: 100%;
-    min-height: 40px;
+    min-height: var(--ov-height-40);
     margin: 0;
     padding: var(--ov-spacing-6) 0;
     overflow-x: auto;
@@ -44,7 +44,7 @@
     );
   }
 
-  /* A face: the control height, a 1 px transparent edge, the tab radius, 13/16 type on one line. The
+  /* A face: the control height, a 1 px transparent edge, the control radius, 13/16 type on one line. The
      button's own type is reset to the interface's. */
   .tab {
     display: flex;
@@ -102,39 +102,36 @@
   }
 
   .tab:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
-  /* The segmented strip: the faces closed in one well, so the strip reads as one control. Outside it is the control height, as tall as
-     a button or a segmented control beside it; the well and its edge are the tab roles of a tab that is not selected, and the thumb
-     is the segment roles, as a segmented control's chosen face is. The radii nest: the well's tab radius around the faces'
-     control radius, 2 px in. It is as wide as its faces, and still scrolls sideways in a box narrower than that. */
+  /* The segmented strip: the faces in one well, as a segmented control draws its own, of the control height outside. The thumb is the raised fill under the chosen face, 2 px inside the well. It is as wide as its faces, and
+     still scrolls sideways in a box narrower than that. */
   .root[data-ov-variant='segmented'] {
     position: relative;
     display: inline-flex;
     align-items: stretch;
     gap: 0;
     min-height: var(--ov-control-height);
-    padding: var(--ov-spacing-2);
-    border: 1px solid var(--ov-tab-inactive-border);
+    padding: 0;
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-tab-inactive-bg);
+    background-color: var(--ov-fill-quiet);
     scroll-padding: 0;
   }
 
-  /* A face fills the well: the control height less the edge and the inset on each side. It is positioned so that it paints over the
-     thumb, which comes first. */
+  /* A face fills the well. It is positioned so that it paints over the thumb, which comes first. */
   [data-ov-variant='segmented'] > .tab {
     position: relative;
-    min-height: calc(var(--ov-control-height) - 6px);
+    min-height: 0;
     padding: 0 var(--ov-spacing-8);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-small);
   }
 
   [data-ov-variant='segmented'] > .tab[data-ov-selected='true'] {
-    border-color: var(--ov-segment-border);
-    background-color: var(--ov-segment-bg);
+    border-color: var(--ov-edge);
+    background-color: var(--ov-fill-raised);
+    background-clip: padding-box;
   }
 
   /* Once the thumb is drawn it carries the selection; the selected face paints nothing of its own. */
@@ -148,14 +145,14 @@
      motion. */
   .thumb {
     position: absolute;
-    inset-block: var(--ov-spacing-2);
+    inset-block: 0;
     left: 0;
     box-sizing: border-box;
     width: var(--_thumb-w, 0);
-    border: 1px solid;
-    border-color: var(--ov-segment-border);
-    border-radius: var(--ov-radius-control);
-    background-color: var(--ov-segment-bg);
+    border: 1px solid transparent;
+    border-radius: var(--ov-radius-small);
+    background-color: var(--ov-fill-raised);
+    background-clip: padding-box;
     transform: translateX(var(--_thumb-x, 0));
     transition-property: transform, width;
     transition-duration: var(--ov-duration-short);

@@ -37,6 +37,8 @@
     padding: var(--ov-spacing-8);
     overflow: auto;
     border: 1px solid var(--ov-border-popup);
+    border-radius: var(--ov-radius-control);
+    box-shadow: var(--ov-shadow-tooltip);
     background-color: var(--ov-fill);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);

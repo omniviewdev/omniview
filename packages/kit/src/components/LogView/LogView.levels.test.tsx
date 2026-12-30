@@ -245,21 +245,24 @@ describe('the level choice', () => {
     },
   );
 
-  it('moves with the arrows, one choice at a time and never past the ends, and Home and End go to the ends', () => {
+  it('moves and chooses with the arrows, and Home and End go to the ends', () => {
     const view = mount();
     const checked = () =>
       view.container.querySelector('[role="radio"][aria-checked="true"]')?.textContent;
-    const group = view.getByRole('radiogroup', { name: 'Minimum level' });
+    const press = (key: string) => {
+      fireEvent.keyDown(document.activeElement!, { key });
+      expect(document.activeElement?.textContent).toBe(checked());
+    };
+
+    expect(view.getByRole('radiogroup', { name: 'Minimum level' })).toBeTruthy();
     view.getByRole('radio', { name: 'All' }).focus();
-    fireEvent.keyDown(group, { key: 'ArrowRight' });
+    press('ArrowRight');
     expect(checked()).toBe('Debug+');
-    fireEvent.keyDown(group, { key: 'End' });
+    press('End');
     expect(checked()).toBe('Error+');
-    fireEvent.keyDown(group, { key: 'ArrowRight' });
-    expect(checked()).toBe('Error+');
-    fireEvent.keyDown(group, { key: 'ArrowLeft' });
+    press('ArrowLeft');
     expect(checked()).toBe('Warn+');
-    fireEvent.keyDown(group, { key: 'Home' });
+    press('Home');
     expect(checked()).toBe('All');
   });
 });

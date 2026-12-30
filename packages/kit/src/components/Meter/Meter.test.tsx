@@ -508,14 +508,13 @@ describe('the Meter stylesheet', () => {
     );
   });
 
-  it('uses the accent paint pair until a tone selects a fill with its own foreground', () => {
+  it('uses the blue of data until a tone selects a fill, with the ink that reads on every one', () => {
     expect(declarationsOf(css, '.part')).toMatchObject({
-      '--_fill': 'var(--ov-accent)',
-      '--_ink': 'var(--ov-fg-over-accent)',
+      '--_fill': 'var(--ov-data-blue)',
+      '--_ink': 'var(--ov-fg-on-data)',
       'background-color': 'var(--_fill)',
       color: 'var(--_ink)',
     });
-    expect(declarationsOf(css, '.part[data-ov-tone]')['--_ink']).toBe('var(--ov-fg-on-data)');
     for (const hue of DATA_COLORS) {
       expect(declarationsOf(css, `.part[data-ov-tone='${hue}']`)['--_fill']).toBe(
         `var(--ov-data-${hue})`,

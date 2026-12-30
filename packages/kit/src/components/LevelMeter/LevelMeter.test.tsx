@@ -132,11 +132,11 @@ describe('LevelMeter props', () => {
 const css = await readFile(path.join(import.meta.dirname, 'LevelMeter.module.css'), 'utf8');
 
 describe('the LevelMeter stylesheet', () => {
-  it('paints filled pips with accent by default and the matching data role when toned', () => {
+  it('paints filled pips with the blue of data by default and the matching data role when toned', () => {
     expect(declarationsOf(css, ".pip[data-ov-filled='true']")['background-color']).toBe(
       'var(--_fill)',
     );
-    expect(declarationsOf(css, '.root')['--_fill']).toBe('var(--ov-accent)');
+    expect(declarationsOf(css, '.root')['--_fill']).toBe('var(--ov-data-blue)');
     for (const hue of DATA_COLORS) {
       expect(declarationsOf(css, `.root[data-ov-tone='${hue}']`)['--_fill']).toBe(
         `var(--ov-data-${hue})`,

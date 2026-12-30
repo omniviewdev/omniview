@@ -60,7 +60,7 @@ function Row({
         .filter(Boolean)
         .join(', ')}
       className={styles.row}
-      data-active={active ? '' : undefined}
+      data-ov-chosen={active ? '' : undefined}
       onPointerMove={onPoint}
       onClick={(event) => {
         onGo(event.metaKey || event.ctrlKey);
@@ -168,7 +168,14 @@ function List({
           }}
         />
       </div>
-      <div ref={list} id={listId} className={styles.list} role="listbox" aria-label="Connections">
+      <div
+        ref={list}
+        id={listId}
+        className={styles.list}
+        role="listbox"
+        data-ov-chooser="always"
+        aria-label="Connections"
+      >
         {rows.length === 0 ? (
           <p className={styles.none}>
             <Text tone="muted">

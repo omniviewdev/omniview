@@ -17,8 +17,8 @@
     position: absolute;
     inset: 0 auto auto -1px;
     inline-size: 2px;
-    block-size: 32px;
-    border-radius: var(--ov-radius-mark);
+    block-size: var(--ov-height-32);
+    border-radius: var(--ov-radius-pill);
     background-color: var(--ov-accent);
   }
 
@@ -31,7 +31,7 @@
     box-sizing: border-box;
     border: 2px solid var(--ov-accent);
     border-radius: var(--ov-radius-sheet);
-    background-color: var(--ov-hover);
+    background-color: var(--ov-fill-quiet);
   }
 
   .zone[hidden] {

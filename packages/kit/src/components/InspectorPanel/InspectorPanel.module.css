@@ -31,7 +31,7 @@
     align-items: center;
     column-gap: var(--ov-spacing-8);
     box-sizing: border-box;
-    min-height: 41px;
+    min-height: var(--ov-height-40);
     padding: var(--ov-spacing-8) var(--ov-spacing-12);
   }
 

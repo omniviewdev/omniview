@@ -43,7 +43,7 @@
     align-items: center;
     min-width: 0;
     padding-block: var(--ov-spacing-4);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
     color: inherit;
     text-decoration: none;
     cursor: default;
@@ -55,8 +55,7 @@
   }
 
   .row > [data-ov-action]:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* One line, cut at its end; the tip holds the whole text. */
@@ -79,12 +78,12 @@
     block-size: 8px;
     min-width: 0;
     overflow: hidden;
-    border-radius: var(--ov-radius-mark);
+    border-radius: var(--ov-radius-pill);
     background-color: var(--ov-progress-track);
   }
 
   .fill {
-    --_fill: var(--ov-accent);
+    --_fill: var(--ov-data-blue);
 
     position: absolute;
     inset-block: 0;

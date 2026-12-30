@@ -2,8 +2,6 @@
   /* The trigger: the face of a quiet row command (shared/command.module.css) that holds what the caller draws, glyphs and short values 4 px apart. Open, it keeps the inactive selection fill, as a toggle does. */
   .trigger[aria-expanded='true'] {
     --_bg: var(--ov-selection-quiet);
-    --_hover: var(--ov-selection-quiet);
-    --_active: var(--ov-selection-quiet);
   }
 
   /* Busy: the glyph that starts the face turns, as the loader of a busy command does, under the same two gates: the window's own motion setting and the system's. */

@@ -9,8 +9,8 @@
     align-items: center;
     box-sizing: border-box;
     min-inline-size: 0;
-    block-size: 24px;
-    min-block-size: 24px;
+    block-size: var(--ov-height-24);
+    min-block-size: var(--ov-height-24);
     margin: 0;
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
     border: 0;
@@ -33,8 +33,7 @@
   }
 
   .bell:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .glyph {

@@ -11,8 +11,8 @@
     aspect-ratio: var(--_width) / var(--_height);
     /* Clipped, not hidden: a box that hides may be squeezed flat in a column that scrolls. */
     overflow: clip;
-    border: 1px solid var(--ov-border-popup);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
     background-color: var(--ov-fill-quiet);
     color: var(--ov-fg-muted);
     font-family: var(--ov-font-ui);
@@ -65,7 +65,7 @@
     margin: 0;
     padding: 0;
     border: 0;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-inner);
     background: transparent;
     cursor: zoom-in;
   }
@@ -76,7 +76,6 @@
   }
 
   .open:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 }

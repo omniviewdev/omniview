@@ -148,7 +148,7 @@
     inline-size: 48px;
     block-size: 48px;
     margin-inline-end: var(--ov-spacing-4);
-    border-radius: var(--ov-radius-group);
+    border-radius: var(--ov-radius-tile);
     background-color: var(--ov-fill-quiet);
   }
 
@@ -227,7 +227,7 @@
   .swatch {
     inline-size: 12px;
     block-size: 12px;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-mark);
     background-color: var(--ov-icon);
   }
 
@@ -277,7 +277,7 @@
     column-gap: var(--ov-spacing-8);
     min-height: var(--ov-control-height);
     padding-inline: var(--ov-spacing-8);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-small);
     color: var(--ov-fg-muted);
   }
 
@@ -331,7 +331,7 @@
   .where {
     display: flex;
     gap: var(--ov-spacing-8);
-    min-height: 24px;
+    min-height: var(--ov-height-24);
     align-items: center;
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);

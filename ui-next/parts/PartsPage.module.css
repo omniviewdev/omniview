@@ -13,8 +13,8 @@
     min-width: 0;
     margin: 0;
     padding: var(--ov-spacing-8) var(--ov-spacing-12);
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid transparent;
+    border-radius: var(--ov-radius-group);
   }
 
   /* An example that needs the width of the page (a table of several columns) takes a line of its own. */

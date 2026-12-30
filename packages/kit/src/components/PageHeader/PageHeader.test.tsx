@@ -1967,7 +1967,9 @@ describe('the PageHeader stylesheet', () => {
       'min-width': '0',
       overflow: 'clip',
     });
-    expect(rule('.facts button:focus-visible')).toEqual({ 'outline-offset': '-2px' });
+    expect(rule('.facts button:focus-visible')).toEqual({
+      'outline-offset': 'calc(-1 * var(--ov-focus-ring-width))',
+    });
     expect(rule('.fact')).toMatchObject({
       display: 'inline-flex',
       flex: 'none',
@@ -2061,7 +2063,6 @@ describe('the PageHeader stylesheet', () => {
       padding: '0',
     });
     expect(rule('.crumbLink:hover')['text-decoration']).toBe('underline');
-    expect(rule('.crumbLink:focus-visible').outline).toBe('2px solid var(--ov-focus-ring)');
   });
 });
 

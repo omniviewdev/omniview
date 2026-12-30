@@ -318,6 +318,7 @@ function FacetPopup({
           ref={list}
           id={`${listId}-list`}
           className={styles.list}
+          data-ov-chooser="always"
           role="listbox"
           aria-label={dimension.label}
           aria-multiselectable="true"

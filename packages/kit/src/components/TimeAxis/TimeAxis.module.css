@@ -101,8 +101,8 @@
 
   .off {
     box-sizing: border-box;
-    block-size: 40px;
-    border: 1px dotted var(--ov-border-raised);
+    block-size: var(--ov-height-40);
+    border: 1px dotted var(--ov-border-control);
     border-radius: var(--ov-radius-mark);
     opacity: 0.6;
   }
@@ -171,7 +171,7 @@
     gap: var(--ov-spacing-4);
     inline-size: 24px;
     block-size: 18px;
-    border: 1px solid var(--ov-border-raised);
+    border: 1px solid var(--ov-border-control);
     border-radius: var(--ov-radius-pill);
     background-color: var(--ov-fg-over-accent);
     color: var(--ov-fill);
@@ -179,12 +179,7 @@
     font-weight: 600;
     line-height: var(--ov-lh-16);
     cursor: grab;
-    outline-offset: 1px;
     pointer-events: auto;
-  }
-
-  .thumb:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
   }
 
   .thumb[aria-disabled='true'] {
@@ -194,7 +189,7 @@
   .grip {
     inline-size: 1px;
     block-size: 6px;
-    background-color: var(--ov-border-raised);
+    background-color: var(--ov-border-control);
   }
 
   .ghost {
@@ -286,16 +281,11 @@
     gap: var(--ov-spacing-2);
     inline-size: 10px;
     block-size: 20px;
-    border: 1px solid var(--ov-border-raised);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-border-control);
+    border-radius: var(--ov-radius-pill);
     background-color: var(--ov-fg-over-accent);
     cursor: ew-resize;
-    outline-offset: 1px;
     pointer-events: auto;
-  }
-
-  .windowGrip:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
   }
 
   .windowGrip[aria-disabled='true'] {

@@ -204,6 +204,7 @@ export function PaletteRow({ row, id, active, selected, current, trailing }: Row
       data-kind={row.kind}
       data-state={availability.state}
       data-active={active ? '' : undefined}
+      data-ov-chosen={active ? (availability.state === 'unavailable' ? 'quiet' : '') : undefined}
       data-inert={row.inert ? '' : undefined}
       data-stale={row.stale === true ? '' : undefined}
       {...tip(reason)}

@@ -112,7 +112,6 @@ export function TimeStrip({
               y={geometry.top}
               width={width}
               height={geometry.bottom - geometry.top}
-              rx={2}
             />
             {children}
             {nowX === undefined ? null : (

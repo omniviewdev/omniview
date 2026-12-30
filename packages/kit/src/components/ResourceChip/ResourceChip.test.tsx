@@ -239,12 +239,6 @@ describe('the stylesheet', () => {
       'max-width': '100%',
     });
   });
-
-  it('draws the ring of a linked chip 1 px off its edge, so the ring is whole inside the padding of a cell of a 24 px row', () => {
-    expect(declarationsOf(css, 'a:has(> .root):focus-visible')).toMatchObject({
-      'outline-offset': '1px',
-    });
-  });
 });
 
 describe('the examples', () => {

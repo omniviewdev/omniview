@@ -34,8 +34,8 @@
     box-sizing: border-box;
     gap: var(--ov-spacing-4);
     inline-size: auto;
-    block-size: 24px;
-    min-block-size: 24px;
+    block-size: var(--ov-height-24);
+    min-block-size: var(--ov-height-24);
     min-inline-size: 0;
     margin: 0;
     padding: var(--ov-spacing-4) var(--ov-spacing-12);
@@ -75,8 +75,7 @@
 
   .item:focus-visible,
   .slot > [data-ov-part='popover-trigger']:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* An item of the top row: a 30 px square holding a 20 px glyph, as Settings does (`settings/Gear.module.css`), and the More control the same. The glyph is the whole of it: its words are the tip, and a count is a badge on the glyph. A trigger of the kit's popover is
@@ -90,8 +89,8 @@
     justify-content: center;
     box-sizing: border-box;
     inline-size: 30px;
-    block-size: 30px;
-    min-block-size: 30px;
+    block-size: var(--ov-height-28);
+    min-block-size: var(--ov-height-28);
     min-inline-size: 30px;
     margin: 0;
     padding: 0;
@@ -120,8 +119,7 @@
 
   .topItem:focus-visible,
   .topSlot > [data-ov-part='popover-trigger']:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* The count of an item of the top row: the kit's box on the glyph's end corner, over the glyph. It takes no room, so the item stays the 30 px square, and it takes no press. */

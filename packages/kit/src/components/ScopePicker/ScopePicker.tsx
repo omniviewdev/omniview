@@ -562,6 +562,7 @@ export function ScopePicker({ picker, anchor, id, onClose, menu, onFocusLost }: 
         <div
           id={listId}
           className={styles.list}
+          data-ov-chooser="always"
           role="listbox"
           aria-label={picker.title}
           aria-multiselectable={many === undefined ? undefined : true}
@@ -589,6 +590,7 @@ export function ScopePicker({ picker, anchor, id, onClose, menu, onFocusLost }: 
                   option?.busy === true || option?.disabled === true ? true : undefined
                 }
                 data-active={index === activeIndex ? '' : undefined}
+                data-ov-chosen={index === activeIndex ? '' : undefined}
                 data-ov-scope-picker={row.kind}
                 {...dataAttributes(triggerOf(row))}
                 onClick={() => {

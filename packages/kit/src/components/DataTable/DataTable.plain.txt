@@ -1,4 +1,4 @@
-<div class="region" role="region" aria-label="Plain" data-ov-scroll-region="" tabindex="0" data-ov-lines="1">
+<div class="region" role="region" aria-label="Plain" data-ov-scroll-region="" data-ov-chooser="" tabindex="0" data-ov-lines="1">
 <span class="probe" aria-hidden="true">
 </span>
 <table class="table" style="--_table-width: 130px; --_pin-0: 0px; --_pin-1: 0px; --_pin-2: 0px; --_pin-3: 0px; --_pin-4: 0px;" aria-rowcount="3">
@@ -19,7 +19,7 @@
 </td>
 <td class="cell">3</td>
 </tr>
-<tr class="row" aria-rowindex="3" data-ov-index="1">
+<tr class="row" aria-rowindex="3" data-ov-index="1" data-ov-band="">
 <td class="cell" data-ov-flexible="" data-ov-pin="0" data-ov-edge="">
 <a href="#four" tabindex="-1">four</a>
 </td>
@@ -28,7 +28,7 @@
 </tbody>
 </table>
 </div>
-<div class="region" role="region" aria-label="Flat" data-ov-scroll-region="" tabindex="0" data-ov-lines="1">
+<div class="region" role="region" aria-label="Flat" data-ov-scroll-region="" data-ov-chooser="" tabindex="0" data-ov-lines="1" data-ov-boxes="all">
 <span class="probe" aria-hidden="true">
 </span>
 <table class="table" style="--_table-width: 248px; --_pin-0: 0px; --_pin-1: 46px; --_pin-2: 0px; --_pin-3: 0px; --_pin-4: 0px;" aria-rowcount="3" data-ov-activatable="">
@@ -51,7 +51,7 @@
 </tr>
 </thead>
 <tbody>
-<tr class="row" aria-rowindex="2" data-ov-index="0" data-ov-selected="true" aria-current="true" data-ov-menu="menu" data-ov-menu-key="one" data-ov-menu-mode="context">
+<tr class="row" aria-rowindex="2" data-ov-index="0" data-ov-chosen="" aria-current="true" data-ov-touches="after" data-ov-menu="menu" data-ov-menu-key="one" data-ov-menu-mode="context">
 <td class="cell" data-ov-kind="select" data-ov-pin="0">
 <input tabindex="0" class="check" aria-label="Select one" data-ov-select="" type="checkbox">
 </td>
@@ -76,7 +76,7 @@
 </div>
 </td>
 </tr>
-<tr class="row" aria-rowindex="3" data-ov-index="1" data-ov-selected="true" data-ov-menu="menu" data-ov-menu-key="four" data-ov-menu-mode="context">
+<tr class="row" aria-rowindex="3" data-ov-index="1" data-ov-chosen="" data-ov-band="" data-ov-touches="before" data-ov-menu="menu" data-ov-menu-key="four" data-ov-menu-mode="context">
 <td class="cell" data-ov-kind="select" data-ov-pin="0">
 <input tabindex="-1" class="check" aria-label="Select four" data-ov-select="" type="checkbox" checked="">
 </td>
@@ -104,7 +104,7 @@
 </tbody>
 </table>
 </div>
-<div class="region" role="region" aria-label="Nested" data-ov-scroll-region="" tabindex="0" data-ov-lines="1" data-ov-nest="">
+<div class="region" role="region" aria-label="Nested" data-ov-scroll-region="" data-ov-chooser="" tabindex="0" data-ov-lines="1" data-ov-nest="" data-ov-boxes="all">
 <span class="probe" aria-hidden="true">
 </span>
 <table class="table" style="--_table-width: 272px; --_pin-0: 0px; --_pin-1: 46px; --_pin-2: 0px; --_pin-3: 0px; --_pin-4: 0px;" role="treegrid" aria-label="Nested" aria-multiselectable="true" aria-rowcount="6">
@@ -162,7 +162,7 @@
 </div>
 </td>
 </tr>
-<tr class="row" aria-rowindex="3" data-ov-index="1" data-ov-selected="true" tabindex="-1" data-ov-nest="" aria-level="2" aria-setsize="2" aria-posinset="1" aria-selected="true" data-ov-menu="menu" data-ov-menu-key="two" data-ov-menu-mode="context">
+<tr class="row" aria-rowindex="3" data-ov-index="1" data-ov-chosen="" data-ov-band="" tabindex="-1" data-ov-nest="" aria-level="2" aria-setsize="2" aria-posinset="1" aria-selected="true" data-ov-menu="menu" data-ov-menu-key="two" data-ov-menu-mode="context">
 <td class="cell" data-ov-kind="select" data-ov-pin="0">
 <input tabindex="-1" class="check" aria-label="Select two" data-ov-select="" type="checkbox" checked="">
 </td>
@@ -232,7 +232,7 @@
 </div>
 </td>
 </tr>
-<tr class="row" aria-rowindex="5" aria-level="3" aria-busy="true" data-ov-loading="">
+<tr class="row" aria-rowindex="5" aria-level="3" aria-busy="true" data-ov-loading="" data-ov-band="">
 <td class="cell" data-ov-kind="select" data-ov-pin="0">
 </td>
 <td class="cell" data-ov-flexible="" data-ov-pin="1" data-ov-edge="">
@@ -253,7 +253,7 @@
 <td class="cell" data-ov-kind="menu">
 </td>
 </tr>
-<tr class="row" aria-rowindex="6" data-ov-index="4" data-ov-selected="true" tabindex="-1" data-ov-nest="" aria-level="1" aria-setsize="2" aria-posinset="2" aria-selected="true" data-ov-menu="menu" data-ov-menu-key="four" data-ov-menu-mode="context">
+<tr class="row" aria-rowindex="6" data-ov-index="4" data-ov-chosen="" tabindex="-1" data-ov-nest="" aria-level="1" aria-setsize="2" aria-posinset="2" aria-selected="true" data-ov-menu="menu" data-ov-menu-key="four" data-ov-menu-mode="context">
 <td class="cell" data-ov-kind="select" data-ov-pin="0">
 <input tabindex="-1" class="check" aria-label="Select four" data-ov-select="" type="checkbox" checked="">
 </td>

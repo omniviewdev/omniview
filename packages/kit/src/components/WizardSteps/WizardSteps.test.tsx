@@ -160,11 +160,5 @@ describe('the WizardSteps stylesheet', () => {
       'background-color': 'var(--ov-accent)',
       color: 'var(--ov-fg-over-accent)',
     });
-    expect(declarationsOf(css, 'button.face:focus-visible')).toMatchObject({
-      outline: '2px solid var(--ov-focus-ring)',
-    });
-    expect(declarationsOf(css, 'span.face:focus-visible')).toMatchObject({
-      outline: '2px solid var(--ov-focus-ring)',
-    });
   });
 });
