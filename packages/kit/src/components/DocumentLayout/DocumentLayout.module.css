@@ -40,7 +40,7 @@
   }
 
   /* What a person opens takes room from the outline, down to a few of its rows, and scrolls after that. */
-  .side > .facts {
+  .side > .beside {
     flex: 0 1 auto;
     min-block-size: 0;
     overflow-y: auto;
