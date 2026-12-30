@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { MenuHost } from '@omniviewdev/kit';
 import { act, render, screen } from '@testing-library/react';
-import { useRef } from 'react';
+import { useRef, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
-import { createRoot } from 'react-dom/client';
+import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { StatusItems } from './kinds';
 import { ITEM_GAP } from './overflow';
@@ -58,7 +58,16 @@ it('has its menu once there is something to arrange, also when that comes after 
   expect(region).toHaveAttribute('data-ov-menu-label');
 });
 
+/** The roots a test made itself, outside of `render`. */
+const roots: Root[] = [];
+
 afterEach(() => {
+  flushSync(() => {
+    for (const root of roots.splice(0)) {
+      root.unmount();
+    }
+  });
+  document.body.replaceChildren();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -124,7 +133,7 @@ function engine() {
     tell!(entries as unknown as ResizeObserverEntry[], Object.create(null));
   };
 
-  return function frame(): Element[] {
+  const frame = (): Element[] => {
     let floor = 0;
     for (;;) {
       const changed = changedIn(watched);
@@ -137,9 +146,11 @@ function engine() {
       deliver(told);
     }
   };
+  return { frame, watched };
 }
 
-it('takes items away and gives them back in the frame its room changes, and asks its observer for nothing that it cannot tell in that frame', () => {
+/** A status bar of four items of 100 px beside a path, drawn as the shell draws it, in an engine that keeps the rule of its observers. */
+function statusBar() {
   const frames: FrameRequestCallback[] = [];
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
   vi.stubGlobal('cancelAnimationFrame', () => undefined);
@@ -147,7 +158,7 @@ it('takes items away and gives them back in the frame its room changes, and asks
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     return new DOMRect(0, 0, widthOf(this), 0);
   });
-  const frame = engine();
+  const { frame, watched } = engine();
   const ids = ['one', 'two', 'three', 'four'];
   const entries = new Map(ids.map((id) => [id, { ...FIRST, id, label: id, face: { text: id } }]));
   const bar: ChromeBar = {
@@ -156,34 +167,64 @@ it('takes items away and gives them back in the frame its room changes, and asks
     entry: (id) => entries.get(id),
     arrangeable: () => true,
   };
+  // Whether the window has its status bar.
+  let isThere = true;
+  const listeners = new Set<() => void>();
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
   function Footer() {
     const region = useRef<HTMLDivElement>(null);
     const path = useRef<HTMLElement>(null);
-    return (
+    return useSyncExternalStore(subscribe, () => isThere) ? (
       <div ref={region}>
         <nav ref={path} />
         <StatusItems bar={bar} region={region} yields={path} />
       </div>
-    );
+    ) : null;
   }
-  const shown = () => document.querySelectorAll('[data-shell-part="barItem"]').length;
-  const next = () => {
-    for (const callback of frames.splice(0)) {
-      callback(0);
-    }
 
-    return frame();
+  return {
+    watched,
+    /** The next frame: what asked for it runs, then the observers are told. */
+    next: (): Element[] => {
+      for (const callback of frames.splice(0)) {
+        callback(0);
+      }
+
+      return frame();
+    },
+    /** This frame's observers, without what asked for a frame. */
+    frame,
+    show: () => {
+      const root = createRoot(document.body.appendChild(document.createElement('div')));
+      roots.push(root);
+      flushSync(() => {
+        root.render(
+          <MenuHost>
+            <Footer />
+          </MenuHost>,
+        );
+      });
+    },
+    /** Takes the bar away, without waiting for it to be drawn. */
+    remove: () => {
+      isThere = false;
+      for (const listener of listeners) {
+        listener();
+      }
+    },
+    shown: () => document.querySelectorAll('[data-shell-part="barItem"]').length,
   };
+}
+
+it('takes items away and gives them back in the frame its room changes, and asks its observer for nothing that it cannot tell in that frame', () => {
+  const { next, show, shown } = statusBar();
 
   // Room for all four and the path's floor of 160.
   total = 600;
-  flushSync(() => {
-    createRoot(document.body.appendChild(document.createElement('div'))).render(
-      <MenuHost>
-        <Footer />
-      </MenuHost>,
-    );
-  });
+  show();
   expect(next()).toEqual([]);
   expect(shown()).toBe(4);
 
@@ -199,4 +240,19 @@ it('takes items away and gives them back in the frame its room changes, and asks
   expect(shown()).toBe(4);
   expect(next()).toEqual([]);
   expect(shown()).toBe(4);
+});
+
+// The draw that the observer calls for runs what else was waiting to be drawn, and that may be the removal of the bar.
+it('observes nothing again when the bar goes in the draw that its observer called for', () => {
+  const { frame, next, show, remove, shown, watched } = statusBar();
+  total = 600;
+  show();
+  expect(next()).toEqual([]);
+
+  total = 490;
+  remove();
+  frame();
+  expect(shown()).toBe(0);
+  next();
+  expect([...watched.keys()]).toEqual([]);
 });

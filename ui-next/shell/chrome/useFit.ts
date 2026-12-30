@@ -87,6 +87,7 @@ export function useFit(
 
     measure(YIELDS, yields.current);
     let frame = 0;
+    let gone = false;
     const watch = () => {
       watcher.current = observer;
       for (const element of elements.current.values()) {
@@ -101,7 +102,10 @@ export function useFit(
       drawing.current = true;
       flushSync(change);
       drawing.current = false;
-      frame = requestAnimationFrame(watch);
+      // The draw runs whatever else waited to be drawn, which may be the removal of the bar: then there is nothing to observe again.
+      if (!gone) {
+        frame = requestAnimationFrame(watch);
+      }
     };
     const observer = new ResizeObserver((changes) => {
       for (const change of changes) {
@@ -116,6 +120,7 @@ export function useFit(
     watch();
 
     return () => {
+      gone = true;
       cancelAnimationFrame(frame);
       observer.disconnect();
       watcher.current = null;
