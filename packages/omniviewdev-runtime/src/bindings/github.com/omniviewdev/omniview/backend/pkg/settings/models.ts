@@ -23,6 +23,13 @@ export class AppearanceMaterial {
      */
     "available": boolean;
     "forcedOpaque": boolean;
+
+    /**
+     * AccentDark and AccentLight are what the system draws behind a chosen row in each appearance, as #RRGGBB: the accent the
+     * person chose for it. Empty where the system has none to say.
+     */
+    "accentDark": string;
+    "accentLight": string;
     "reason": string;
 
     /** Creates a new AppearanceMaterial instance. */
@@ -35,6 +42,12 @@ export class AppearanceMaterial {
         }
         if (!("forcedOpaque" in $$source)) {
             this["forcedOpaque"] = false;
+        }
+        if (!("accentDark" in $$source)) {
+            this["accentDark"] = "";
+        }
+        if (!("accentLight" in $$source)) {
+            this["accentLight"] = "";
         }
         if (!("reason" in $$source)) {
             this["reason"] = "";

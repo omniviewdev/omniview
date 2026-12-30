@@ -53,10 +53,10 @@ export const GENERAL = category('general', 'General', '', 'LuSettings2', [
 
 
 export const APPEARANCE = category('appearance', 'Appearance', '', 'LuPaintbrush', [
-  setting('themeMode', 'text', 'Theme mode', 'Use one theme, or switch between a dark and a light theme with the system appearance.', 'fixed', { options: opts(['fixed', 'Fixed'], ['system', 'Follow system']), group: 'theme', order: 1, display: 'segmented' }),
-  setting('theme', 'text', 'Color theme', '', 'void', { group: 'theme', order: 2, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', notEquals: 'system' } }),
-  setting('themeDark', 'text', 'Dark theme', 'Used while the system appearance is dark.', 'void', { group: 'theme', order: 3, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', equals: 'system' } }),
-  setting('themeLight', 'text', 'Light theme', 'Used while the system appearance is light.', 'light', { group: 'theme', order: 4, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', equals: 'system' } }),
+  setting('themeMode', 'text', 'Theme mode', 'Use one theme, or switch between a dark and a light theme with the system appearance.', 'system', { options: opts(['fixed', 'Fixed'], ['system', 'Follow system']), group: 'theme', order: 1, display: 'segmented' }),
+  setting('theme', 'text', 'Color theme', '', 'system-dark', { group: 'theme', order: 2, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', notEquals: 'system' } }),
+  setting('themeDark', 'text', 'Dark theme', 'Used while the system appearance is dark.', 'system-dark', { group: 'theme', order: 3, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', equals: 'system' } }),
+  setting('themeLight', 'text', 'Light theme', 'Used while the system appearance is light.', 'system-light', { group: 'theme', order: 4, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', equals: 'system' } }),
   setting('density', 'text', 'Density', '', 'comfortable', { options: opts(['comfortable', 'Comfortable'], ['compact', 'Compact']), group: 'layout-text', order: 5, display: 'segmented' }),
   setting('textSize', 'text', 'Text size', 'Scale interface, terminal and code editor text independently of density.', '100', { options: opts(['80', '80%'], ['90', '90%'], ['100', '100%'], ['110', '110%'], ['125', '125%']), group: 'layout-text', order: 6, display: 'segmented' }),
   setting('tabLabels', 'text', 'Tab labels', 'How much of a tab\'s name its tab shows: the full title, the name of the resource without its kind, or the icon alone. A tab\'s tooltip always says the full name.', 'full', { options: opts(['full', 'Full'], ['short', 'Short'], ['icon', 'Icon only']), group: 'layout-text', order: 7, display: 'segmented' }),

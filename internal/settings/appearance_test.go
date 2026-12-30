@@ -6,9 +6,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestAppearanceThemeDefaultsToVoid(t *testing.T) {
+func TestAppearanceThemeFollowsTheSystemByDefault(t *testing.T) {
 	setting := Appearance.Settings[settingTheme]
-	require.Equal(t, "void", setting.Default)
+	require.Equal(t, "system-dark", setting.Default)
+	require.Equal(t, "system", Appearance.Settings["themeMode"].Default)
+	require.Equal(t, "system-dark", Appearance.Settings["themeDark"].Default)
+	require.Equal(t, "system-light", Appearance.Settings["themeLight"].Default)
 	require.Empty(t, setting.Options)
 	require.NoError(t, setting.Validate("plugin:acme/slate"))
 	require.Error(t, setting.Validate("bad theme id"))
@@ -45,7 +48,11 @@ func TestMigrateAppearanceValues(t *testing.T) {
 			values, changed := MigrateAppearanceValues(original)
 			require.Equal(t, want, values[settingTheme])
 			require.Equal(t, "preserved", values["future"])
-			require.Equal(t, input != want, changed)
+			require.True(t, changed)
+			require.Equal(t, "fixed", values["themeMode"], "a theme that was chosen stays on screen")
+			again, changed := MigrateAppearanceValues(values)
+			require.False(t, changed)
+			require.Equal(t, values, again)
 			require.Equal(t, input, original[settingTheme], "migration must not mutate its input")
 		})
 	}

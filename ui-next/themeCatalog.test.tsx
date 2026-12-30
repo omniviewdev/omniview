@@ -205,7 +205,7 @@ it('applies only the newest read, then removes dropped owners and paints the sch
     fx.changed();
     removed.resolve({ revision: 'removed', owners: [] });
   });
-  expect(target.documentElement.getAttribute('data-ov-theme')).toBe('light');
+  expect(target.documentElement.getAttribute('data-ov-theme')).toBe('system-light');
   expect(screen.queryByText('Ice Recut')).not.toBeInTheDocument();
   expect(target.adoptedStyleSheets).toEqual([outside]);
 });

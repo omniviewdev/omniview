@@ -25,9 +25,9 @@ func TestTheFormerMaterialBecomesGlass(t *testing.T) {
 	values, changed := MigrateAppearanceValues(map[string]any{"sheetOpacity": 90})
 	require.True(t, changed)
 	require.Empty(t, values, "a person who chose no material has the default")
-	values, changed = MigrateAppearanceValues(map[string]any{"glass": false, "theme": "carbon"})
+	values, changed = MigrateAppearanceValues(map[string]any{"glass": false, "theme": "carbon", "themeMode": "system"})
 	require.False(t, changed)
-	require.Equal(t, map[string]any{"glass": false, "theme": "carbon"}, values)
+	require.Equal(t, map[string]any{"glass": false, "theme": "carbon", "themeMode": "system"}, values)
 }
 
 func TestThemeSlotsRejectInvalidValues(t *testing.T) {

@@ -23,6 +23,7 @@ import {
   type TextSize,
   type ThemeScheme,
 } from '../generated/tokenNames';
+import { accentProperties } from './accent';
 import { applyRootAttributes } from './applyRoot';
 import { ThemeCatalog, type ThemeCatalogTheme } from './ThemeCatalog';
 import { addListener } from '../shared/listen';
@@ -51,6 +52,8 @@ export type ThemeProviderProps = {
   readonly scheme?: ThemeScheme | undefined;
   /** Prefer an admitted high-contrast sibling in the chosen scheme. */
   readonly highContrast?: boolean | undefined;
+  /** The accent that the person chose for the system, as `#RRGGBB`, in a dark and a light window. Only a theme that follows the system takes it. */
+  readonly accent?: Readonly<Record<ThemeScheme, string>> | undefined;
   readonly density?: Density;
   readonly textSize?: TextSize;
   readonly children?: ReactNode;
@@ -88,6 +91,7 @@ export function ThemeProvider({
   previewCatalog,
   scheme: systemScheme,
   highContrast,
+  accent,
   density = DEFAULT_DENSITY,
   textSize = DEFAULT_TEXT_SIZE,
   children,
@@ -118,6 +122,24 @@ export function ThemeProvider({
       ]),
     [paintCatalog, id, density, textSize],
   );
+
+  const taken = accent?.[scheme];
+  useInsertionEffect(() => {
+    const definition = paintCatalog.getDefinition(id);
+    const { style } = paintCatalog.documentRoot ?? document.documentElement;
+    const properties = definition
+      ? accentProperties(id, definition, taken)
+      : new Map<string, string>();
+    for (const [name, value] of properties) {
+      style.setProperty(name, value);
+    }
+
+    return () => {
+      for (const name of properties.keys()) {
+        style.removeProperty(name);
+      }
+    };
+  }, [paintCatalog, id, revision, taken]);
 
   useLayoutEffect(() => {
     publishScheme(scheme);

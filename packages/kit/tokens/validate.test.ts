@@ -24,9 +24,11 @@ function codeOf(run: () => unknown): string | undefined {
 }
 
 describe('the built-in themes', () => {
-  it('are nine valid, complete palettes with unique ids and the default among them', () => {
-    expect(validateThemeDefinitions(THEME_DEFINITIONS, DEFAULT_THEME_ID)).toHaveLength(9);
+  it('are eleven valid, complete palettes with unique ids and the default among them', () => {
+    expect(validateThemeDefinitions(THEME_DEFINITIONS, DEFAULT_THEME_ID)).toHaveLength(11);
     expect(THEME_DEFINITIONS.map((theme) => theme.id)).toEqual([
+      'system-dark',
+      'system-light',
       'void',
       'dark',
       'light',
@@ -45,13 +47,25 @@ describe('the built-in themes', () => {
     }
   });
 
-  it('keep the mock values of the default theme', () => {
-    expect(void_.scheme).toBe('dark');
-    expect(void_.colors['bg-window']).toBe('#26282C');
-    expect(void_.colors['bg-island']).toBe('#191A1C');
-    expect(void_.colors.fg).toBe('#D1D3D9');
-    expect(void_.colors.accent).toBe('#3871E1');
-    expect(void_.colors['hover-row']).toBe('#FFFFFF10');
+  it('begins with the pair that follows the system: neutral grays, and the frame a step above the page', () => {
+    for (const id of ['system-dark', 'system-light']) {
+      const { colors } = THEME_DEFINITIONS.find((theme) => theme.id === id)!;
+      for (const role of [
+        'bg-window',
+        'bg-island',
+        'bg-popup',
+        'fg',
+        'fg-muted',
+        'icon',
+      ] as const) {
+        const color = colors[role];
+        expect(new Set([color.slice(1, 3), color.slice(3, 5), color.slice(5, 7)]).size, role).toBe(
+          1,
+        );
+      }
+
+      expect(colors['bg-window'] > colors['bg-island']).toBe(id === 'system-dark');
+    }
   });
 });
 

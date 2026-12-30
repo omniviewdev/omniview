@@ -161,7 +161,7 @@ describe('the pages', () => {
   });
 
   it('draws Appearance in design order and never offers a free-form theme ID', async () => {
-    await mount();
+    await mount({ values: { 'appearance.themeMode': 'fixed' } });
     expect(screen.getByRole('radiogroup', { name: 'Color theme' })).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Color theme' })).toBeNull();
     const rows = document.querySelectorAll('[data-settings-row]');

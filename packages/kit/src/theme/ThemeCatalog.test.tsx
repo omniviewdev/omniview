@@ -128,16 +128,16 @@ describe('theme catalog', () => {
     expect(result.current).toMatchObject({
       isFallback: true,
       requestedThemeId: id,
-      activeTheme: { id: 'void' },
+      activeTheme: { id: 'system-dark' },
     });
-    expect(target.documentElement.getAttribute('data-ov-theme')).toBe('void');
+    expect(target.documentElement.getAttribute('data-ov-theme')).toBe('system-dark');
     expect(target.adoptedStyleSheets).toEqual([otherSheet]);
     expect(catalog.getSnapshot()).toBe(original);
   });
 
   it.each([
-    ['dark', installed, sister, day, 'void'],
-    ['light', day, { ...day, id: 'morning', name: 'Morning' }, installed, 'light'],
+    ['dark', installed, sister, day, 'system-dark'],
+    ['light', day, { ...day, id: 'morning', name: 'Morning' }, installed, 'system-light'],
   ] as const)(
     'falls back within the requested %s scheme and restores its variant on return',
     (scheme, selected, sibling, opposite, defaultID) => {
@@ -280,7 +280,7 @@ describe('theme catalog', () => {
       id,
       cache: { ...cache, colors: { ...colors, 'made-up-role': '#FFFFFF' } },
     });
-    expect(target.documentElement.getAttribute('data-ov-theme')).toBe('void');
+    expect(target.documentElement.getAttribute('data-ov-theme')).toBe('system-dark');
     expect(target.adoptedStyleSheets[1]).not.toMatchObject({ css: expect.stringContaining(id) });
     second.dispose();
     expect(target.adoptedStyleSheets).toEqual([otherSheet]);
@@ -295,18 +295,18 @@ describe('theme catalog', () => {
       </ThemeProvider>
     );
     const { result } = renderHook(useTheme, { wrapper });
-    expect(result.current.activeTheme.id).toBe('void');
+    expect(result.current.activeTheme.id).toBe('system-dark');
     act(() => {
       catalog.rememberScheme('plugin:another-owner/palette/day', 'light');
     });
-    expect(result.current.activeTheme.id).toBe('void');
+    expect(result.current.activeTheme.id).toBe('system-dark');
     act(() => {
       catalog.rememberScheme(id, 'light');
     });
     expect(result.current).toMatchObject({
       requestedThemeId: id,
       isFallback: true,
-      activeTheme: { id: 'light' },
+      activeTheme: { id: 'system-light' },
     });
     expect(target.adoptedStyleSheets).toEqual([otherSheet]);
   });
@@ -342,7 +342,7 @@ describe('theme catalog', () => {
       ),
     ).toThrow('contrast_failed');
     expect(target.adoptedStyleSheets).toEqual([otherSheet]);
-    expect(catalog.resolve(definition.id).id).toBe('void');
+    expect(catalog.resolve(definition.id).id).toBe('system-dark');
   });
 
   it('keeps snapshot, definitions and sheets for equivalent replacements within a lifetime', () => {
@@ -461,7 +461,7 @@ describe('theme catalog', () => {
     expect(observed).toEqual([['Night', 'Sister']]);
     expect(catalog.resolve(nightID)).toBe(before);
     expect(target.adoptedStyleSheets[1]).toBe(sheet);
-    expect(catalog.resolve('plugin:demo/palette/refused').id).toBe('void');
+    expect(catalog.resolve('plugin:demo/palette/refused').id).toBe('system-dark');
     off();
   });
 
@@ -473,7 +473,7 @@ describe('theme catalog', () => {
     });
     expect(catalog.resolve(nightID).name).toBe('Night');
     catalog.replace('demo', [family(invalid)], { lifetime: 'second' });
-    expect(catalog.resolve(nightID).id).toBe('void');
+    expect(catalog.resolve(nightID).id).toBe('system-dark');
     expect(target.adoptedStyleSheets).toEqual([otherSheet]);
   });
 
@@ -502,7 +502,7 @@ describe('theme catalog', () => {
     expect(catalog.replace('demo', [family(installed)]).refusals).toMatchObject([
       { id: nightID, issues: [{ code: 'stylesheets_unavailable' }] },
     ]);
-    expect(catalog.resolve(nightID).id).toBe('void');
+    expect(catalog.resolve(nightID).id).toBe('system-dark');
     expect(catalog.resolve('light').id).toBe('light');
   });
 

@@ -24,7 +24,7 @@ int main(void) {
         [window makeFirstResponder:web];
         NSResponder *responder = window.firstResponder;
         void *pointer = (__bridge void *)window;
-        void *observer = ovObserveAccessibility(pointer, 1);
+        void *observer = ovObserveEnvironment(pointer, 1);
 
         OVGlassResult solid = ovApplyGlass(pointer, false, false);
         assert(!solid.shown && window.opaque && root.subviews.count == 2);
@@ -55,7 +55,9 @@ int main(void) {
         assert(!forced.shown && forced.reason == OVAccessibility && window.opaque);
         assert(root.subviews.count == 2 && root.subviews.firstObject == web && root.subviews.lastObject == dragOverlay);
         assert(closeButton == [window standardWindowButton:NSWindowCloseButton]);
-        ovStopObservingAccessibility(observer);
+        // The system has an accent in each appearance; graphite is a gray, but never black.
+        assert(ovAccent(true) != 0 && ovAccent(false) != 0);
+        ovStopObservingEnvironment(observer);
     }
     return 0;
 }

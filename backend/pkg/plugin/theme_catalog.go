@@ -26,7 +26,8 @@ const (
 	themeModeSystem   = "system"
 	themeSchemeDark   = "dark"
 	themeSchemeLight  = "light"
-	themeDefaultID    = "void"
+	themeDefaultDark  = "system-dark"
+	themeDefaultLight = "system-light"
 	themeContrastHigh = "high"
 )
 
@@ -131,9 +132,9 @@ func (pm *pluginManager) BuiltinTheme(id, scheme string) string {
 	case contrast == themeContrastHigh && scheme == own:
 		return "high-contrast-" + scheme
 	case scheme == themeSchemeLight:
-		return themeSchemeLight
+		return themeDefaultLight
 	default:
-		return themeDefaultID
+		return themeDefaultDark
 	}
 }
 
@@ -200,14 +201,14 @@ func (pm *pluginManager) themeChoiceAllowedLocked(configured, effective, scheme 
 	if known := builtinThemeScheme(configured); known != "" && (scheme == "" || scheme == known) {
 		return false
 	}
-	return (effective == themeDefaultID && scheme != themeSchemeLight) || (effective == themeSchemeLight && scheme != themeSchemeDark)
+	return (effective == themeDefaultDark && scheme != themeSchemeLight) || (effective == themeDefaultLight && scheme != themeSchemeDark)
 }
 
 func builtinThemeScheme(id string) string {
 	switch id {
-	case themeSchemeLight, "solarized-light", "high-contrast-light":
+	case themeDefaultLight, "light", "solarized-light", "high-contrast-light":
 		return themeSchemeLight
-	case themeDefaultID, themeSchemeDark, "obsidian", "carbon", "solarized-dark", "high-contrast-dark":
+	case themeDefaultDark, "void", "dark", "obsidian", "carbon", "solarized-dark", "high-contrast-dark":
 		return themeSchemeDark
 	default:
 		return ""

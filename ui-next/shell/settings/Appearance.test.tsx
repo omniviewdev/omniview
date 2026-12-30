@@ -1,8 +1,9 @@
 import { ThemeCatalog, ThemeProvider } from '@omniviewdev/kit';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeHost, fakeWindows } from './model/testing';
-import { mount, settle, teardown } from './testing';
+import { mount as mountSettings, settle, teardown } from './testing';
 import SettingsWindow from './window';
 
 const capabilities = vi.hoisted(() => ({ glass: true, forcedOpaque: false }));
@@ -16,6 +17,10 @@ afterEach(() => {
   teardown();
 });
 
+/** Settings of a person who chose one theme: its picker is on the page. */
+const mount: typeof mountSettings = async (options = {}) =>
+  mountSettings({ ...options, values: { 'appearance.themeMode': 'fixed', ...options.values } });
+
 describe('Theme', () => {
   it('shows a preview from each built-in palette and checks only the saved ID', async () => {
     const m = await mount({ values: { 'appearance.theme': 'solarized-light' } });
@@ -24,6 +29,8 @@ describe('Theme', () => {
     expect(within(group).queryByRole('group', { name: 'Yours' })).not.toBeInTheDocument();
     const radios = within(builtIn).getAllByRole<HTMLInputElement>('radio');
     expect(radios.map((radio) => radio.value)).toEqual([
+      'system-dark',
+      'system-light',
       'void',
       'dark',
       'light',
@@ -60,7 +67,7 @@ describe('Theme', () => {
     await m.user.click(last);
     await m.user.click(screen.getByRole('button', { name: 'Reset Color theme to default' }));
     await settle(m.clock);
-    const first = group.getByRole('radio', { name: 'Void' });
+    const first = group.getByRole('radio', { name: 'System Dark' });
     expect(first).toBeChecked();
     expect(first).toHaveFocus();
     expect(screen.queryByRole('button', { name: 'Reset Color theme to default' })).toBeNull();
@@ -68,7 +75,7 @@ describe('Theme', () => {
     expect(m.host.calls.commit).toEqual([
       { 'appearance.theme': 'carbon' },
       { 'appearance.theme': 'high-contrast-light' },
-      { 'appearance.theme': 'void' },
+      { 'appearance.theme': 'system-dark' },
     ]);
   });
 
@@ -78,7 +85,7 @@ describe('Theme', () => {
     const unavailable = group.getByRole('radio', { name: 'Unavailable: extension/example' });
     expect(unavailable).toBeChecked();
     expect(unavailable).toBeDisabled();
-    expect(group.getByRole('radio', { name: 'Void' })).not.toBeChecked();
+    expect(group.getByRole('radio', { name: 'System Dark' })).not.toBeChecked();
     act(() => {
       m.host.change('appearance.theme', 'light');
     });
@@ -137,7 +144,7 @@ describe('Theme', () => {
       const family = within(installed.getByRole('group', { name: 'Ice & Snow' }));
       expect(family.getByRole('radio', { name: 'Dusk' })).toBeVisible();
       expect(group.queryByRole('radio', { name: 'Refused' })).toBeNull();
-      group.getByRole('radio', { name: 'Void' }).focus();
+      group.getByRole('radio', { name: 'System Dark' }).focus();
       await m.user.keyboard('{End}');
       await settle(m.clock);
       const chosen = family.getByRole('radio', { name: 'Night' });
@@ -158,7 +165,7 @@ describe('Theme', () => {
         `Unavailable: ${id}`,
       );
       expect(screen.getByRole('radio', { name: `Unavailable: ${id}` })).toBeChecked();
-      expect(screen.getByRole('radio', { name: 'Void' })).toHaveFocus();
+      expect(screen.getByRole('radio', { name: 'System Dark' })).toHaveFocus();
       expect(restarted.host.calls.commit).toEqual([]);
     } finally {
       teardown();
@@ -268,8 +275,8 @@ describe('Theme', () => {
     expect(dark.getByRole('radio', { name: `Unavailable: ${missing}` })).toBeChecked();
     const hits = within(screen.getByRole('group', { name: 'Search results' }));
     await m.user.click(hits.getByRole('button', { name: /Dark theme/ }));
-    expect(dark.getByRole('radio', { name: 'Void' })).toHaveFocus();
-    expect(light.getByRole('radio', { name: 'Light' })).toBeChecked();
+    expect(dark.getByRole('radio', { name: 'System Dark' })).toHaveFocus();
+    expect(light.getByRole('radio', { name: 'System Light' })).toBeChecked();
     expect(dark.queryByRole('radio', { name: 'High Contrast Light' })).not.toBeInTheDocument();
     expect(light.queryByRole('radio', { name: 'High Contrast Dark' })).not.toBeInTheDocument();
     await m.user.click(dark.getByRole('radio', { name: 'Obsidian' }));
@@ -331,8 +338,8 @@ describe('Theme', () => {
     });
     expect(group).toHaveAttribute('aria-disabled', 'true');
     expect(group).toHaveAccessibleDescription(/Managed by policy/);
-    await m.user.click(within(group).getByRole('radio', { name: 'Void' }));
-    expect(m.host.calls.commit).toEqual([{ 'appearance.theme': 'void' }]);
+    await m.user.click(within(group).getByRole('radio', { name: 'System Dark' }));
+    expect(m.host.calls.commit).toEqual([{ 'appearance.theme': 'system-dark' }]);
   });
 });
 

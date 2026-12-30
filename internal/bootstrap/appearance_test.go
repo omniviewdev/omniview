@@ -57,7 +57,7 @@ func TestAppearanceBootAndCommittedEffects(t *testing.T) {
 	require.Equal(t, "comfortable", initial.Preferences.Density)
 	require.Equal(t, "reduced", initial.Preferences.Motion)
 	require.Equal(t, material, initial.Material)
-	require.Equal(t, []settingsservice.AppearanceRequest{{Glass: true, Theme: "void", ThemeMode: "fixed", ThemeDark: "void", ThemeLight: "light"}}, applied)
+	require.Equal(t, []settingsservice.AppearanceRequest{{Glass: true, Theme: "system-dark", ThemeMode: "system", ThemeDark: "system-dark", ThemeLight: "system-light"}}, applied)
 	wire, err := json.Marshal(initial)
 	require.NoError(t, err)
 	require.NotContains(t, string(wire), "private-example")

@@ -18,7 +18,7 @@ func withWindowAppearance(fields map[string]settings.Setting) map[string]setting
 	textSize.Description = "Scale interface, terminal and code editor text independently of density."
 	fields["textSize"] = textSize
 	fields[themeMode] = settings.Setting{
-		ID: themeMode, Type: settings.Text, Label: "Theme mode", Default: "fixed",
+		ID: themeMode, Type: settings.Text, Label: "Theme mode", Default: choiceSystem,
 		Description: "Use one theme, or switch between a dark and a light theme with the system appearance.",
 		Options: []settings.SettingOption{
 			{Value: "fixed", Label: "Fixed", Description: ""},
@@ -27,12 +27,12 @@ func withWindowAppearance(fields map[string]settings.Setting) map[string]setting
 		Validator: validateAppearanceChoice("fixed", choiceSystem),
 	}
 	fields[themeDark] = settings.Setting{
-		ID: themeDark, Type: settings.Text, Label: "Dark theme", Default: "void",
+		ID: themeDark, Type: settings.Text, Label: "Dark theme", Default: "system-dark",
 		Description: "Used while the system appearance is dark.",
 		Validator:   validateThemeID,
 	}
 	fields[themeLight] = settings.Setting{
-		ID: themeLight, Type: settings.Text, Label: "Light theme", Default: "light",
+		ID: themeLight, Type: settings.Text, Label: "Light theme", Default: "system-light",
 		Description: "Used while the system appearance is light.",
 		Validator:   validateThemeID,
 	}

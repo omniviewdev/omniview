@@ -28,7 +28,7 @@ var Appearance = settings.Category{
 			ID:          settingTheme,
 			Type:        settings.Text,
 			Label:       "Color theme",
-			Default:     "void",
+			Default:     "system-dark",
 			Description: "",
 			Validator:   validateThemeID,
 		},
@@ -118,6 +118,13 @@ func MigrateAppearanceValues(values map[string]any) (map[string]any, bool) {
 	for _, former := range [...]string{"windowMaterial", "glassStyle", "chromeOpacity", "contentOpacity", "menuOpacity", "sheetOpacity"} {
 		if _, ok := migrated[former]; ok {
 			delete(migrated, former)
+			changed = true
+		}
+	}
+	// The mode was a fixed theme until the system's became the default: a theme that a person chose stays on screen.
+	if _, chosen := migrated[settingTheme]; chosen {
+		if _, ok := migrated[themeMode]; !ok {
+			migrated[themeMode] = "fixed"
 			changed = true
 		}
 	}

@@ -91,7 +91,7 @@ describe('installed settings providers', () => {
     expect(host.pluginCalls.commit).toEqual([['appearance', { [key]: 'violet' }]]);
     expect(form.field(key)).toMatchObject({ value: 'violet', dirty: false, pendingRestart: true });
     expect(ready(plugin(session, 'sibling')).form.field(key)?.value).toBe('green');
-    expect(ready(session).form.field(key)?.value).toBe('void');
+    expect(ready(session).form.field(key)?.value).toBe('system-dark');
     expect(host.calls).toEqual({ snapshot: 1, validate: [], commit: [] });
     session.dispose();
     const reopened = open();

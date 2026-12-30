@@ -42,8 +42,8 @@ const DESKTOPS = {
   light: ['#D0CECC', '#E5E3E1', '#E0DEDC', '#E9CDCB', '#CCE4CB', '#D9CDE2', '#D6D4D2'],
 } as const;
 
-/** How much of the frame's colour lies over the system's material, in percent: a black and a white desktop make the frame no more than 9 L* apart, as in the system's own windows. */
-const TINTS = { dark: 65, light: 15 } as const;
+/** How much of the frame's colour lies over the system's material, in percent: a black and a white desktop make the frame no more than 9 L* apart where it is dark and 3 where it is light, as in the system's own windows. */
+const TINTS = { dark: 65, light: 65 } as const;
 const QUIET = { dark: 7, light: 5 } as const;
 const GROUP = { dark: 5, light: 3 } as const;
 const SELECTED = { dark: 14, light: 8 } as const;
@@ -52,8 +52,9 @@ const SEPARATOR = 10;
 const RAISED = 18;
 const SCRIM = { dark: 36, light: 20 } as const;
 const READABLE = 4.5;
-/** The first text of the frame, over any desktop. */
+/** The first text of the frame, over any desktop, and every other one: a real window is a little lighter or darker than the recorded materials. */
 const CLEAR = 7;
+const GLASSY = 4.8;
 const MARK = 3;
 
 const channels = (hex: string): readonly number[] =>
@@ -182,10 +183,10 @@ export function groundProperties(
     ['--_frame-tinted', opaque ? frame : veil(frame, tint)],
     ['--_backdrop', 'var(--_frame)'],
     ['--_frame-group', high ? frame : veil(pole, GROUP[mode])],
-    ['--_frame-fg', onFrame(onFrame(colors.fg, READABLE, rows), CLEAR)],
-    ['--_frame-fg-muted', onFrame(colors['fg-muted'], READABLE)],
+    ['--_frame-fg', onFrame(onFrame(colors.fg, GLASSY, rows), CLEAR)],
+    ['--_frame-fg-muted', onFrame(colors['fg-muted'], GLASSY)],
     ['--_frame-fg-faint', onFrame(colors['fg-secondary'], MARK)],
-    ['--_frame-icon', onFrame(colors.icon, READABLE)],
+    ['--_frame-icon', onFrame(colors.icon, GLASSY)],
     ['--_sheet', sheet],
     ['--_sheet-group', group(sheet)],
     ['--_band', band === 0 ? 'transparent' : veil(pole, band)],

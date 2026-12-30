@@ -26,7 +26,7 @@ describe('ThemeProvider', () => {
 
   it('applies the defaults when a host passes nothing', () => {
     render(<ThemeProvider />);
-    expect(attributes()).toEqual({ theme: 'void', density: 'comfortable', textSize: '100' });
+    expect(attributes()).toEqual({ theme: 'system-dark', density: 'comfortable', textSize: '100' });
   });
 
   it('puts back what was there when it unmounts', () => {
@@ -55,8 +55,8 @@ describe('ThemeProvider', () => {
     );
     const { result } = renderHook(() => useTheme(), { wrapper });
     expect(result.current).toMatchObject({ requestedThemeId: 'retired-theme', isFallback: true });
-    expect(result.current.activeTheme.id).toBe('void');
-    expect(root.getAttribute('data-ov-theme')).toBe('void');
+    expect(result.current.activeTheme.id).toBe('system-dark');
+    expect(root.getAttribute('data-ov-theme')).toBe('system-dark');
   });
 
   it('reports the requested theme as active when the kit has it', () => {

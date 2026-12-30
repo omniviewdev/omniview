@@ -522,6 +522,7 @@
             },
             "extends": {
               "enum": [
+                "builtin:system-dark",
                 "builtin:void",
                 "builtin:dark",
                 "builtin:obsidian",
@@ -539,6 +540,7 @@
             },
             "extends": {
               "enum": [
+                "builtin:system-light",
                 "builtin:light",
                 "builtin:solarized-light",
                 "builtin:high-contrast-light"

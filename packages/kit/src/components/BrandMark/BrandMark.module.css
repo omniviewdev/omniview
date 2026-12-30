@@ -42,6 +42,7 @@
   :global(
       :is(
         [data-ov-theme='light'],
+        [data-ov-theme='system-light'],
         [data-ov-theme='solarized-light'],
         [data-ov-theme='high-contrast-light']
       )
@@ -53,6 +54,7 @@
   :global(
       :is(
         [data-ov-theme='light'],
+        [data-ov-theme='system-light'],
         [data-ov-theme='solarized-light'],
         [data-ov-theme='high-contrast-light']
       )

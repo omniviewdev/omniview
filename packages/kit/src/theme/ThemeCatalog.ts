@@ -76,7 +76,7 @@ const builtins: readonly ThemeCatalogTheme[] = THEMES.map((theme) => ({
   revision: 0,
 }));
 const darkFallback = builtins.find((theme) => theme.id === DEFAULT_THEME_ID)!;
-const lightFallback = builtins.find((theme) => theme.id === 'light')!;
+const lightFallback = builtins.find((theme) => theme.id === 'system-light')!;
 const retiredSchemeLimit = 256;
 
 function recoverDefinition(

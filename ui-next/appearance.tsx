@@ -91,6 +91,7 @@ type View = {
   readonly density: Density;
   readonly textSize: TextSize;
   readonly tabLabels: TabLabels;
+  readonly accent: { readonly dark: string; readonly light: string };
   readonly capabilities: Capabilities;
 };
 const initial: View = {
@@ -98,6 +99,7 @@ const initial: View = {
   density: DEFAULT_DENSITY,
   textSize: DEFAULT_TEXT_SIZE,
   tabLabels: DEFAULT_TAB_LABELS,
+  accent: { dark: '', light: '' },
   capabilities: { glass: false, forcedOpaque: false },
 };
 const CapabilitiesContext = createContext(initial.capabilities);
@@ -126,11 +128,14 @@ function viewOf(
   previous: View,
 ): View {
   const capabilities = previous.capabilities;
+  const accent = previous.accent;
+  const sameAccent = accent.dark === material.accentDark && accent.light === material.accentLight;
   const sameCapabilities =
     capabilities.glass === material.available && capabilities.forcedOpaque === forcedOpaque;
   const tabLabels = tabLabelsOf(p.tabLabels);
   if (
     sameCapabilities &&
+    sameAccent &&
     previous.selection === selection &&
     previous.density === p.density &&
     previous.textSize === p.textSize &&
@@ -144,6 +149,7 @@ function viewOf(
     density: DENSITIES.find((density) => density === p.density) ?? DEFAULT_DENSITY,
     textSize: TEXT_SIZES.find((size) => size === p.textSize) ?? DEFAULT_TEXT_SIZE,
     tabLabels,
+    accent: sameAccent ? accent : { dark: material.accentDark, light: material.accentLight },
     capabilities: sameCapabilities ? capabilities : { glass: material.available, forcedOpaque },
   };
 }
@@ -461,6 +467,7 @@ export function WindowAppearance({
       themeId={previewId ?? registryPaint?.variant.id ?? selection?.id ?? DEFAULT_THEME_ID}
       scheme={scheme}
       highContrast={scheme !== undefined && selection?.highContrast}
+      accent={view.accent}
       density={view.density}
       textSize={view.textSize}
       catalog={catalog}

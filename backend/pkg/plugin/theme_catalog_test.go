@@ -210,8 +210,8 @@ func TestThemeAppearanceUsesResolvedMetadata(t *testing.T) {
 	require.True(t, admitFixedTheme(pm, "plugin:arctic/arctic/default", snapshot.Revision))
 	require.True(t, admitFixedTheme(pm, encodedID, snapshot.Revision))
 	for _, tt := range [][3]string{
-		{themeID, "", "high-contrast-dark"}, {"plugin:arctic/arctic/day", "", "light"}, {"plugin:arctic/arctic/default", "", "void"},
-		{"solarized-light", "", "solarized-light"}, {"carbon", "dark", "carbon"}, {"plugin:gone/a/b", "", "void"}, {"plugin:gone/a/b", "light", "light"}, {"carbon", "light", "light"},
+		{themeID, "", "high-contrast-dark"}, {"plugin:arctic/arctic/day", "", "system-light"}, {"plugin:arctic/arctic/default", "", "system-dark"},
+		{"solarized-light", "", "solarized-light"}, {"carbon", "dark", "carbon"}, {"plugin:gone/a/b", "", "system-dark"}, {"plugin:gone/a/b", "light", "system-light"}, {"carbon", "light", "system-light"},
 	} {
 		require.Equal(t, tt[2], pm.BuiltinTheme(tt[0], tt[1]), tt)
 	}
@@ -299,7 +299,7 @@ func TestThemeAppearanceConfirmationFollowsCommittedFamilyAndScheme(t *testing.T
 	require.False(t, pm.ConfirmThemeAppearance(highID, revision, selection, true), "normal contrast does not admit a different high sibling")
 	require.False(t, pm.ConfirmThemeAppearance(alternativeID, revision, selection, true), "an unrelated highlight cannot replace exact paint")
 	require.False(t, pm.ConfirmThemeAppearance(dayID, revision, selection, true), "wrong-scheme sibling cannot confirm this slot")
-	require.False(t, pm.ConfirmThemeAppearance("void", revision, selection, false), "an admitted slot must not be supplanted by its default")
+	require.False(t, pm.ConfirmThemeAppearance("system-dark", revision, selection, false), "an admitted slot must not be supplanted by its default")
 	selection.HighContrast = true
 	require.True(t, pm.ConfirmThemeAppearance(highID, revision, selection, true))
 	require.Equal(t, "high", pm.ThemeAppearance(highID).Contrast)

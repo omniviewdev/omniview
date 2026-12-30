@@ -48,9 +48,13 @@ type AppearanceMaterial struct {
 	// Glass says that the desktop shows through the ground of this window now.
 	Glass bool `json:"glass"`
 	// Available says that it can on this system.
-	Available    bool   `json:"available"`
-	ForcedOpaque bool   `json:"forcedOpaque"`
-	Reason       string `json:"reason"`
+	Available    bool `json:"available"`
+	ForcedOpaque bool `json:"forcedOpaque"`
+	// AccentDark and AccentLight are what the system draws behind a chosen row in each appearance, as #RRGGBB: the accent the
+	// person chose for it. Empty where the system has none to say.
+	AccentDark  string `json:"accentDark"`
+	AccentLight string `json:"accentLight"`
+	Reason      string `json:"reason"`
 }
 
 type AppearancePreferences struct {

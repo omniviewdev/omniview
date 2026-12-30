@@ -11,12 +11,27 @@ export const KERNED: readonly string[] = (
   'rf rt rv rw rx ry tB tD tE tF tH tI tK tL tM tN tP tR tb th tk tl'
 ).split(' ');
 
-/** The family the list is true for (`tokens/manifest.ts`). */
+/** The same for the Mac's own face, at 400 and 600 in every size of text (read in WebKit on macOS 27; the widest is 0.08 em). */
+export const SYSTEM_KERNED: readonly string[] =
+  'Pf Pt Pv Py Rf Rt cf ct fY ff ft gj g_ qj q_ rf rm rn rp rr rt rv rw ry tf tt uf vf wf xf yf 77 _j _p _v _y'.split(
+    ' ',
+  );
+
+/** The families the lists are true for (`tokens/manifest.ts`). */
 const FAMILY = 'Int UI Inter';
+const SYSTEM_FAMILY = '-apple-system';
+/** Only WebKit on a Mac knows the system's text styles, and its face by that name; to every other engine the name is no font. */
+const systemFace = (): boolean =>
+  typeof CSS !== 'undefined' && CSS.supports?.('font', '-apple-system-body') === true;
 /** What a sum may fall short of the drawn name by (0.014 px measured), and a pixel. */
 const MARGIN = 1.02;
 
-export type Face = { readonly font: string; readonly weight: number; readonly spacing: number };
+export type Face = {
+  readonly system: boolean;
+  readonly font: string;
+  readonly weight: number;
+  readonly spacing: number;
+};
 
 /** A character's width by its code, `NaN` for one that is not summed; a pair's kerning by both codes. */
 export type Advances = {
@@ -33,8 +48,11 @@ const weightOf = (weight: string) =>
 /** The face of a name from its computed style; undefined where the sum would not hold. */
 export function faceOf(style: CSSStyleDeclaration): Face | undefined {
   const figures = `${style.fontVariantNumeric} ${style.fontFeatureSettings}`;
+  const families = style.fontFamily.split(',').map(unquoted);
+  const system = families[0] === SYSTEM_FAMILY && systemFace();
+  const drawn = families[0] === SYSTEM_FAMILY && !system ? families[1] : families[0];
   if (
-    unquoted(style.fontFamily.split(',')[0] ?? '') !== FAMILY ||
+    (!system && drawn !== FAMILY) ||
     style.fontStyle !== 'normal' ||
     /tabular|tnum/u.test(figures) ||
     !['', 'none', undefined].includes(style.textTransform)
@@ -43,6 +61,7 @@ export function faceOf(style: CSSStyleDeclaration): Face | undefined {
   }
 
   return {
+    system,
     font: `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
     weight: weightOf(style.fontWeight),
     spacing: Number.parseFloat(style.letterSpacing) || 0,
@@ -69,10 +88,10 @@ function loaded(weight: number): boolean {
 const known = new Map<string, Advances>();
 
 /** The advances of `face`, read the first time it is asked for after it has arrived; undefined before, and where there is no canvas. */
-export function advancesOf({ font, weight, spacing }: Face): Advances | undefined {
+export function advancesOf({ system, font, weight, spacing }: Face): Advances | undefined {
   const key = `${spacing} ${font}`;
   const held = known.get(key);
-  if (held !== undefined || !loaded(weight)) {
+  if (held !== undefined || !(system || loaded(weight))) {
     return held;
   }
 
@@ -88,7 +107,7 @@ export function advancesOf({ font, weight, spacing }: Face): Advances | undefine
   }
 
   const pairs = new Map<number, number>();
-  for (const pair of KERNED) {
+  for (const pair of system ? SYSTEM_KERNED : KERNED) {
     const first = pair.charCodeAt(0);
     const second = pair.charCodeAt(1);
     const kern = context.measureText(pair).width - one[first]! - one[second]!;

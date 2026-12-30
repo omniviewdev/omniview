@@ -253,7 +253,7 @@ describe('what is not drawn, and why', () => {
       kind: 'text',
       editor: 'host:theme-picker',
       group: 'theme',
-      default: 'void',
+      default: 'system-dark',
       visibleWhen: { field: 'appearance.themeMode', notEquals: 'system' },
     });
     expect(fieldOf('appearance.theme')?.validate).toBeUndefined();

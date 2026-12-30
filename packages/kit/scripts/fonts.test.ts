@@ -23,8 +23,8 @@ type FontManifest = { readonly faces: readonly Face[] };
 
 const manifest = JSON.parse(await read('fonts/manifest.json')) as FontManifest;
 
-/** The families the token stack names first: `'Int UI Inter', -apple-system, …` and `'Int UI Mono', monospace`. */
-const families = [FONTS.ui, FONTS.code].map((stack) => /^'([^']+)'/.exec(stack)?.[1]);
+/** The families of the kit in the token stacks, after the system's own: `-apple-system, 'Int UI Inter', …` and `ui-monospace, 'Int UI Mono', …`. */
+const families = [FONTS.ui, FONTS.code].map((stack) => /'(Int UI [^']+)'/.exec(stack)?.[1]);
 
 describe('the font files', () => {
   it('are the three faces the mock uses: Inter 400 and 600, JetBrains Mono 400, under the token families', () => {

@@ -36,7 +36,15 @@ function snapshot(
       tabLabels: 'full',
       ...preferences,
     },
-    material: { glass: true, available: true, forcedOpaque: false, reason: '', ...material },
+    material: {
+      glass: true,
+      available: true,
+      accentDark: '',
+      accentLight: '',
+      forcedOpaque: false,
+      reason: '',
+      ...material,
+    },
   };
 }
 
@@ -311,15 +319,15 @@ describe('committed window appearance', () => {
       await act(async () => {
         refresh?.();
       });
-      expect(root).toHaveAttribute('data-ov-theme', 'void');
+      expect(root).toHaveAttribute('data-ov-theme', 'system-dark');
       expect(root).toHaveAttribute('data-ov-glass');
-      expect(dropCache).toHaveBeenCalledWith('void', 'removed', fixed);
+      expect(dropCache).toHaveBeenCalledWith('system-dark', 'removed', fixed);
       await act(async () => {
         confirmation.resolve();
       });
       expect(writeCache.mock.calls.some(([, revision]) => revision === 'edited')).toBe(false);
       expect(document.adoptedStyleSheets).toHaveLength(0);
-      expect(confirm).toHaveBeenLastCalledWith('void', 'removed', fixed, false);
+      expect(confirm).toHaveBeenLastCalledWith('system-dark', 'removed', fixed, false);
       mounted.unmount();
     } finally {
       await act(async () => {
@@ -359,6 +367,26 @@ describe('committed window appearance', () => {
       fx.change(2);
     });
     expect(fx.read).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives the accent of the system to its own theme alone, and follows it when it changes', async () => {
+    const accents = (dark: string) => ({ accentDark: dark, accentLight: '#0064E1' });
+    const fx = client();
+    fx.read.mockResolvedValueOnce(snapshot(1, { theme: 'system-dark' }, accents('#7D2A8E')));
+    render(<WindowAppearance source={fx.source}>{null}</WindowAppearance>);
+    await waitFor(() => {
+      expect(root.style.getPropertyValue('--ov-selection')).toBe('#7D2A8E');
+    });
+    fx.read.mockResolvedValueOnce(snapshot(2, { theme: 'system-dark' }, accents('#0059D1')));
+    await act(async () => {
+      fx.change(2);
+    });
+    expect(root.style.getPropertyValue('--ov-selection')).not.toBe('#7D2A8E');
+    fx.read.mockResolvedValueOnce(snapshot(3, { theme: 'void' }, accents('#7D2A8E')));
+    await act(async () => {
+      fx.change(3);
+    });
+    expect(root.style.getPropertyValue('--ov-selection')).toBe('');
   });
 
   it('marks every window that is behind another app, and only then', async () => {

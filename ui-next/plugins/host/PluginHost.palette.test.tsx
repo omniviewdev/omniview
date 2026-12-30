@@ -180,7 +180,14 @@ describe('Change theme through the shell palette', () => {
       return {
         revision,
         preferences,
-        material: { glass: false, available: false, forcedOpaque: false, reason: '' },
+        material: {
+          glass: false,
+          available: false,
+          accentDark: '',
+          accentLight: '',
+          forcedOpaque: false,
+          reason: '',
+        },
       };
     };
 

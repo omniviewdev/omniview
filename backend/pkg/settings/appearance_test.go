@@ -27,13 +27,14 @@ func TestAppearanceThemeSlotsPreserveSavedFixedTheme(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "fixed", got.Preferences.ThemeMode)
 	require.Equal(t, existing["theme"], got.Preferences.Theme)
-	require.Equal(t, "void", got.Preferences.ThemeDark)
-	require.Equal(t, "light", got.Preferences.ThemeLight)
+	require.Equal(t, "system-dark", got.Preferences.ThemeDark)
+	require.Equal(t, "system-light", got.Preferences.ThemeLight)
 	require.Equal(t, existing["glass"], got.Preferences.Glass)
 	require.Equal(t, existing["density"], got.Preferences.Density)
 	stored, err := store.LoadCategory("appearance")
 	require.NoError(t, err)
-	require.Equal(t, existing, stored, "introducing the slots must not rewrite saved values")
+	existing["themeMode"] = "fixed"
+	require.Equal(t, existing, stored, "a chosen theme stays on screen now that the default follows the system")
 
 	_, err = s.Commit(hostScope(), map[string]any{
 		"appearance.themeMode":  "system",

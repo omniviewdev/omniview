@@ -43,7 +43,14 @@ const answer = (): AppearanceSnapshot => ({
     motion: 'system',
     tabLabels: 'full',
   },
-  material: { glass: false, available: false, forcedOpaque: false, reason: 'unsupported' },
+  material: {
+    glass: false,
+    available: false,
+    accentDark: '',
+    accentLight: '',
+    forcedOpaque: false,
+    reason: 'unsupported',
+  },
 });
 
 type Committed = Awaited<ReturnType<typeof SettingsService.Commit>>;

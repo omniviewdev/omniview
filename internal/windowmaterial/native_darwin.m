@@ -117,34 +117,53 @@ OVGlassResult ovApplyGlass(void *pointer, bool wanted, bool highContrast) {
     return (OVGlassResult){ false, false, OVUnsupported };
 }
 
-@interface OVAccessibilityObserver : NSObject
+uint32_t ovAccent(bool dark) {
+    __block uint32_t rgb = 0;
+    NSAppearance *appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+    [appearance performAsCurrentDrawingAppearance:^{
+        NSColor *color = [NSColor.selectedContentBackgroundColor colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+        for (NSNumber *part in @[ @(color.redComponent), @(color.greenComponent), @(color.blueComponent) ])
+            rgb = rgb << 8 | (uint32_t)lround(MIN(MAX(part.doubleValue, 0), 1) * 255);
+    }];
+    return rgb;
+}
+
+@interface OVEnvironmentObserver : NSObject
 @property(nonatomic, strong) id token;
+@property(nonatomic, strong) id colors;
 @property(nonatomic) uintptr_t handle;
 @property(nonatomic) BOOL forced;
 @end
-@implementation OVAccessibilityObserver
+@implementation OVEnvironmentObserver
 @end
 
-void *ovObserveAccessibility(void *window, uintptr_t handle) {
-    OVAccessibilityObserver *observer = [OVAccessibilityObserver new];
+void *ovObserveEnvironment(void *window, uintptr_t handle) {
+    OVEnvironmentObserver *observer = [OVEnvironmentObserver new];
     observer.handle = handle;
     observer.forced = requiresOpaque();
-    __weak OVAccessibilityObserver *weakObserver = observer;
+    __weak OVEnvironmentObserver *weakObserver = observer;
     observer.token = [NSWorkspace.sharedWorkspace.notificationCenter
         addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *notification) {
-            OVAccessibilityObserver *owner = weakObserver;
+            OVEnvironmentObserver *owner = weakObserver;
             BOOL forced = requiresOpaque();
             if (owner.handle != 0 && owner.forced != forced) {
                 owner.forced = forced;
                 ovGlassEnvironmentChanged(owner.handle);
             }
         }];
+    observer.colors = [NSNotificationCenter.defaultCenter
+        addObserverForName:NSSystemColorsDidChangeNotification object:nil
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *notification) {
+            OVEnvironmentObserver *owner = weakObserver;
+            if (owner.handle != 0) ovGlassEnvironmentChanged(owner.handle);
+        }];
     return (__bridge_retained void *)observer;
 }
 
-void ovStopObservingAccessibility(void *pointer) {
-    OVAccessibilityObserver *observer = (__bridge_transfer OVAccessibilityObserver *)pointer;
+void ovStopObservingEnvironment(void *pointer) {
+    OVEnvironmentObserver *observer = (__bridge_transfer OVEnvironmentObserver *)pointer;
     observer.handle = 0;
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:observer.token];
+    [NSNotificationCenter.defaultCenter removeObserver:observer.colors];
 }

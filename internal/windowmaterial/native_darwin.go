@@ -10,6 +10,7 @@ package windowmaterial
 import "C"
 
 import (
+	"fmt"
 	"runtime/cgo"
 	"sync"
 	"unsafe"
@@ -147,7 +148,7 @@ func (c *controller) apply(w application.Window) bool {
 	}
 	if c.handle == 0 {
 		c.handle = cgo.NewHandle(c)
-		c.observer = C.ovObserveAccessibility(pointer, C.uintptr_t(c.handle))
+		c.observer = C.ovObserveEnvironment(pointer, C.uintptr_t(c.handle))
 	}
 	result := C.ovApplyGlass(pointer, C.bool(pref.glass), C.bool(pref.opaqueReason == accessibility))
 	C.ovWindowScheme(pointer, C.int(map[string]int{"light": 1, "dark": 2}[pref.scheme]))
@@ -159,6 +160,8 @@ func (c *controller) apply(w application.Window) bool {
 		Glass:        bool(result.shown),
 		Available:    bool(result.available),
 		ForcedOpaque: pref.opaqueReason != "" || result.reason == C.OVAccessibility,
+		AccentDark:   fmt.Sprintf("#%06X", uint32(C.ovAccent(true))),
+		AccentLight:  fmt.Sprintf("#%06X", uint32(C.ovAccent(false))),
 		Reason:       reason,
 	}
 	c.mu.Lock()
@@ -195,7 +198,7 @@ func (c *controller) close() {
 	c.windows = nil
 	c.mu.Unlock()
 	if c.handle != 0 {
-		C.ovStopObservingAccessibility(c.observer)
+		C.ovStopObservingEnvironment(c.observer)
 		c.handle.Delete()
 	}
 }

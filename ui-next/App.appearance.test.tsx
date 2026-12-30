@@ -21,10 +21,10 @@ describe('ui-next App appearance', () => {
   it('applies the default theme, density and text size to the document through the kit', () => {
     render(<App />);
 
-    expect(root.getAttribute('data-ov-theme')).toBe('void');
+    expect(root.getAttribute('data-ov-theme')).toBe('system-dark');
     expect(root.getAttribute('data-ov-density')).toBe('comfortable');
     expect(root.getAttribute('data-ov-text-size')).toBe('100');
-    expect(screen.getByText('Void')).toBeInTheDocument();
+    expect(screen.getByText('System Dark')).toBeInTheDocument();
   });
 
   it('flips the theme, density and text size by attribute, and the screen reads them back', async () => {
@@ -32,8 +32,8 @@ describe('ui-next App appearance', () => {
     render(<App />);
 
     await user.click(screen.getByRole('button', { name: 'Next theme' }));
-    expect(root.getAttribute('data-ov-theme')).toBe('dark');
-    expect(screen.getByText('Dark')).toBeInTheDocument();
+    expect(root.getAttribute('data-ov-theme')).toBe('system-light');
+    expect(screen.getByText('System Light')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Next density' }));
     expect(root.getAttribute('data-ov-density')).toBe('compact');
@@ -50,12 +50,14 @@ describe('ui-next App appearance', () => {
     // One lookup: the button is the same element through every flip, and a click on one that had gone would not move the theme.
     const nextTheme = screen.getByRole('button', { name: 'Next theme' });
     const seen: Array<string | null> = [root.getAttribute('data-ov-theme')];
-    for (let step = 0; step < 9; step += 1) {
+    for (let step = 0; step < 11; step += 1) {
       await user.click(nextTheme);
       seen.push(root.getAttribute('data-ov-theme'));
     }
 
     expect(seen).toEqual([
+      'system-dark',
+      'system-light',
       'void',
       'dark',
       'light',
@@ -65,7 +67,7 @@ describe('ui-next App appearance', () => {
       'solarized-light',
       'high-contrast-dark',
       'high-contrast-light',
-      'void',
+      'system-dark',
     ]);
   });
 });

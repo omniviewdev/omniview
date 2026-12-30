@@ -380,14 +380,14 @@ export const CHOSEN_INKS: readonly ColorRole[] = [
 ];
 
 /**
- * Font families. The faces register under these aliases (`Int UI Inter` 400 and 600, `Int UI Mono` 400). Delivering the font
- * files is the host's job (design D4.7) and has not landed: until it does, a stack falls through to the system font.
+ * Font families. On a Mac the system's own, which only WebKit there knows by these names; elsewhere the faces that the kit ships under its aliases (`Int UI Inter` 400
+ * and 600, `Int UI Mono` 400), so that a name has the same shape on every other system.
  * `calt` stays off for every text: Inter's contextual alternates draw the `x` of `7x5nx` as a
  * multiplication sign and turn `->` into an arrow, and a name must read as it is stored.
  */
 export const FONTS = {
-  ui: "'Int UI Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
-  code: "'Int UI Mono', monospace",
+  ui: "-apple-system, 'Int UI Inter', 'Segoe UI', sans-serif",
+  code: "ui-monospace, 'Int UI Mono', monospace",
   features: "'calt' 0",
 } as const;
 
