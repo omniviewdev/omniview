@@ -94,7 +94,7 @@ export function useFlatKeys<TRow>(
       let to = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: rows.length - 1 }[key];
       if (to !== undefined) {
         const step = key === 'ArrowUp' || key === 'End' ? -1 : 1;
-        for (let row = rows[to]; row !== undefined && passes?.(row.original) === true; ) {
+        for (let row = rows[to]; row !== undefined && passes?.(row.original) === true;) {
           to += step;
           row = rows[to];
         }
