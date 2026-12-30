@@ -66,6 +66,25 @@ export function loginActOf({
       : undefined;
 }
 
+/**
+ * The one rule of where a disconnect is offered: whatever runs, also where it failed. A connection that failed runs where the host lost it after its start (`since`), where its plugin did not say how it stands and no person disconnected it, and where its login program
+ * goes on. A start that failed left nothing to disconnect, and one under way is cancelled instead. None is offered while a verb holds the connection.
+ */
+export const canDisconnect = ({
+  state,
+  busy,
+  since,
+  unanswered,
+  held,
+  code,
+}: Pick<HostConnection, 'state' | 'busy' | 'since' | 'unanswered' | 'held' | 'code'>): boolean =>
+  busy === undefined &&
+  state !== 'connecting' &&
+  (state === 'connected' ||
+    since !== undefined ||
+    (unanswered === true && held !== true) ||
+    (state === 'failed' && code === LOGIN_RUNS));
+
 /** What a person is told when the host gave no line that is safe to show, by the class of the failure. */
 const REASONS: Readonly<Record<FailedState, string>> = {
   unauthorized: 'The connection needs you to sign in.',

@@ -1871,7 +1871,13 @@ function createHost(
     notices: { ...notices, runs },
     settings,
     slots,
-    connections,
+    connections: connections &&
+      verbs && {
+        ...connections,
+        disconnect: (plugin, key) => {
+          void verbs.disconnect(plugin, key);
+        },
+      },
     scopes: scopes && { selection: scopes.saved.store, values: scopes.values },
     connectionsHosts,
     warmup,
@@ -6399,12 +6405,9 @@ export function PluginHost({
                       () => list?.isConnected === true,
                     );
                   },
-                  onDisconnect:
-                    host.verbs === undefined
-                      ? undefined
-                      : (key) => {
-                          void host.verbs?.disconnect(route.plugin, key);
-                        },
+                  onDisconnect: (key) => {
+                    hostConnections.disconnect?.(route.plugin, key);
+                  },
                   onSignIn: (key) => {
                     void hostConnections.store.startOver(route.plugin, key);
                   },

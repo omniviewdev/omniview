@@ -177,9 +177,9 @@ func TestWhatFollowsAListForgetsNothingOfAPluginThatStopped(t *testing.T) {
 	assert.Contains(t, ctrl.comebacks.plugins["p1"].on, "owed")
 	assert.False(t, ctrl.FirstStartRuns("p1", "owed"), "nothing is said to be starting")
 
-	ctrl.held.Store(heldConnection{"p1", "held"}, struct{}{})
+	ctrl.held.add(heldConnection{"p1", "held"})
 	ctrl.holdStopped("p1", generation, []string{"held"})
-	_, held := ctrl.held.Load(heldConnection{"p1", "held"})
+	held := ctrl.held.has(heldConnection{"p1", "held"})
 	assert.True(t, held)
 }
 

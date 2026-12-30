@@ -5,7 +5,7 @@ import type { ShellScopePicker } from '../../../shell';
 import { sinceText } from '../../../../packages/omniviewdev-runtime/src/connection/silentSentence';
 import { labelOf } from '../../../shell/connections/labels';
 import type { HostConnection } from '../../../shell/connections/types';
-import { faceOf, loginActOf } from '../../../shell/connections/words';
+import { canDisconnect, faceOf, loginActOf } from '../../../shell/connections/words';
 import { addListener } from '../../../listen';
 
 // The picker the scope lane's connection face opens (HM1), made from what the window knows: the connections of the plugin whose page is on screen, each by its NAME with the state it is in (`words.ts`), and the one the face says
@@ -163,7 +163,7 @@ export function pickerOf({
           ...(edit === undefined
             ? []
             : [{ label: edit.label, icon: 'pencil' as const, run: edit.run }]),
-          ...(here.busy === undefined && here.state === 'connected' && onDisconnect !== undefined
+          ...(canDisconnect(here) && onDisconnect !== undefined
             ? [
                 {
                   label: disconnectLabel(labelOf(here)),

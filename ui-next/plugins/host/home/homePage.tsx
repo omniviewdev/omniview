@@ -515,10 +515,24 @@ export function HomeContent({
               },
             ];
     const card = [...marks, ...filing];
+    const disconnect = row.runs === true ? connections?.disconnect : undefined;
+    const ends: readonly MenuItem[] =
+      disconnect === undefined
+        ? []
+        : [
+            {
+              kind: 'action',
+              id: 'disconnect',
+              label: 'Disconnect',
+              onSelect: () => {
+                disconnect(row.plugin, row.key);
+              },
+            },
+          ];
     const remove = row.removable === true ? connections?.removeFromHome : undefined;
     if (row.closed === true) {
       return remove === undefined
-        ? [...card, copy]
+        ? [...ends, ...card, copy]
         : [
             ...card,
             copy,
@@ -554,6 +568,9 @@ export function HomeContent({
           go(row.plugin, row.key, 'new');
         },
       },
+      ...(ends.length === 0
+        ? []
+        : [{ kind: 'separator' as const, id: 'disconnect-separator' }, ...ends]),
       ...(editIdentity === undefined
         ? []
         : [
