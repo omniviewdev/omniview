@@ -2259,6 +2259,14 @@ export function createHost(options = {}) {
       send: (frame) => {
         // `faults.acksStale`: an acknowledgement that was in flight when its stream was replaced still reaches the host, which credits it to whoever holds the terminal now.
         if (conn.over) {
+          // The farewell of a page that was replaced before it came: the terminal was let go with the stream, so it changes nothing, and it is known that the page said it.
+          if (frame[0] === FRAME.detach)
+            log.detaches.push({
+              stream: conn.id,
+              id: conn.terminal ?? null,
+              at: now(),
+              late: true,
+            });
           if (faults.acksStale && frame[0] === FRAME.ack)
             frameOf(conn, frame instanceof Uint8Array ? frame : new Uint8Array(frame));
           return;
