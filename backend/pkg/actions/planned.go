@@ -80,6 +80,9 @@ type plannedRun struct {
 	lent     *lentRun
 	// ownAccess says that the plugin serves connections of its own, which the list of a plan does not cover.
 	ownAccess bool
+	// window is the call that pressed, until stop ends it.
+	window context.Context
+	stop   context.CancelCauseFunc
 }
 
 type plannedTarget struct {
@@ -173,6 +176,7 @@ func (h *Hub) RunPlanned(
 	if err != nil {
 		return outcome, err
 	}
+	defer run.stop(nil)
 	outcome, err = h.planRounds(action.Context, run)
 	return outcome, err
 }
@@ -197,9 +201,10 @@ func (h *Hub) plannedRunOf(consumer string, action *preparedAction, prepare Prep
 	if err = h.checkStart(action.Context, consumer, *action); err != nil {
 		return nil, err
 	}
+	window, stop := context.WithCancelCause(windowOf(action.Context))
 	return &plannedRun{
 		consumer: consumer, action: action, chosen: action.Request.Chosen, prepare: prepare, lent: lent,
-		ownAccess: features.Has(resourcev2.FeatureConnections),
+		ownAccess: features.Has(resourcev2.FeatureConnections), window: window, stop: stop,
 	}, nil
 }
 
@@ -210,7 +215,7 @@ func (h *Hub) planRounds(ctx context.Context, run *plannedRun) (PlannedOutcome, 
 	// run itself goes on: nothing is planned or asked for a person who left.
 	asking, left := context.WithCancel(ctx)
 	defer left()
-	defer context.AfterFunc(windowOf(ctx), left)()
+	defer context.AfterFunc(run.window, left)()
 	// wrote says that the press has written something, and moved that the plan asked about last no longer held at its yes.
 	wrote, moved := false, false
 	for round := range maxPlanRounds {
@@ -244,7 +249,7 @@ func (h *Hub) planRounds(ctx context.Context, run *plannedRun) (PlannedOutcome, 
 		moved = errors.Is(err, errPlanMoved)
 		switch {
 		// The yes was to another plan than the one that holds now: nothing of it was written, and that one is asked about.
-		case moved && another && windowOf(ctx).Err() == nil:
+		case moved && another && run.window.Err() == nil:
 			continue
 		case err != nil && wrote:
 			// The last yes came too late: without this only the record would say that it wrote nothing.
@@ -255,7 +260,7 @@ func (h *Hub) planRounds(ctx context.Context, run *plannedRun) (PlannedOutcome, 
 		case err != nil:
 			return outcome, err
 		// A person who cancelled is asked nothing more.
-		case written < len(pass.targets), windowOf(ctx).Err() != nil:
+		case written < len(pass.targets), run.window.Err() != nil:
 			return outcome, nil
 		}
 	}
@@ -609,6 +614,13 @@ func (h *Hub) askAndWrite(
 	if err == nil && !samePass(pass, now) {
 		err = errPlanMoved
 	}
+	// An end asks about the whole of what is written, and a yes to it stops the press as Cancel does: what is being written is not cut.
+	answered := func() {}
+	if err == nil {
+		descriptor := action.Request.ExpectedDescriptor
+		answered, err = h.awaitAnswer(approval.ctx, run.consumer, descriptor.ConnectionOwner, descriptor.Label, parent, func() { run.stop(errPlanStopped) })
+	}
+	defer func() { answered() }()
 	var writeCtx context.Context
 	if err == nil {
 		writeCtx, err = approval.commit()
@@ -630,7 +642,7 @@ func (h *Hub) askAndWrite(
 		Sequence: 1, Event: plannedEvent(sdkaction.EventReady),
 		Terminal: false, ResultUnavailable: false,
 	})
-	written, sent := h.writePlanned(writeCtx, windowOf(ctx), run, approval, now, parent, children)
+	written, sent := h.writePlanned(writeCtx, run.window, run, approval, now, parent, children)
 	return record(), written, sent, nil
 }
 
