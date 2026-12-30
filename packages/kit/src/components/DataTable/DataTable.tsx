@@ -157,8 +157,7 @@ function fitColumns<TRow>(
     const sorts = sortable && column.sortKey !== undefined;
     const trailing = menu !== 'own' && endsRow(columns, index, sortable);
     // What stands at the end of its cell or sorts by size is a number or an age, whose width is what it needs.
-    const words =
-      column.fit === 'fixed' &&
+    const says =
       !trailing &&
       column.hideHeader !== true &&
       column.align !== 'end' &&
@@ -185,10 +184,10 @@ function fitColumns<TRow>(
       trailing,
       // One with no word, a mark or a switch, is no wider than it says while another is there.
       locked: column.resizable === false || (column.hideHeader === true && !trailing),
-      words,
-      // A fixed column of words that gives no text sorts by its words.
+      words: column.fit === 'fixed' && says,
+      // A column of words that gives no text sorts by its words.
       text: (item: SortedRow<TRow>) => {
-        if (column.text !== undefined || !words) {
+        if (column.text !== undefined || !says) {
           return column.text?.(item.original) ?? '';
         }
 

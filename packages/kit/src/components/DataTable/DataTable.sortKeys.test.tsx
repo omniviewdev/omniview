@@ -1,4 +1,4 @@
-// The fit measures a fixed column of words by its key to sort by. A sort hands it the same rows in another order: it must not read every key again.
+// The fit measures a column of words that gives no text by its key to sort by. A sort hands it the same rows in another order: it must not read every key again.
 import { render } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { DataTable } from './DataTable';
@@ -16,6 +16,7 @@ const rowKey = (row: Row) => row.id;
 it('reads the key of a row once, however often the table is sorted', () => {
   const state = vi.fn((row: Row) => row.state);
   const size = vi.fn((row: Row) => row.size);
+  const keys = vi.fn((row: Row) => row.id);
   const columns: ReadonlyArray<DataTableColumn<Row>> = [
     { id: 'name', header: 'Name', fit: 'id', text: (row) => row.id, cell: (row) => row.id },
     { id: 'state', header: 'State', fit: 'fixed', width: 90, sortKey: state, cell: () => null },
@@ -28,6 +29,7 @@ it('reads the key of a row once, however often the table is sorted', () => {
       sortKey: size,
       cell: () => null,
     },
+    { id: 'keys', header: 'Keys', fit: 'flex', sortKey: keys, cell: () => null },
     { id: 'age', header: 'Age', fit: 'fixed', width: 60, cell: () => null },
   ];
   const table = (sort?: DataTableSort) => (
@@ -46,4 +48,5 @@ it('reads the key of a row once, however often the table is sorted', () => {
   rerender(table({ column: 'state', direction: 'ascending' }));
   expect(state).toHaveBeenCalledTimes(rows.length);
   expect(size).toHaveBeenCalledTimes(rows.length);
+  expect(keys).toHaveBeenCalledTimes(rows.length);
 });

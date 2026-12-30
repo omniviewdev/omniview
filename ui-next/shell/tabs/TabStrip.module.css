@@ -531,6 +531,13 @@
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the same room at both ends */
     padding-inline: var(--_room);
     scroll-padding-inline: var(--_room);
+    /* In that room at an end nothing is seen but the foot that stands there, in its own shape (`[data-ov-joins]`): a tab that goes under the one that holds its place shows nothing beside it. */
+    --_foot: transparent calc(var(--_room) - 1.5px), var(--ov-fg) calc(var(--_room) - 1px);
+    mask:
+      radial-gradient(circle at 0 0, var(--_foot)) left bottom / var(--_room) var(--_room),
+      radial-gradient(circle at 100% 0, var(--_foot)) right bottom / var(--_room) var(--_room),
+      linear-gradient(var(--ov-fg) 0 0) center / calc(100% - 2 * var(--_room)) 100%;
+    mask-repeat: no-repeat;
   }
 
   .strip[data-joined] .item {

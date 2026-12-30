@@ -6,12 +6,13 @@
 //   seam    every pixel of the tab's foot, and of the page under it, is the page's color: no line, no corner that is still round
 //   feet    beside the foot the page's color runs out in a curve, on both sides, and a step above it is the frame: in the middle of the strip, for a pinned
 //           first tab, for the last beside the new-tab button, and where the strip is scrolled so far that the tab holds at its edge
+//   held    where the strip is scrolled under the tab that holds at its edge, nothing but its foot is drawn in the room between it and that edge
 //   quiet   a tab beside it has no line towards it, and under the pointer a fill that keeps clear of the feet
 //   page    no error on the page
-// NEGATIVE_CONTROL=round-foot gives the tab four round corners, as the strip's own faces have; `cut-foot` cuts what stands outside its box.
+// NEGATIVE_CONTROL=round-foot gives the tab four round corners, as the strip's own faces have; `cut-foot` cuts what stands outside its box; `open-room` shows all that is in the room beside the tab.
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { launch } from '../../../packages/kit/probes/probe-lib.mjs';
+import { launch, settled } from '../../../packages/kit/probes/probe-lib.mjs';
 import { serveFrame } from './frame-build.mjs';
 
 const engines = (process.env.ENGINES ?? 'webkit,chromium').split(',');
@@ -20,6 +21,7 @@ const GROUND = `${ACTIVE} [data-ov-joins]`;
 const CONTROLS = {
   'round-foot': `${GROUND} { border-radius: 6px !important; }`,
   'cut-foot': `${GROUND} { overflow: clip !important; }`,
+  'open-room': '[data-slide="scroller"] { mask: none !important; }',
 };
 const control = process.env.NEGATIVE_CONTROL;
 if (control && !Object.hasOwn(CONTROLS, control)) throw new Error(`Unknown control ${control}`);
@@ -146,6 +148,62 @@ for (const engine of engines) {
           }
         }
 
+        if (scale === 2 && glass) {
+          for (const { name, tab, scroll } of CASES.filter((one) => one.scroll)) {
+            // So narrow that whole tabs go under it.
+            await page.setViewportSize({ width: 700, height: 500 });
+            await page.locator('[data-shell-part="tab"] [role="tab"]').nth(tab).click();
+            await page.mouse.move(700, 300);
+            await settled(page);
+            const drawn = new Set();
+            let held = 0;
+            for (let on = 0; on <= 200; on += 10) {
+              const at = await page.evaluate(
+                async ([active, by, back]) => {
+                  const face = document.querySelector(active);
+                  const row = face.closest('[data-slide="scroller"]');
+                  // The cases before scrolled all that is around the row too.
+                  for (let box = row.parentElement; box; box = box.parentElement)
+                    box.scrollLeft = 0;
+                  row.scrollLeft = by > 0 ? row.scrollWidth - row.clientWidth - back : back;
+                  await new Promise((done) => {
+                    requestAnimationFrame(() => requestAnimationFrame(done));
+                  });
+                  const { left, right, top, bottom } = face.getBoundingClientRect();
+                  const edge = row.getBoundingClientRect();
+                  const isHeld =
+                    by > 0 ? Math.abs(left - edge.left) < 11 : Math.abs(edge.right - right) < 11;
+                  return {
+                    from: by > 0 ? edge.left : right,
+                    to: by > 0 ? left : edge.right,
+                    top,
+                    bottom,
+                    isHeld,
+                  };
+                },
+                [ACTIVE, scroll, on],
+              );
+              if (!at.isHeld) continue;
+              held += 1;
+              const x = Math.floor(at.from) - 1;
+              const y = Math.floor(at.top);
+              const color = await picture(page, scale, { x, y, width: 14, height: 30 });
+              for (let one = at.from + 1; one < at.to - 1; one += 0.5) {
+                const ground = color(one, at.top + 2);
+                for (let line = at.top + 3; line < at.bottom - 11; line += 0.5) {
+                  if (far(color(one, line), ground) > 8) drawn.add(on);
+                }
+              }
+            }
+            if (held < 15)
+              problems.push(`held: ${engine} ${theme} ${name}: held in ${held} places only`);
+            if (drawn.size > 0)
+              problems.push(
+                `held: ${engine} ${theme} ${name}: a tab that goes under it shows beside it, scrolled by ${[...drawn].join(', ')}`,
+              );
+          }
+        }
+
         await page.setViewportSize({ width: 1440, height: 500 });
         await page.locator('[data-shell-part="tab"] [role="tab"]').nth(1).click();
         await page.locator('[data-shell-part="tab"]').nth(2).hover();
@@ -178,7 +236,7 @@ for (const engine of engines) {
 
 stop();
 if (control) {
-  const found = problems.filter((text) => /^(?:seam|feet)/.test(text));
+  const found = problems.filter((text) => /^(?:seam|feet|held)/.test(text));
   console.log(
     found.length > 0
       ? `detected ${control}: ${found[0]} (${found.length})`

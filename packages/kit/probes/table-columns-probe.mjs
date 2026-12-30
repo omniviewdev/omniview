@@ -1,4 +1,4 @@
-// The columns of a DataTable at the widths of a window, in WebKit and Chromium: a table of 4, 8 and 14 columns, as a list of resources declares them, 700 to 2880 px wide.
+// The columns of a DataTable at the widths of a window, in WebKit and Chromium: a table of 4, 8 and 14 columns, as a list of resources declares them, and one of 5 with long words in a `flex` column that gives no text, 700 to 2880 px wide.
 //
 //   pnpm --filter @omniviewdev/kit run build && node packages/kit/probes/table-columns-probe.mjs      (EDITOR_KIT_DIST=<dir> for another build of the kit)
 //
@@ -17,7 +17,7 @@ import { serve } from './serve.mjs';
 
 const fixture = 'packages/kit/probes/table-columns-fixture.html';
 const WIDTHS = [700, 1000, 1440, 1568, 1920, 2880];
-const COUNTS = [4, 8, 14];
+const COUNTS = [4, 5, 8, 14];
 const FILL = 6;
 const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
 const CONTROLS = {

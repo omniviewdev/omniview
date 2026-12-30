@@ -12,7 +12,7 @@ export const units = [
     id: 'frame-controls',
     name: 'Detect a tab with a round foot and one whose curves are cut',
     script,
-    controls: ['round-foot', 'cut-foot'],
+    controls: ['round-foot', 'cut-foot', 'open-room'],
     env: { ENGINES: 'webkit' },
     plants: 'page',
     seconds: 140,

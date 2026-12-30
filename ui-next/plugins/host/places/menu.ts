@@ -127,7 +127,7 @@ export function placeMenu(
             id: 'keep',
             label: kept ? 'Stop keeping in this row' : 'Keep in this row',
             onSelect: () => {
-              void cards?.favourites([{ plugin, key, name }], !kept);
+              void cards?.favourites([{ plugin, key }], !kept);
             },
           }
         : {

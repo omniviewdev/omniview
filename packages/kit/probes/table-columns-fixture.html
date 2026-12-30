@@ -96,6 +96,22 @@
         },
       ];
       const lists = new Map([4, 8, 14].map((count) => [count, columnsOf(count)]));
+      // One whose long words stand in a column that takes what is left, and gives no text to measure.
+      const [name, space, , age] = columnsOf(4);
+      const keys = (row) => `${row.space}.yaml, ${row.name}`;
+      lists.set(5, [
+        name,
+        space,
+        {
+          id: 'keys',
+          header: 'Key names',
+          fit: 'flex',
+          sortKey: keys,
+          cell: (row) => clip(keys(row)),
+        },
+        kinds[2]('ready'),
+        age,
+      ]);
       const getRowKey = (row) => row.key;
       let tell;
       function List({ count, amount, start }) {
