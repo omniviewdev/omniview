@@ -12,6 +12,7 @@
     min-width: 0;
     min-height: var(--ov-height-32);
     margin: 0;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the separator is the first px of the 4 above */
     padding: calc(var(--ov-spacing-4) - 1px) var(--ov-spacing-12) var(--ov-spacing-4);
     border-top: 1px solid var(--ov-border-subtle);
     color: var(--ov-fg-muted);
