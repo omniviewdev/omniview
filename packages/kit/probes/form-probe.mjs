@@ -9,19 +9,19 @@
 //   mask       the secret of several lines in the engine: a masked field is drawn as bullets (two texts of one shape look the same, and not like nothing; shown, they differ), cannot be copied
 //              from, cut from or (by the part's own handlers) dragged out of, keeps a paste of 64 KiB whole, says its size against the limit, and Enter and Escape do what they say.
 //   multiline  the text area with real key presses and a real paste of 64 KiB (copied and pasted with the keys: WebKit's own paste changes the end of the text): Enter breaks a line, Ctrl or Cmd with Enter does not, Tab leaves, the text is kept
-//              whole, the size line says the lines and bytes against the limit and the one byte past it, and the box never moves.
+//              whole, the size line says the lines and bytes against the limit and the one byte past it, and the box grows to three times its rows and no further.
 //   keyboard   real key presses: Escape and Enter on a draft, the arrows and Page Up of the number field, Tab leaving the number field without
 //              stopping on its steps, Space and Enter on a switch, a read-only switch focusable and inert, a locked select, Retry.
-//   themes     the paints of the parts in the nine themes are the tokens they name (nothing is a colour of its own).
+//   themes     the paints of the parts in the nine themes are the tokens they name, as those are at the part (nothing is a colour of its own): a field is a fill with the line of high contrast alone.
 //   axe        axe-core over the six parts, in Void and in Light; serious and critical violations fail (colour contrast included: it is judged here).
-//   row        the Field's row layout (design 16 S126, S127) on every `Field/Row*` example: the trailing slot held at 24 x 24 whatever it holds, the height the content's
-//              (the description two lines at most), the lane's glyph in the gutter and its words where the title starts.
+//   row        the Field's row layout (design 16 S126, S127) on every `Field/Row*` example: the control ends the row, or the trailing slot does, 24 x 24 whatever it holds, where the row has one; the height the content's
+//              (the description in all its lines), the lane's glyph where the title starts and its words after it.
 //   rowstay    a message or a state change moves nothing: Retry and Reset, pressed by pointer and by keyboard, leave the boxes of the row where they were.
-//   rowtip     the whole description is the tooltip while it is cut and none while it fits (a real pointer on the real description, in each engine).
+//   rowtip     a description is read whole, however long, and so has no tooltip (a real pointer on the real description, in each engine).
 //   richselect RichSelect (the select whose options carry marks) keeps what the native select has, with real key presses in each engine: it is a Tab stop with the plain Tab key (WebKit leaves a button that names no tabindex out of the Tab
 //              order), and typing the start of an option's words goes to the option, closed (it chooses it, the list stays shut, an option that cannot be chosen is passed over) and open (the active row moves; Enter chooses).
 //   choicecards ChoiceCards (the gallery of cards, a radiogroup) keeps the keys of one, with real key presses in each engine: ONE Tab stop (the chosen card, else the first) and Tab leaves it; the arrows move to the next and previous card across the groups, wrap, and choose
-//              the card they reach; Home and End go to the ends; Space chooses; Enter chooses and goes on; a card that cannot be chosen is aria-disabled, says why, is reached by the arrows and is never chosen; the chosen card has its ring and the focus its own;
+//              the card they reach; Home and End go to the ends; Space chooses; Enter chooses and goes on; a card that cannot be chosen is aria-disabled, says why, is reached by the arrows and is never chosen; the chosen card has the quiet fill of what is chosen and its check, and the focus its ring;
 //              choosing moves nothing, the cards of a row are as tall as the tallest, and in a narrow box they are one column.
 //
 // Run (the kit and ui-next must be built: DIST=<dir> reuses a build of ui-next, otherwise one is made):
@@ -36,7 +36,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { awaitFonts, launch, settle, sleep } from './probe-lib.mjs';
+import { awaitFonts, channels, launch, settle, sleep } from './probe-lib.mjs';
 import { buildUiNext, serve } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -1206,7 +1206,7 @@ async function multiline(page, where) {
   await page.keyboard.press('Tab');
   check(!(await read(name)).focused, where, 'multiline/tab', 'Tab does not leave the text area');
 
-  // A paste of 64 KiB (the limit of a credential's field) is kept whole and does not move the box; one byte more is said to be past the limit.
+  // A paste of 64 KiB (the limit of a credential's field) is kept whole and the box, which grows with its text, stops at three times its rows: a paste never pushes the rest of a form away; one byte more is said to be past the limit.
   const empty = await read(name);
   await watchPaste(page);
   await area.click();
@@ -1241,12 +1241,15 @@ async function multiline(page, where) {
     'multiline/size-place',
     `the size line is not under the field: ${JSON.stringify(full.size)} against ${JSON.stringify(full.area)}`,
   );
+  // The rows of the box are what its height leaves of the padding, 6 px above and below.
+  const most = 3 * (empty.area.h - 12) + 12;
   check(
-    same([empty.root.w, empty.root.h], [full.root.w, full.root.h]) &&
-      same([empty.area.h], [full.area.h]),
+    empty.root.w === full.root.w &&
+      Math.abs(full.area.h - most) <= 0.5 &&
+      Math.abs(full.root.h - empty.root.h - (full.area.h - empty.area.h)) <= 0.5,
     where,
-    'multiline/stay',
-    `a paste moved the box: ${JSON.stringify(empty.root)} then ${JSON.stringify(full.root)}`,
+    'multiline/grows',
+    `a paste made the field ${full.area.h} px high in a box of ${full.root.w} x ${full.root.h}, from ${empty.area.h} in ${empty.root.w} x ${empty.root.h}: wanted ${most}, three times its rows, and nothing else of the box changed`,
   );
   await toEnd();
   await page.keyboard.insertText('€');
@@ -1694,12 +1697,25 @@ async function choiceCards(page, where, theme, engine) {
                 check.right <= box.right + 0.5 &&
                 check.top >= box.top - 0.5 &&
                 check.bottom <= box.bottom + 0.5,
-          edge: style.borderTopColor,
-          ring: style.boxShadow,
+          fill: style.backgroundColor,
           outline: `${style.outlineStyle} ${style.outlineWidth}`,
         };
       });
     }, radios(name));
+  /** A token as it is at the cards. */
+  const token = (name, property) =>
+    page.evaluate(
+      ([selector, name, property]) => {
+        const probe = document.createElement('i');
+        probe.style.setProperty(property, `var(${name})`);
+        probe.style.position = 'fixed';
+        document.querySelector(selector).parentElement.append(probe);
+        const value = getComputedStyle(probe).getPropertyValue(property);
+        probe.remove();
+        return value;
+      },
+      [radios(NONE), name, property],
+    );
   const at = async (name) => (await read(name)).findIndex((card) => card.focused);
   const stops = (cards) => cards.flatMap((card, index) => (card.tab === 0 ? [index] : []));
   const first = page.locator(radios(NONE)).first();
@@ -1764,11 +1780,12 @@ async function choiceCards(page, where, theme, engine) {
 
   // The focus has a ring of its own, after the keys.
   const ringOfFocus = ((await read(NONE)).find((card) => card.focused) ?? {}).outline;
+  const wantedRing = `solid ${await token('--ov-focus-ring-width', 'width')}`;
   check(
-    ringOfFocus === 'solid 2px',
+    ringOfFocus === wantedRing,
     where,
     'choicecards/focus',
-    `the card the keys moved to has outline "${ringOfFocus}", wanted "solid 2px"`,
+    `the card the keys moved to has outline "${ringOfFocus}", wanted "${wantedRing}", the width of every ring`,
   );
 
   // Space chooses, and Enter chooses and goes on; neither needs the arrows.
@@ -1791,7 +1808,7 @@ async function choiceCards(page, where, theme, engine) {
     `Enter on card 1 leaves "${afterEnter}", wanted it chosen and opened ("${titles[1]}")`,
   );
 
-  // Choosing moves nothing; the chosen card has a ring of its own; the check is inside its card; the cards of a row are as tall as the tallest; two cards of a group stand in a row.
+  // Choosing moves nothing; the chosen card has the quiet fill of what is chosen; the check is inside its card; the cards of a row are as tall as the tallest; two cards of a group stand in a row.
   const before = await read(NONE);
   await page.locator(radios(NONE)).nth(3).click();
   const after = await read(NONE);
@@ -1818,10 +1835,10 @@ async function choiceCards(page, where, theme, engine) {
     `${uneven} rows have cards that are not as tall as the tallest of the row`,
   );
   check(
-    after.every((card) => card.inside !== false),
+    after.every((card) => (card.checked === 'true' ? card.inside === true : card.inside === null)),
     where,
     'choicecards/check',
-    'the check mark of the chosen card is outside its box',
+    'the chosen card alone has a check mark, inside its box',
   );
   check(
     Math.abs((after[0]?.box.y ?? 0) - (after[1]?.box.y ?? 1)) < 1 &&
@@ -1830,16 +1847,17 @@ async function choiceCards(page, where, theme, engine) {
     'choicecards/columns',
     'the two cards of the first group do not stand side by side in a wide box',
   );
+  const quiet = await token('--ov-selection-quiet', 'background-color');
   const ringed = after.find((card) => card.checked === 'true');
   const plain = after.find((card) => card.checked === 'false' && card.disabled === null);
   check(
     ringed !== undefined &&
       plain !== undefined &&
-      ringed.edge !== plain.edge &&
-      ringed.ring !== 'none',
+      ringed.fill === quiet &&
+      ringed.fill !== plain.fill,
     where,
-    'choicecards/ring',
-    `the chosen card has edge ${ringed?.edge} and ring ${ringed?.ring}, an unchosen one edge ${plain?.edge}: wanted a ring of its own`,
+    'choicecards/fill',
+    `the chosen card has the fill ${ringed?.fill} and an unchosen one ${plain?.fill}: wanted ${quiet}, --ov-selection-quiet, on the chosen one alone`,
   );
   const narrow = await read('NarrowContainer');
   const columns = new Set(narrow.map((card) => Math.round(card.box.x))).size;
@@ -1862,7 +1880,19 @@ async function choiceCards(page, where, theme, engine) {
     'choicecards/unavailable-reason',
     `the card that cannot be chosen says "${locked[card]?.line}" and has the tip "${locked[card]?.tip}", wanted "${REASON}" in both`,
   );
-  // The pointer on the text of that card, where the text fits, gets the card's tip all the same: the text is no clipping trigger of its own to take the pointer and say nothing.
+  // The reason is written on the card, so the pointer raises no tip that says it again. Where the line is cut the pointer on any text of the card gets the whole of it: the text is no clipping trigger of its own to take the pointer and say nothing.
+  const written = await tipShown(
+    page,
+    page.locator(radios(LOCKED)).nth(card).locator('[data-ov-part="line"]'),
+  );
+  check(
+    written === null,
+    where,
+    'choicecards/unavailable-repeats',
+    `the reason stands on the card, whole, and the pointer on it shows "${written}" again`,
+  );
+  const lineOfCard = page.locator(radios(LOCKED)).nth(card).locator('[data-ov-part="line"]');
+  await lineOfCard.evaluate((line) => line.style.setProperty('max-inline-size', '40px'));
   const onLine = await tipShown(
     page,
     page.locator(radios(LOCKED)).nth(card).locator('[data-ov-part="line"]'),
@@ -1875,8 +1905,9 @@ async function choiceCards(page, where, theme, engine) {
     onLine === REASON && onTitle === REASON,
     where,
     'choicecards/unavailable-tip',
-    `the pointer on the line of the card that cannot be chosen shows "${onLine}" and on its title "${onTitle}", wanted "${REASON}" for both`,
+    `the pointer on the cut line of the card that cannot be chosen shows "${onLine}" and on its title "${onTitle}", wanted "${REASON}" for both`,
   );
+  await lineOfCard.evaluate((line) => line.style.removeProperty('max-inline-size'));
   const holds = (await said(LOCKED)).split('.')[0];
   await page
     .locator(radios(LOCKED))
@@ -1942,6 +1973,7 @@ function readRows(names) {
       message: box('[data-ov-part="message"]'),
       glyph: box('[data-ov-part="lane"] > svg'),
       control: box('[data-ov-part="control"] > :first-child'),
+      pill: root.querySelector('[data-ov-part="control"] > [role="switch"]:last-child') !== null,
       slot: box('[data-ov-part="trailing"]'),
       held: root.querySelector('[data-ov-part="trailing"]')?.children.length ?? 0,
       kind: root.querySelector('[data-ov-part="lane"]')?.getAttribute('data-ov-kind') ?? null,
@@ -1961,10 +1993,13 @@ const rowNames = async (page, ids) =>
   ).filter((name) => ids === undefined || ids.includes(name));
 
 /**
- * Every row example, whatever it holds or says: its trailing slot is held at 24 x 24 and the control ends 32 px before the row's end (the slot and the 8 px after the control),
- * its height is its content's (6 + the title's 16 + a line of 16 or two for the description + the lane's 16 when it has one + 6, never more than two lines), and its lane's
- * glyph hangs in the gutter, so that the words of a message start where the title starts (S126, S127; the settings page's 20 px gutter).
+ * Every row example, whatever it holds or says: the control ends the row (a switch 4 px past it, which is its target's: the pill ends there). A row that says it has a slot holds it at 24 x 24, empty or not, and its control ends 32 px before (the slot and the 8 px after the control),
+ * its height is its content's (6 + the title's 16 + every line of 16 of the description, which is read whole + the lane's 16 when it has one + 6), and its lane's
+ * glyph starts where the title starts, with the words of the message after it (16 px and a gap of 4): a row has no gutter, its title is at the edge of its group.
  */
+/** The examples that give their row a slot. */
+const SLOTTED = new Set(['Field/RowModified']);
+
 async function rowGeometry(page, where, theme, engine, ids) {
   const names = await rowNames(page, ids);
   const rows = await page.evaluate(readRows, names);
@@ -1977,30 +2012,35 @@ async function rowGeometry(page, where, theme, engine, ids) {
     }
 
     const room = Math.round((r.root.w - (r.control?.right ?? 0)) * 100) / 100;
+    const slotted = SLOTTED.has(name);
+    const left = slotted ? 32 : r.pill ? -4 : 0;
     check(
-      r.slot !== null &&
-        Math.abs(r.slot.w - 24) <= 0.5 &&
-        Math.abs(r.slot.h - 24) <= 0.5 &&
-        Math.abs(room - 32) <= 0.5,
+      Math.abs(room - left) <= 0.5 &&
+        (slotted
+          ? r.slot !== null && Math.abs(r.slot.w - 24) <= 0.5 && Math.abs(r.slot.h - 24) <= 0.5
+          : r.slot === null),
       where,
       id,
-      `the trailing slot is ${r.slot?.w} x ${r.slot?.h} and the control ends ${room} px before the row's end: the slot is held at 24 x 24 whatever it holds, 8 px after the control (32 px)`,
+      `the trailing slot is ${r.slot === null ? 'not there' : `${r.slot.w} x ${r.slot.h}`} and the control ends ${room} px before the row's end: wanted ${slotted ? 'a slot of 24 x 24 whatever it holds, 8 px after the control' : 'no slot'} (${left} px)`,
     );
-    const lines = r.lines === null ? 0 : Math.min(Math.round(r.lines.scroll / 16), 2);
+    const lines = r.lines === null ? 0 : Math.round(r.lines.scroll / 16);
     const wanted = Math.max(40, 12 + 16 + lines * 16 + (r.lane === null ? 0 : 16));
     check(
       Math.abs(r.root.h - wanted) <= 0.5,
       where,
       id,
-      `the row is ${r.root.h} px high and its content says ${wanted} (6 + 16 + ${lines} lines of 16 + ${r.lane === null ? 'no lane' : 'the lane of 16'} + 6): its height is its content's, a description is two lines at most`,
+      `the row is ${r.root.h} px high and its content says ${wanted} (6 + 16 + ${lines} lines of 16 + ${r.lane === null ? 'no lane' : 'the lane of 16'} + 6): its height is its content's, a description has all its lines`,
     );
     if (r.message !== null) {
-      const hung = r.glyph === null || r.glyph.x + r.glyph.w / 2 < r.title.x;
+      // The middle of the glyph, which is where it is while it turns.
+      const glyph = r.glyph === null ? null : r.glyph.x + r.glyph.w / 2;
+      const words = r.title.x + (glyph === null ? 0 : 20);
       check(
-        Math.abs(r.message.x - r.title.x) <= 0.5 && hung,
+        Math.abs(r.message.x - words) <= 0.5 &&
+          (glyph === null || Math.abs(glyph - r.title.x - 8) <= 0.5),
         where,
         id,
-        `the lane's glyph does not hang in the gutter: its words start ${r.message.x} px from the row's start and the title ${r.title.x} px (they start together), the glyph is ${r.glyph === null ? 'not drawn' : `${r.glyph.x} px in`}`,
+        `the lane does not start under the title: its words start ${r.message.x} px from the row's start, wanted ${words}, and the middle of its glyph is ${glyph === null ? 'not drawn' : `at ${glyph}, wanted ${r.title.x + 8}`}`,
       );
     }
   }
@@ -2057,8 +2097,7 @@ async function rowStays(page, where, theme, engine, ids) {
 }
 
 /**
- * The whole description of a row is its tooltip while it is cut and there is none while it fits: a real pointer on the real description in each engine, which is what the
- * tooltip host's measure of a box cut in height (`scrollHeight`) stands on. A tip opens 500 ms after the pointer arrives.
+ * A description is read whole, a long one too, and a tooltip would say again what is there: a real pointer on the real description in each engine raises none. A tip opens 500 ms after the pointer arrives.
  */
 async function rowTip(page, where, theme, engine, ids) {
   if (
@@ -2091,17 +2130,17 @@ async function rowTip(page, where, theme, engine, ids) {
   const long = await read('Field/RowLongDescription');
   const short = await read('Field/RowDefault');
   check(
-    long.cut === true && short.cut === false,
+    long.cut === false && short.cut === false,
     where,
     'row/premise',
-    `the long description is ${long.cut ? '' : 'not '}cut and the short one is ${short.cut ? '' : 'not '}cut: wanted the first cut and the second whole`,
+    `the long description is ${long.cut ? '' : 'not '}cut and the short one is ${short.cut ? '' : 'not '}cut: wanted both whole`,
   );
   const shown = await tipOn('Field/RowLongDescription');
   check(
-    shown === long.text,
+    shown === null,
     where,
-    'row/Field/RowLongDescription',
-    `the tooltip of a description that is cut says ${shown === null ? 'nothing' : `"${shown.slice(0, 48)}…"`}, wanted all of it`,
+    'row/tip',
+    `a long description that is read whole has a tooltip ("${shown?.slice(0, 48)}…")`,
   );
   const none = await tipOn('Field/RowDefault');
   check(
@@ -2114,13 +2153,14 @@ async function rowTip(page, where, theme, engine, ids) {
 
 // ---- themes ----------------------------------------------------------------------------------------------------------------
 const PAINTS = [
-  ['TextInput/Idle', 'input', 'borderTopColor', '--ov-border-control'],
-  ['TextInput/Idle', 'input', 'backgroundColor', '--ov-bg-island'],
+  ['TextInput/Idle', 'input', 'borderTopColor', '--ov-edge'],
+  ['TextInput/Idle', 'input', 'backgroundColor', '--ov-fill-quiet'],
   ['TextInput/Idle', 'input', 'color', '--ov-fg'],
-  ['TextInput/Invalid', 'input', 'borderTopColor', '--ov-error-control-inactive'],
-  ['Field/LaneWarning', 'input', 'borderTopColor', '--ov-warning-control-inactive'],
-  ['TextInput/ReadOnlyNotSupported', 'input', 'backgroundColor', '--ov-bg-inline'],
-  ['TextInput/ReadOnlyNotSupported', 'input', 'borderTopColor', '--ov-border-subtle'],
+  ['TextInput/Invalid', 'input', 'borderTopColor', '--ov-error-control'],
+  ['Field/LaneWarning', 'input', 'borderTopColor', '--ov-warning-control'],
+  // A field that is read only has nothing to type in, so no fill.
+  ['TextInput/ReadOnlyNotSupported', 'input', 'backgroundColor', 'transparent'],
+  ['TextInput/ReadOnlyNotSupported', 'input', 'borderTopColor', '--ov-edge'],
   ['TextInput/DisabledWithReason', 'input', 'color', '--ov-fg-disabled'],
   ['Field/LaneError', '[data-ov-part="lane"]', 'color', '--ov-error-fg'],
   ['Field/LaneWarning', '[data-ov-part="lane"]', 'color', '--ov-warning-fg'],
@@ -2128,37 +2168,29 @@ const PAINTS = [
   ['Field/Required', '[data-ov-part="required"]', 'color', '--ov-error-fg'],
   ['Toggle/Idle', '[data-ov-part="track"]', 'backgroundColor', '--ov-border-control'],
   ['Toggle/On', '[data-ov-part="track"]', 'backgroundColor', '--ov-accent'],
-  [
-    'Toggle/DisabledWithReason',
-    '[data-ov-part="track"]',
-    'backgroundColor',
-    '--ov-border-disabled',
-  ],
-  ['Select/Idle', 'select', 'borderTopColor', '--ov-border-rest'],
+  ['Toggle/DisabledWithReason', '[data-ov-part="track"]', 'backgroundColor', '--ov-fill-quiet'],
+  ['Select/Idle', 'select', 'borderTopColor', '--ov-edge'],
   ['Select/Idle', 'select', 'color', '--ov-fg'],
-  ['NumberInput/Idle', '[data-ov-part="stepper"]', 'borderTopColor', '--ov-border-rest'],
-  ['NumberInput/Idle', '[data-ov-part="stepper"]', 'backgroundColor', '--ov-bg-island'],
-  [
-    'NumberInput/Invalid',
-    '[data-ov-part="stepper"]',
-    'borderTopColor',
-    '--ov-error-control-inactive',
-  ],
-  ['SecretInput/NotSet', 'input', 'backgroundColor', '--ov-bg-island'],
+  ['NumberInput/Idle', '[data-ov-part="stepper"]', 'borderTopColor', '--ov-edge'],
+  ['NumberInput/Idle', '[data-ov-part="stepper"]', 'backgroundColor', '--ov-fill-quiet'],
+  ['NumberInput/Invalid', '[data-ov-part="stepper"]', 'borderTopColor', '--ov-error-control'],
+  ['SecretInput/NotSet', 'input', 'backgroundColor', '--ov-fill-quiet'],
   ['Field/RowDefault', '[data-ov-part="label"]', 'color', '--ov-fg'],
   ['Field/RowDefault', '[data-ov-part="help"]', 'color', '--ov-fg-muted'],
-  ['Field/RowUnavailable', '[data-ov-part="label"]', 'color', '--ov-fg-disabled'],
+  // What cannot be changed keeps a name that can be read: only its control is dimmed.
+  ['Field/RowUnavailable', '[data-ov-part="label"]', 'color', '--ov-fg-muted'],
   ['Field/RowInvalid', '[data-ov-part="lane"]', 'color', '--ov-error-fg'],
   ['Field/RowWarning', '[data-ov-part="lane"]', 'color', '--ov-warning-fg'],
   ['Field/RowHint', '[data-ov-part="lane"]', 'color', '--ov-fg-muted'],
 ];
 
-/** Page side: each paint beside the token it names, resolved in the theme in effect. */
+/** Page side: each paint beside the token it names, as the token is at the part (the ground a part stands on changes the inks) in the theme in effect. */
 function readPaints(paints) {
   const probe = document.createElement('span');
-  document.body.appendChild(probe);
-  const resolve = (token) => {
-    probe.style.color = `var(${token})`;
+  probe.style.position = 'fixed';
+  const resolve = (token, beside) => {
+    (beside?.parentElement ?? document.body).append(probe);
+    probe.style.color = token.startsWith('--') ? `var(${token})` : token;
     return getComputedStyle(probe).color;
   };
   const out = paints.map(([name, inner, property, token]) => {
@@ -2169,7 +2201,7 @@ function readPaints(paints) {
       property,
       token,
       got: el === null ? null : getComputedStyle(el)[property],
-      want: resolve(token),
+      want: resolve(token, el),
     };
   });
   probe.remove();
@@ -2181,7 +2213,7 @@ async function themes(page, where) {
     await setTheme(page, theme);
     for (const paint of await page.evaluate(readPaints, PAINTS)) {
       check(
-        paint.got === paint.want,
+        channels(paint.got) === channels(paint.want),
         `${where.replace(/\/[^/]*$/, '')}/${theme}`,
         `themes/${paint.name} ${paint.inner} ${paint.property}`,
         `is ${paint.got}, the token ${paint.token} is ${paint.want}`,
@@ -2295,7 +2327,7 @@ const CONTROLS = {
           .forEach((text) => text.setAttribute('data-ov-clip', '')),
       ),
     fault:
-      'the text of a card that cannot be chosen a clipping trigger of its own: the pointer on it shows no reason where the text fits',
+      'the text of a card that cannot be chosen a clipping trigger of its own: the pointer on its title, which fits, shows no reason though the line under it is cut',
   },
   'label-for': {
     section: 'states',
@@ -2444,14 +2476,32 @@ const CONTROLS = {
       ),
     fault: 'a gallery whose Enter goes on with nothing',
   },
-  'cards-ring': {
+  'cards-fill': {
     section: 'choicecards',
     engines: BOTH,
-    says: /choicecards\/ring\b/,
+    says: /choicecards\/fill\b/,
     plant: style(
-      '[data-example^="ChoiceCards/"] [role="radio"][aria-checked="true"] { box-shadow: none; border-color: var(--ov-border-subtle); }',
+      '[data-example^="ChoiceCards/"] [role="radio"][aria-checked="true"] { background-color: var(--ov-fill-quiet); }',
     ),
-    fault: 'a chosen card with no ring of its own: only its fill and a check mark say it is chosen',
+    fault: 'a chosen card with the fill of the others: a check mark alone says it is chosen',
+  },
+  'cards-repeats': {
+    section: 'choicecards',
+    engines: BOTH,
+    says: /choicecards\/unavailable-repeats\b/,
+    plant: (page) =>
+      page.evaluate(() =>
+        document
+          .querySelector('[data-example="ChoiceCards/OneUnavailable"] [aria-disabled="true"]')
+          ?.addEventListener('pointerover', (event) => {
+            const line = event.currentTarget.querySelector('[data-ov-part="line"]');
+            if (line.style.maxInlineSize !== '') return;
+            line.style.paddingInlineEnd = '0px';
+            line.append(document.createElement('i'));
+          }),
+      ),
+    fault:
+      'a reason that is written on the card and that the host does not find there: the tip says it again',
   },
   'cards-focus': {
     section: 'choicecards',
@@ -2576,10 +2626,10 @@ const CONTROLS = {
   },
   'area-grows': {
     section: 'multiline',
-    says: /multiline\/stay: a paste moved the box/,
-    plant: style('[data-example="TextArea/Idle"] textarea { field-sizing: content; }'),
+    says: /multiline\/grows: a paste made the field/,
+    plant: style('[data-example="TextArea/Idle"] textarea { max-height: none; }'),
     fault:
-      'a text area that grows with its text: a paste of 64 KiB pushes the rest of the form away',
+      'a text area that grows with its text and never stops: a paste of 64 KiB pushes the rest of the form away',
   },
   'secret-area-attribute': {
     section: 'secret',
@@ -2701,18 +2751,17 @@ const CONTROLS = {
   'row-glyph-gutter': {
     section: 'row',
     cases: ['Field/RowInvalid'],
-    says: /row\/Field\/RowInvalid: the lane's glyph does not hang in the gutter/,
+    says: /row\/Field\/RowInvalid: the lane does not start under the title/,
     plant: style(
-      '[data-example="Field/RowInvalid"] [data-ov-part="lane"] > svg { position: static; }',
+      '[data-example="Field/RowInvalid"] [data-ov-part="lane"] > svg { margin-inline-start: -20px; }',
     ),
-    fault:
-      "the lane's glyph in the line instead of hanging in the gutter: its words start 20 px late",
+    fault: "the lane's glyph hanging out of the row, where the row has no gutter for it",
   },
   'row-slot-held': {
     section: 'row',
-    cases: ['Field/RowDefault'],
-    says: /row\/Field\/RowDefault: the trailing slot/,
-    plant: style('[data-example="Field/RowDefault"] [data-ov-part="trailing"] { display: none; }'),
+    cases: ['Field/RowModified'],
+    says: /row\/Field\/RowModified: the trailing slot/,
+    plant: style('[data-example="Field/RowModified"] [data-ov-part="trailing"] { display: none; }'),
     fault:
       'a trailing slot that is not held when it is empty: the control sits 32 px further along, and moves when the slot is filled',
   },
@@ -2721,9 +2770,9 @@ const CONTROLS = {
     cases: ['Field/RowLongDescription'],
     says: /row\/Field\/RowLongDescription: the row is/,
     plant: style(
-      '[data-example="Field/RowLongDescription"] [data-ov-part="help"] { display: block; -webkit-line-clamp: unset; line-clamp: unset; overflow: visible; }',
+      '[data-example="Field/RowLongDescription"] [data-ov-part="help"] { max-height: 32px; overflow: hidden; }',
     ),
-    fault: 'a description that is not clamped: the row grows with it',
+    fault: 'a description that is cut after two lines: the rest of it is not read',
   },
   'row-message-moves': {
     section: 'rowstay',
@@ -2735,17 +2784,19 @@ const CONTROLS = {
     fault:
       'a lane that is taller for one message than for the next: the row moves when the message changes',
   },
-  'row-tip-missing': {
+  'row-help-cut': {
     section: 'rowtip',
     cases: ['Field/RowLongDescription'],
-    says: /row\/Field\/RowLongDescription: the tooltip of a description that is cut/,
+    says: /row\/(?:premise|tip): /,
     plant: (page) =>
-      page.evaluate(() =>
-        document
-          .querySelector('[data-example="Field/RowLongDescription"] [data-ov-part="help"]')
-          ?.removeAttribute('data-ov-clip'),
-      ),
-    fault: 'a description that is cut and carries no clip marker: its tooltip never shows',
+      page.evaluate(() => {
+        const help = document.querySelector(
+          '[data-example="Field/RowLongDescription"] [data-ov-part="help"]',
+        );
+        help.style.cssText = 'max-height: 32px; overflow: hidden';
+        help.setAttribute('data-ov-clip', '');
+      }),
+    fault: 'a description that is cut and has the rest of it in a tooltip',
   },
 };
 
