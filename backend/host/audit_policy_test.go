@@ -810,3 +810,25 @@ func TestWhatAPersonOrganizedStaysInTheHost(t *testing.T) {
 	require.True(t, verdict.Allowed, verdict.Reason)
 	require.Equal(t, viewdata.SourceResources, binding.Source())
 }
+
+// TestWhichConnectionsAListHasStaysInTheHost follows a list of several connections through the gateway: its answer names a person's connections and what a folder holds, so it opens for no remote browser, and none can change one.
+func TestWhichConnectionsAListHasStaysInTheHost(t *testing.T) {
+	policy := auditPolicy(t)
+	raw, err := viewdata.UnionBinding{Plugin: "acme", Type: "t", Folder: "g"}.MarshalJSON()
+	require.NoError(t, err)
+	_, err = viewdata.Decode(raw)
+	require.NoError(t, err, "the host reads this binding")
+	for name, call := range map[string]struct {
+		method, args string
+		reason       auditgate.Reason
+	}{
+		"opened":  {"Open", `{"binding":` + strconv.Quote(string(raw)) + `}`, auditgate.ReasonSourceDenied},
+		"escaped": {"Open", `{"binding":` + strconv.Quote(strings.Replace(string(raw), `"union"`, `"\u0075nion"`, 1)) + `}`, auditgate.ReasonSourceDenied},
+		"changed": {"Change", `"v1",` + strconv.Quote(string(raw)), auditgate.ReasonMethodDenied},
+	} {
+		verdict := policy.EvaluateRuntime(runtimeRequest(`{"object":0,"method":0,"args":{"call-id":"c1","methodName":"github.com/omniviewdev/omniview/backend/pkg/viewdata.Service.` + call.method + `","args":[` + call.args + `]}}`))
+		require.False(t, verdict.Allowed, name)
+		require.Equal(t, call.reason, verdict.Reason, name)
+		require.Empty(t, verdict.Forward, name)
+	}
+}

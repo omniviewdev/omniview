@@ -187,6 +187,8 @@ func (r *reader) arm(source Source) (Binding, error) {
 		b = r.problems()
 	case SourceOrganization:
 		b = r.organization()
+	case SourceUnion:
+		b = r.union()
 	case SourceTelemetry:
 		return nil, resourcev2.NewError(codeUnsupported, "Binding field "+strconv.Quote(memberSource)+" names a source that this version reserves and does not read.")
 	default:

@@ -24,6 +24,8 @@ const (
 	OperationClose = "viewdata.Close"
 	// OperationVisible is the operation of telling the host that a view's panel is shown or hidden.
 	OperationVisible = "viewdata.Visible"
+	// OperationChange is the operation of changing which connections a view of a union binding reads.
+	OperationChange = "viewdata.Change"
 	// OperationPull is the operation of a page of a browser pulling the events of its own views.
 	OperationPull = "viewdata.Pull"
 )
@@ -36,7 +38,7 @@ type Opened struct {
 	ViewID string `json:"viewId"`
 	// Mode says how the upstream reads its source: a snapshot only, or a snapshot and the updates that follow it.
 	Mode string `json:"mode"`
-	// PullCursor is private to the opener. It is the right to read the view's events from a page of a browser, which the host cannot address, and it is never part of an event.
+	// PullCursor is private to the opener. It is the right to read the view's events from a page of a browser, which the host cannot address, and no event of the view itself holds it. A list of several connections (KindUnion) tells the views of its connections in its own events, which only its window can read.
 	PullCursor string `json:"pullCursor"`
 	// Target is the resource target resolved by the host for this view.
 	Target resourcev2.ReadTarget `json:"target"`
@@ -260,6 +262,31 @@ type markingArm interface {
 // the call that says the panel is shown again, or any other on that view, answers not found, as for every view that is gone.
 func (s *Service) Visible(ctx context.Context, id string, visible bool) error {
 	return s.ownerOf(ctx, func(ctx context.Context, arm Arm) error { return arm.Visible(ctx, id, visible) })
+}
+
+// changingArm is an arm whose views can go on with another binding.
+type changingArm interface {
+	Change(ctx context.Context, id string, binding UnionBinding) error
+}
+
+// Change gives an open view of a union binding other connections. Those that stay are not read again and keep their views, and those that gave no rows are tried again: the binding that the
+// view has asks for that alone. A binding of another type, scope or representation is refused: it is another list. Nothing is connected.
+func (s *Service) Change(ctx context.Context, id, binding string) error {
+	return s.ownerOf(ctx, func(ctx context.Context, arm Arm) error {
+		changing, ok := arm.(changingArm)
+		if !ok {
+			return resourcev2.NewError(codeNotFound, "Source view not found.")
+		}
+		decoded, err := Decode([]byte(binding))
+		if err != nil {
+			return err
+		}
+		union, ok := decoded.(UnionBinding)
+		if !ok {
+			return refuse(memberSource, "is not one whose connections can be changed")
+		}
+		return changing.Change(ctx, id, union)
+	})
 }
 
 // Close closes one of the window's views. An id that is none, or another window's, is no error and no effect.

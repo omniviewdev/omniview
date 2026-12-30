@@ -429,6 +429,9 @@ func (c *controller) AcceptConnectionTarget(ctx context.Context, pluginID, conne
 	ctx, err := c.admit(ctx, "resource.AcceptConnectionTarget", target)
 	if err == nil {
 		err = c.answerMove(ctx, pluginID, connectionID, moveID)
+		if err == nil {
+			c.viewOwners.connectionsChanged()
+		}
 		finishResource(ctx, &err)
 	}
 	end(&err)

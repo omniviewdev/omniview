@@ -67,6 +67,8 @@ type HostSourceViewRequest struct {
 	point bool
 	// loaded says that the first snapshot of the view was given to its window, or that the view closed before. openView sets it.
 	loaded func()
+	// member is set for the view of one connection of a list of several (union_view.go).
+	member *unionMember
 	// lent is set for a view that a plugin reads of another's connection (lent_view.go).
 	lent *lentRead
 }
@@ -1255,7 +1257,7 @@ func (sc *sourceCoordinator) publishViewLocked(interest *sourceInterest, request
 	v.awaitListener = request.binding != nil
 	v.projection, v.fields = request.projection, sourceFields(request.projection)
 	v.loaded = request.loaded
-	v.part = interest.part
+	v.part, v.member = interest.part, request.member
 	if v.lent = request.lent; v.lent != nil {
 		v.lent.view = v
 	}

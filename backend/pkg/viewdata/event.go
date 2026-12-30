@@ -65,6 +65,8 @@ type Event struct {
 	Problems *ProblemsPayload `json:"problems,omitempty"`
 	// Organization is the answer of an organization binding.
 	Organization *OrganizationPayload `json:"organization,omitempty"`
+	// Union says how the connections of a union binding stand.
+	Union *UnionPayload `json:"union,omitempty"`
 	// State is the one state of the binding that the event is of (DataState).
 	State *DataState `json:"state,omitempty"`
 }
@@ -90,7 +92,7 @@ type ReadPayload struct {
 
 // HasRows reports rows, their receipts, or an arm's payload. A status without rows can still carry data.
 func (e *Event) HasRows() bool {
-	return len(e.Records) != 0 || len(e.Upserts) != 0 || len(e.Removes) != 0 || len(e.MemberRevisions) != 0 || e.Graph != nil || e.Read != nil || e.Schema != nil || e.Counts != nil || e.Problems != nil
+	return len(e.Records) != 0 || len(e.Upserts) != 0 || len(e.Removes) != 0 || len(e.MemberRevisions) != 0 || e.Graph != nil || e.Read != nil || e.Schema != nil || e.Counts != nil || e.Problems != nil || e.Union != nil
 }
 
 // HostRecordRemoval names a row that a view no longer holds.

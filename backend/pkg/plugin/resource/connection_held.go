@@ -35,6 +35,7 @@ func (c *controller) HoldConnection(pluginID, connectionID string) func() {
 // emitHeld tells every window of a hold, at once and before what a disconnect stops: a window hides the pages of the connection before
 // anything they read ends. A release needs no word of its own: what follows it is told as a status.
 func (c *controller) emitHeld(key heldConnection, held bool) {
+	c.viewOwners.connectionsChanged()
 	c.emitter.Emit(EventConnectionHeld, ConnectionHeldPayload{PluginID: key.plugin, ConnectionID: key.connection, Held: held})
 }
 

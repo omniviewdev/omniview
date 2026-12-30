@@ -54,6 +54,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   469303774: '_viewdata_service.Sync',
   478424223: '_metric_servicewrapper.DeleteProviderConnection',
   508766232: '_desktop_service.FoundSources',
+  509433345: '_viewdata_service.Change',
   518040675: '_resource_graphqueryservice.Path',
   520255202: 'WindowClient.OpenSettings',
   523265786: '_update_updateservice.ReleaseNotes',
