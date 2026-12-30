@@ -1,7 +1,7 @@
 import { useChordRoute } from '../chords/router';
 import type { PanelStore } from '../core/panel';
 import type { TabsStore } from '../core/tabs';
-import { enterPage } from './pageFocus';
+import { enterPage, stepHistory } from './pageFocus';
 
 /**
  * The tab chords, on the document for as long as the shell is mounted (ch16 S41, S47, S52): Command or Control T opens an empty tab, Command or Control W closes the tab on screen, each once for a key that is held, 1 to 8 jump to the Nth tab and 9 to the
@@ -11,6 +11,15 @@ import { enterPage } from './pageFocus';
  * A chord that changed the tab, or asked for the one on screen, is the person's own move: the keyboard goes to the page with them (`enterPage`).
  */
 export function useTabChords(store: TabsStore, panel?: PanelStore, onNewTab?: () => void): void {
+  const enter = (went: string | undefined) => {
+    if (went === 'done' || went === 'noop') {
+      // Once React has drawn the page the tab shows: it draws a change of the model in a microtask that was queued before this one.
+      queueMicrotask(() => {
+        enterPage(panel);
+      });
+    }
+  };
+
   useChordRoute('tabs', (event, { keymap }) => {
     const hit = keymap.route('tabs', event);
     if (hit === undefined) {
@@ -39,14 +48,11 @@ export function useTabChords(store: TabsStore, panel?: PanelStore, onNewTab?: ()
     ) {
       went = store[action]().status;
     } else if ((action === 'back' || action === 'forward') && !event.repeat) {
-      went = store[action]().status;
-    }
-
-    if (went === 'done' || went === 'noop') {
-      // Once React has drawn the page the tab shows: it draws a change of the model in a microtask that was queued before this one.
-      queueMicrotask(() => {
-        enterPage(panel);
+      stepHistory(store, action, ({ status }) => {
+        enter(status);
       });
     }
+
+    enter(went);
   });
 }
