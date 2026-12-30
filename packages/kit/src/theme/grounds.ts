@@ -176,16 +176,16 @@ export function groundProperties(
   }
 
   // The accent as a mark (a tick, a line under a tab, a bar) is seen on the page and its groups, as far as its text still reads. A theme's own that is seen stays as it is.
-  let accent = colors.accent;
-  for (let share = 1; share <= 100 && !high; share++) {
-    const lighter = over(pole, colors.accent, share);
-    const seen = [sheet, group(sheet)].every((ground) => contrastRatio(accent, ground) >= MARK);
-    if (seen || contrastRatio(colors['fg-over-accent'], lighter) < READABLE) {
-      break;
-    }
-
-    accent = lighter;
-  }
+  const seen = (color: string) =>
+    [sheet, group(sheet)].every((ground) => contrastRatio(color, ground) >= MARK);
+  const lighter = Array.from({ length: 101 }, (_, share) => over(pole, colors.accent, share));
+  const bearing = lighter.filter(
+    (color) => contrastRatio(colors['fg-over-accent'], color) >= READABLE,
+  );
+  const accent =
+    high || seen(colors.accent)
+      ? colors.accent
+      : (bearing.find(seen) ?? bearing.at(-1) ?? colors.accent);
 
   const floatGrounds = [float, group(float), over(quiet, group(float), 100)];
   const onFloat = (ink: string) =>
