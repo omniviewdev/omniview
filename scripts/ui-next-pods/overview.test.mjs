@@ -611,6 +611,12 @@ test("control tab: no tab, the landing alone, the Overview in the landing's plac
   assert.deepEqual(tabsProblems(landing, { ...pods, selected: true }), [
     `tab: the window's tabs are ["Kubernetes", "Pods" on screen], ${wanted}`,
   ]);
+  assert.deepEqual(tabsProblems(pods, overview), [
+    `tab: the window's tabs are ["Pods", "Overview" on screen], ${wanted}`,
+  ]);
+  assert.deepEqual(tabsProblems({ ...landing, selected: true }, overview), [
+    `tab: the window's tabs are ["Kubernetes" on screen, "Overview" on screen], ${wanted}`,
+  ]);
   assert.deepEqual(tabsProblems(landing, overview, pods), [
     `tab: the window's tabs are ["Kubernetes", "Overview" on screen, "Pods"], ${wanted}`,
   ]);

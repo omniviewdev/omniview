@@ -145,7 +145,7 @@ const RUNNING = LOGS_RUNNING.name;
 const RUNNING_TAB = `${RUNNING} · kind-check`;
 const repressed = {
   before: 2,
-  first: { tabs: [RUNNING_TAB], sessions: 3 },
+  first: { tabs: [RUNNING_TAB], sessions: 3, rows: 3 },
   second: { tabs: [RUNNING_TAB], sessions: 3 },
   closed: { sessions: 2 },
 };
@@ -156,7 +156,7 @@ test('a running Pod pressed twice shows its one session: one tab named for the P
   assert.deepEqual(compareRepress(repressed, RUNNING, AT), []);
 });
 
-test('negative control: a second tab, a second stream, a tab named with a number or without its connection, a session left open and no first session are each reported', () => {
+test('negative control: a second tab, a second stream, a tab named with a number or without its connection, a session left open, no first session and a session with no line are each reported', () => {
   assert.match(
     repressProblems({ second: { tabs: [RUNNING_TAB, `${RUNNING} (2)`], sessions: 3 } }),
     /after the second press the Logs tool holds 2 tabs/,
@@ -170,7 +170,7 @@ test('negative control: a second tab, a second stream, a tab named with a number
     /after the second press: the session's tab is named "logs-twice \(2\) · kind-check", wanted "logs-twice · kind-check"/,
   );
   assert.match(
-    repressProblems({ first: { tabs: [RUNNING], sessions: 3 } }),
+    repressProblems({ first: { tabs: [RUNNING], sessions: 3, rows: 3 } }),
     /after the first press: the session's tab is named "logs-twice", wanted "logs-twice · kind-check"/,
   );
   assert.match(
@@ -180,6 +180,10 @@ test('negative control: a second tab, a second stream, a tab named with a number
   assert.match(
     repressProblems({ first: { tabs: [], sessions: 2 } }),
     /after the first press the Logs tool holds 0 tabs/,
+  );
+  assert.equal(
+    repressProblems({ first: { tabs: [RUNNING_TAB], sessions: 3, rows: 0 } }),
+    'after the first press the session shows no line, and the Pod writes one a second',
   );
 });
 

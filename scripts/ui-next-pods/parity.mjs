@@ -71,7 +71,7 @@ import {
   AVAILABLE_JSONPATH,
   compareAvailability,
   compareFacts,
-  closedSignalSession,
+  recordRequests,
   refusedRequests,
 } from './unavailable.mjs';
 
@@ -1587,7 +1587,7 @@ async function pressTwice({ browser, baseURL, kubeconfig, timeoutMs = 60_000 }) 
       reading = await readLogs(page);
     }
 
-    const first = { tabs: reading.tabs, sessions: await count() };
+    const first = { tabs: reading.tabs, rows: reading.rows.length, sessions: await count() };
     await press();
     // A session the second press wrongly opened shows within a moment: the page is read after one, and the host is asked after the page.
     await page.waitForTimeout(1_500);
@@ -1931,41 +1931,6 @@ export async function readConnectionMetadata(
   }
 
   return response.json();
-}
-
-// The requests a page makes that the host refuses (status 400 or more), each with what was asked and what the host answered, in the way the seam check records them (ui-next/plugins/e2e/seam.check.mjs, `watchRequests`). It is attached to
-// the page before the plugin's page is opened, so the first request of the first load is seen. The bodies are read in the background: `settled()` waits for them, and a check calls it before it closes the page.
-function recordRequests(page) {
-  const failures = [];
-  const closed = new Set();
-  const bodies = [];
-  page.on('response', (response) => {
-    const request = response.request();
-    if (response.status() < 400) {
-      const session = closedSignalSession(request.postData() ?? '');
-      if (session !== undefined) {
-        closed.add(session);
-      }
-      return;
-    }
-    const failure = {
-      status: response.status(),
-      method: request.method(),
-      path: new URL(response.url()).pathname,
-      asked: String(request.postData() ?? '').slice(0, 400),
-      answered: '',
-    };
-    failures.push(failure);
-    bodies.push(
-      response.text().then(
-        (body) => {
-          failure.answered = body.slice(0, 400);
-        },
-        () => undefined,
-      ),
-    );
-  });
-  return { failures, closed, settled: () => Promise.all(bodies.splice(0)) };
 }
 
 // The cluster's own account of the API group that cannot answer: what `kubectl get apiservice` prints of its Available condition (unavailable.mjs), or `undefined` when the cluster has no such APIService.

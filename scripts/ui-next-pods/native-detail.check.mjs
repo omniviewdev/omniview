@@ -141,7 +141,7 @@ test('a Deployment RESOURCE result opens the row’s native object and reuses an
   );
   await link.click();
   const original = await checkRendered(page, strip, connection.context, deployment);
-  // A link turns the tab it is in into its page, the landing's too (#2148): a landing beside the detail is opened from Home.
+  // The search below starts from the landing, a page of no connection: it is brought on screen from Home.
   await page.getByRole('button', { name: 'Home', exact: true }).click();
   assert(await openPluginPage(page), 'Home has no row for the plugin');
   await strip.getByRole('tab', { name: LANDING_TAB, exact: true, selected: true }).waitFor();

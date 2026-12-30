@@ -169,9 +169,9 @@ function lonePodTabProblems(when, tabs, podName, connection) {
   );
 }
 
-// The Logs command of a RUNNING Pod pressed twice shows its one session (A22: a session is its plugin and its target). `reading` is `{ before, first, second, closed }`: how many log sessions the host held for the page's window
+// The Logs command of a RUNNING Pod pressed twice shows its one session (A22: a session is its plugin and its target). `reading` is `{ before, first, second, closed }` (`first.rows` counts the lines on screen): how many log sessions the host held for the page's window
 // (the log service v2's `ListSessions`, asked from the page itself: the host lists the sessions of the window that asks) before the first press, then, after each step, the names of the Logs tool's tabs and how many sessions the host
-// held (`closed` has the count only). After the first press: one tab, named for the Pod and its connection, and one session more. After the second: the same one tab and the same number of sessions (a second stream would be one more). Once the tab is
+// held (`closed` has the count only). After the first press: one tab, named for the Pod and its connection, a line of the Pod, and one session more. After the second: the same one tab and the same number of sessions (a second stream would be one more). Once the tab is
 // closed: the number held before.
 export function compareRepress(reading, podName, connection) {
   const { before, first, second, closed } = reading;
@@ -179,6 +179,12 @@ export function compareRepress(reading, podName, connection) {
     ...lonePodTabProblems('after the first press', first.tabs, podName, connection),
     ...lonePodTabProblems('after the second press', second.tabs, podName, connection),
   ];
+  if (!(first.rows > 0)) {
+    problems.push(
+      'after the first press the session shows no line, and the Pod writes one a second',
+    );
+  }
+
   if (first.sessions !== before + 1) {
     problems.push(
       `the SDK holds ${String(first.sessions)} sessions after the first press, wanted ${String(before + 1)}`,

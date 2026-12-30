@@ -246,8 +246,8 @@ if (mode === 'control-fixture-absent') {
   });
 } else {
   // The Overview (HM3c, plugin #287): the page a connection opens on, reached as a person reaches it (KL3, plugin #289). The window opens as the native app opens it, the plugin's row is pressed and opens the plugin's landing, and the connection of the current context is
-  // pressed there: one tab, turned into the Overview, the connection's NAME as the one heading, the sidebar's Overview entry current, Needs attention naming what fails (the fixture's failing Job and Pods), the Workloads table's Totals and Failing counts and
-  // the Cluster rows, each equal to what kubectl and the kubeconfig say (overview.mjs, with its controls in overview.test.mjs). The page is sampled from the press, and no frame of it says a zero for a row that has not finished loading. The landing is then read again after Back: it lists the
+  // pressed there: the Overview in a tab of its own beside the landing's, the connection's NAME as the one heading, the sidebar's Overview entry current, Needs attention naming what fails (the fixture's failing Job and Pods), the Workloads table's Totals and Failing counts and
+  // the Cluster rows, each equal to what kubectl and the kubeconfig say (overview.mjs, with its controls in overview.test.mjs). The page is sampled from the press, and no frame of it says a zero for a row that has not finished loading. The landing is then read again from its tab: it lists the
   // connection of the current context, Connected, with the version kubectl says the server is (landing.mjs, with its controls in landing.test.mjs: the one assertion about the landing). It comes first: it is the one test that sees the page load on a connection the host has not started yet.
   test("the plugin's landing opens the connection: its Overview says what kubectl says, and says no zero while it loads, and the landing then shows it Connected, with the server's version", async (t) => {
     const { read, expected, identity, frames, landing } = await checkOverview({
