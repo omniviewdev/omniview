@@ -85,11 +85,11 @@
   }
 
   .severity[data-ov-severity='debug'] {
-    color: var(--ov-data-cyan);
+    color: var(--ov-fg-muted);
   }
 
   .severity[data-ov-severity='info'] {
-    color: var(--ov-status-info);
+    color: var(--ov-icon);
   }
 
   .severity[data-ov-severity='warning'] {

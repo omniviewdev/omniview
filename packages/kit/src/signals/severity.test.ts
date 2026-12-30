@@ -42,9 +42,25 @@ describe('the severity vocabulary', () => {
     expect(new Set(names.map(formatSeverity)).size).toBe(names.length);
   });
 
-  it("draws the steps that report a state with the glyph of that state's role, and trace, debug and fatal with glyphs of their own", () => {
+  it('has a color from warning up: a quiet step is drawn in the ink of text or of icons, in an outline glyph', () => {
+    const quiet = ['trace', 'debug', 'info'] as const;
+    expect(quiet.map((severity) => SEVERITY_PRESENTATION[severity].ink)).toEqual([
+      'var(--ov-fg-faint)',
+      'var(--ov-fg-muted)',
+      'var(--ov-icon)',
+    ]);
+    for (const severity of quiet) {
+      const { glyph, fill } = SEVERITY_PRESENTATION[severity];
+      expect(fill ?? 'var(--ov-fill-quiet)', severity).toBe('var(--ov-fill-quiet)');
+      for (const layer of GLYPHS[glyph].layers) {
+        expect([layer.fill, layer.stroke], glyph).toEqual([undefined, 'ink']);
+      }
+    }
+  });
+
+  it("draws a warning and an error with the glyph of their state's role, and the other steps with glyphs of their own", () => {
+    expect(SEVERITY_PRESENTATION.info.role).toBe('info');
     for (const [severity, role] of [
-      ['info', 'info'],
       ['warning', 'attention'],
       ['error', 'error'],
     ] as const) {
@@ -72,7 +88,7 @@ describe('the severity vocabulary', () => {
     }
   });
 
-  it('makes each step louder than the one before: trace has no container, debug and the three after it a soft one, and only fatal a solid fill with the colour of text over an accent', () => {
+  it('makes each step louder than the one before: trace has no container, debug and info the quiet one, warning and error a soft tint, and only fatal a solid fill with the colour of text over an accent', () => {
     expect(SEVERITY_PRESENTATION.trace.fill).toBeUndefined();
     for (const severity of ['debug', 'info', 'warning', 'error'] as const) {
       expect(SEVERITY_PRESENTATION[severity].fill, severity).toBeDefined();
@@ -83,12 +99,14 @@ describe('the severity vocabulary', () => {
 
     expect(SEVERITY_PRESENTATION.fatal.fill).toBe('var(--ov-error-control)');
     expect(SEVERITY_PRESENTATION.fatal.onFill).toBe('var(--ov-fg-over-accent)');
-    // No two steps paint the same ink on a plain surface, and no two soft fills are the same either.
+    // No two steps paint the same ink on a plain surface, and no two tints are the same either.
     expect(new Set(names.map((severity) => SEVERITY_PRESENTATION[severity].ink)).size).toBe(
       names.length,
     );
-    const fills = names.flatMap((severity) => SEVERITY_PRESENTATION[severity].fill ?? []);
-    expect(new Set(fills).size).toBe(fills.length);
+    const tints = (['warning', 'error', 'fatal'] as const).map(
+      (severity) => SEVERITY_PRESENTATION[severity].fill,
+    );
+    expect(new Set(tints).size).toBe(tints.length);
   });
 });
 
@@ -133,7 +151,16 @@ describe('the stylesheets that draw a step', () => {
     }
   });
 
-  it('paints a log row from the table: the glyph of trace, debug and fatal in their ink, and the tint and edge of a fatal row in the error roles', async () => {
+  it('paints the severity of an event from the table', async () => {
+    const css = await read('../components/EventList/EventList.module.css');
+    for (const severity of names) {
+      expect(declarationsOf(css, `.severity[data-ov-severity='${severity}']`).color, severity).toBe(
+        SEVERITY_PRESENTATION[severity].ink,
+      );
+    }
+  });
+
+  it('paints a log row from the table: the glyph of each step that is no status glyph in its ink, and the tint and edge of a fatal row in the error roles', async () => {
     const css = await read('../components/LogView/LogView.module.css');
     expect(declarationsOf(css, ".row[data-ov-level='trace'] .level > svg").color).toBe(
       SEVERITY_PRESENTATION.trace.ink,
@@ -141,6 +168,7 @@ describe('the stylesheets that draw a step', () => {
     expect(declarationsOf(css, ".row[data-ov-level='debug'] .level > svg").color).toBe(
       SEVERITY_PRESENTATION.debug.ink,
     );
+    expect(declarationsOf(css, '.level > svg').color).toBe(SEVERITY_PRESENTATION.info.ink);
     expect(declarationsOf(css, ".row[data-ov-level='fatal'] .level > svg").color).toBe(
       SEVERITY_PRESENTATION.fatal.ink,
     );

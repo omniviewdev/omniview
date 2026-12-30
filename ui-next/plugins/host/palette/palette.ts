@@ -111,6 +111,7 @@ import type { TabNavigation } from '../window/useViewNavigation';
 import { DATA_SOURCES_PAGE } from '../../../shell/data-sources-page/route';
 import { labelOf } from '../../../shell/connections/labels';
 import { clipText } from '../../../page/sectionClip';
+import { entrySubject } from '../../../shell/entrySubject';
 
 /** What a person reports from the palette and the Help menu: a problem, or slowness (`shell/report`). */
 export type ReportCategory = 'bug' | 'slow';
@@ -550,9 +551,9 @@ function pagesOf(
         noun: 'Page',
         title: node.label,
         icon: node.icon,
-        ...(node.visual === undefined
+        ...(node.visual === undefined && node.identity === undefined
           ? {}
-          : { subject: { visual: node.visual, fallback: node.icon } }),
+          : { subject: entrySubject(node) }),
         tone: 'neutral',
         route,
         context:

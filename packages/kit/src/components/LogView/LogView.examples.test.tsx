@@ -514,6 +514,6 @@ describe('AllLevels', () => {
       rows
         .slice(0, 6)
         .map((row) => levelCell(row)?.querySelector('svg')?.getAttribute('data-ov-glyph')),
-    ).toEqual(['activity', 'bug', 'status-info', 'status-warning', 'status-error', 'octagon-x']);
+    ).toEqual(['activity', 'bug', 'info', 'status-warning', 'status-error', 'octagon-x']);
   });
 });

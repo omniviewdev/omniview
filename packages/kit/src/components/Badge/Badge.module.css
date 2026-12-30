@@ -91,20 +91,20 @@
     --_fg: currentcolor;
   }
 
-  /* A step of the severity scale (`SEVERITY_PRESENTATION` names the same inks and fills). The quiet steps recede: trace is a faint glyph with no container, debug a cool tint. The three that ask for attention are the
+  /* A step of the severity scale (`SEVERITY_PRESENTATION` names the same inks and fills). The quiet steps have no color: trace is a faint glyph with no container, debug and info stand on the neutral fill. The two that ask for attention are the
      status tints, whose glyphs carry their own colours. Fatal is the one solid fill, so that it stands over an error whose fill is soft. */
   .root[data-ov-severity='trace'] {
     --_fg: var(--ov-fg-faint);
   }
 
   .root[data-ov-severity='debug'] {
-    --_bg: var(--ov-tint-cyan);
-    --_fg: var(--ov-data-cyan);
+    --_bg: var(--ov-fill-quiet);
+    --_fg: var(--ov-fg-muted);
   }
 
   .root[data-ov-severity='info'] {
-    --_bg: var(--ov-status-info-tint);
-    --_fg: var(--ov-status-info);
+    --_bg: var(--ov-fill-quiet);
+    --_fg: var(--ov-icon);
   }
 
   .root[data-ov-severity='warning'] {

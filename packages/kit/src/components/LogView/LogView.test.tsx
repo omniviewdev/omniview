@@ -386,8 +386,8 @@ describe('windowing (HLT-1, MNR-L1)', () => {
       expect(set.size, String(level)).toBe(1);
     }
 
-    // The row, three cells, and the glyph with its paints: info, warn and error are two-tone (an svg and 2 paths), debug a circle (an svg and 1), no level a dash.
-    expect([...(counts.get('info') ?? [])]).toEqual([1 + 3 + 3]);
+    // The row, three cells, and the glyph with its paints: warn and error are two-tone (an svg and 2 paths), info and debug an outline (an svg and 1), no level a dash.
+    expect([...(counts.get('info') ?? [])]).toEqual([1 + 3 + 2]);
     expect([...(counts.get('error') ?? [])]).toEqual([1 + 3 + 3]);
     expect([...(counts.get('debug') ?? [])]).toEqual([1 + 3 + 2]);
     expect([...(counts.get(null) ?? [])]).toEqual([1 + 3 + 1]);
@@ -1466,7 +1466,7 @@ describe('the source of a line (L2)', () => {
 
     // The elements of a plain row are pinned by the HLT-3 test above: the row, three cells and the glyph (1 + 3 + 3 for info).
     const info = rowsOf(view).find((row) => row.getAttribute('data-ov-level') === 'info');
-    expect(info === undefined ? 0 : elementsIn(info)).toBe(1 + 3 + 3);
+    expect(info === undefined ? 0 : elementsIn(info)).toBe(1 + 3 + 2);
   });
 
   it('draws a Source column for two sources: a head, four columns in the grid, a cell in every row that says the source by name', () => {

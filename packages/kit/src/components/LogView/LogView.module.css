@@ -234,8 +234,8 @@
     color: var(--ov-icon);
   }
 
-  /* Each level says itself in its own colour as well as its own glyph and word (`SEVERITY_PRESENTATION` names the inks). Info, warning and error draw the status glyphs, which carry their colours; the other three are drawn in the ink of
-     their level: trace the faintest, in the colour of secondary text; debug a cool teal on a muted word; fatal the error red, the word in bold. */
+  /* Each level says itself in its own ink as well as its own glyph and word (`SEVERITY_PRESENTATION` names the inks); color starts at a warning. Warning and error draw the status glyphs, which carry their colours; the others are drawn in the ink of
+     their level: trace the faintest, in the colour of secondary text; debug muted; info as any glyph; fatal the error red, the word in bold. */
   .row[data-ov-level='trace'] .level {
     color: var(--ov-fg-faint);
   }
@@ -249,7 +249,7 @@
   }
 
   .row[data-ov-level='debug'] .level > svg {
-    color: var(--ov-data-cyan);
+    color: var(--ov-fg-muted);
   }
 
   .row[data-ov-level='fatal'] .level {

@@ -52,12 +52,12 @@
 
   .glyph[data-ov-severity='debug'],
   .swatch[data-ov-severity='debug'] {
-    --_ink: var(--ov-data-cyan);
+    --_ink: var(--ov-fg-muted);
   }
 
   .glyph[data-ov-severity='info'],
   .swatch[data-ov-severity='info'] {
-    --_ink: var(--ov-status-info);
+    --_ink: var(--ov-icon);
   }
 
   .glyph[data-ov-severity='warning'],

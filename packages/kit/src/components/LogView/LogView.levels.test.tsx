@@ -83,7 +83,7 @@ const LEVELS = [
   'fatal',
 ] as const satisfies readonly LogLevel[];
 /** The glyph each level draws: the severity scale's, one for each. */
-const GLYPHS = ['activity', 'bug', 'status-info', 'status-warning', 'status-error', 'octagon-x'];
+const GLYPHS = ['activity', 'bug', 'info', 'status-warning', 'status-error', 'octagon-x'];
 
 /** A log with a line of each level, quietest to loudest, and a last line that says none. */
 function mount(
@@ -152,15 +152,15 @@ describe('a row of each level', () => {
     expect(within(row(rows, 6)).getByRole('img', { name: 'No level' })).toBeTruthy();
   });
 
-  it('is as light as a row was: the same three cells, and for the five outline and two-tone glyphs the same elements as a row of any other level of its kind (HLT-3)', () => {
+  it('is as light as a row was: the same three cells, and for the outline and two-tone glyphs the same elements as a row of any other level of its kind (HLT-3)', () => {
     const view = mount();
     const rows = rowsOf(view);
     const elements = (at: number) => 1 + row(rows, at).querySelectorAll('*').length;
-    // The row, three cells and the glyph with its paints: one path for trace, debug and fatal, two for the two-tone info, warn and error.
+    // The row, three cells and the glyph with its paints: one path for an outline glyph, two for the glyph of a status.
     expect(LEVELS.map((_, at) => elements(at))).toEqual([
       1 + 3 + 2,
       1 + 3 + 2,
-      1 + 3 + 3,
+      1 + 3 + 2,
       1 + 3 + 3,
       1 + 3 + 3,
       1 + 3 + 2,
