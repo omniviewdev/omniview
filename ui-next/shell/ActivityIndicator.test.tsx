@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActivityBinding } from './ActivityIndicator';
@@ -153,21 +153,27 @@ describe('Stop', () => {
     cancellation: 'unsupported' | 'available' | 'requested',
     state: TaskState = 'running',
   ) => [record('web', state, { task: { state, cancellation } })];
-  const question = () => screen.getByRole('dialog', { name: 'Stop “Restart web”?' });
+  /** The question comes once the host has answered, and takes the focus after it is drawn. */
+  const question = async (name = 'Stop “Restart web”?') => {
+    const dialog = await screen.findByRole('dialog', { name });
+    await waitFor(() => {
+      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    });
+    return dialog;
+  };
 
   it('asks first, in this window, and stops the run once', async () => {
     const user = userEvent.setup();
     const { cancel, push } = mount(runs('available'));
     await user.click(trigger());
     await user.click(list().getByRole('button', { name: 'Stop Restart web' }));
-    expect(question()).toContainElement(document.activeElement as HTMLElement);
-    await user.click(within(question()).getByRole('button', { name: 'Cancel' }));
+    await user.click(within(await question()).getByRole('button', { name: 'Cancel' }));
     expect(cancel).not.toHaveBeenCalled();
     expect(trigger()).toHaveFocus();
 
     await user.click(trigger());
     await user.click(list().getByRole('button', { name: 'Stop Restart web' }));
-    await user.click(within(question()).getByRole('button', { name: 'Stop' }));
+    await user.click(within(await question()).getByRole('button', { name: 'Stop' }));
     expect(cancel).toHaveBeenCalledExactlyOnceWith('web', 'q-1');
     act(() => {
       push(runs('requested'));
@@ -198,7 +204,9 @@ describe('Stop', () => {
     }));
     await user.click(trigger());
     await user.click(list().getByRole('button', { name: 'Stop watching Restart web' }));
-    expect(cancel).toHaveBeenCalledExactlyOnceWith('web', '');
+    await waitFor(() => {
+      expect(cancel).toHaveBeenCalledExactlyOnceWith('web', '');
+    });
     expect(screen.queryByRole('dialog', { name: /^Stop/ })).not.toBeInTheDocument();
     act(() => {
       push([
@@ -227,14 +235,12 @@ describe('Stop', () => {
     );
     await user.click(trigger());
     await user.click(list().getByRole('button', { name: 'Stop Restart all' }));
-    const batch = within(screen.getByRole('dialog', { name: 'Stop “Restart all”?' }));
+    const batch = within(await question('Stop “Restart all”?'));
     expect(batch.getByText('What has begun goes on.')).toBeInTheDocument();
     await user.click(batch.getByRole('button', { name: 'Cancel' }));
     await user.click(trigger());
     await user.click(list().getByRole('button', { name: 'Stop watching Restart web' }));
-    expect(
-      screen.getByRole('dialog', { name: 'Stop watching “Restart web”?' }),
-    ).toBeInTheDocument();
+    expect(await question('Stop watching “Restart web”?')).toBeInTheDocument();
     expect(cancel).not.toHaveBeenCalled();
   });
 
@@ -253,7 +259,9 @@ describe('Stop', () => {
     await act(async () => {
       asked.resolve({ id: 'q-2', apart: true });
     });
-    expect(cancel).toHaveBeenCalledExactlyOnceWith('web', 'q-2');
+    await waitFor(() => {
+      expect(cancel).toHaveBeenCalledExactlyOnceWith('web', 'q-2');
+    });
     expect(screen.queryByRole('dialog', { name: 'Stop “Restart web”?' })).not.toBeInTheDocument();
     await user.click(trigger());
     expect(list().getByRole('listitem')).toHaveTextContent('Running');
@@ -280,13 +288,14 @@ describe('Stop', () => {
     const { push } = mount([first]);
     await user.click(trigger());
     await user.click(list().getByRole('button', { name: 'Stop Restart web' }));
+    await question();
     act(() => {
       push([
         { ...first, task: { state: 'failed', cancellation: 'unsupported' } },
         { ...first, id: 'again', attempt: 2 },
       ]);
     });
-    expect(question()).toHaveTextContent('It has ended.');
+    expect(await question()).toHaveTextContent('It has ended.');
   });
 
   it('says that the run has ended while it asked', async () => {
@@ -294,11 +303,14 @@ describe('Stop', () => {
     const { cancel, push } = mount(runs('available'));
     await user.click(trigger());
     await user.click(list().getByRole('button', { name: 'Stop Restart web' }));
+    await question();
     act(() => {
       push(runs('unsupported', 'succeeded'));
     });
-    expect(question()).toHaveTextContent('It has ended.');
-    expect(within(question()).queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
+    expect(await question()).toHaveTextContent('It has ended.');
+    expect(
+      within(await question()).queryByRole('button', { name: 'Stop' }),
+    ).not.toBeInTheDocument();
     expect(cancel).not.toHaveBeenCalled();
   });
 
@@ -307,10 +319,11 @@ describe('Stop', () => {
     const { cancel, push } = mount(runs('available'));
     await user.click(trigger());
     await user.click(list().getByRole('button', { name: 'Stop Restart web' }));
+    await question();
     act(() => {
       push(runs('requested'));
     });
-    await user.click(within(question()).getByRole('button', { name: 'Stop' }));
+    await user.click(within(await question()).getByRole('button', { name: 'Stop' }));
     expect(cancel).not.toHaveBeenCalled();
   });
 

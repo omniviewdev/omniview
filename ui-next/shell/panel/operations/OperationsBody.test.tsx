@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Profiler, StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -751,8 +751,10 @@ describe('a press', () => {
     await user.click(press('a'));
     const region = within(screen.getByRole('region', { name: 'a' }));
     await user.click(region.getByRole('button', { name: 'Stop watching' }));
+    await waitFor(() => {
+      expect(cancel).toHaveBeenCalledOnce();
+    });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(cancel).toHaveBeenCalledOnce();
     push([
       {
         ...run,
@@ -1063,6 +1065,15 @@ describe('the run beside the list', () => {
   });
 });
 
+/** The question of Stop comes once the host has answered, and takes the focus after it is drawn. */
+async function question(): Promise<HTMLElement> {
+  const dialog = await screen.findByRole('dialog', { name: 'Stop “Restart web”?' });
+  await waitFor(() => {
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+  });
+  return dialog;
+}
+
 describe('what a person can do', () => {
   it('is to go to the connection of a run', async () => {
     const { user, open } = mount([onObject('a', 'web')]);
@@ -1078,11 +1089,9 @@ describe('what a person can do', () => {
     const { user } = mount([onObject('a', 'web', { cancellation: 'available' })]);
     await user.click(screen.getByRole('button', { name: 'Restart web' }));
     await user.click(screen.getByRole('button', { name: 'Stop…' }));
+    const asked = await question();
     expect(
-      fireEvent.keyDown(
-        within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }),
-        { key: 'Escape' },
-      ),
+      fireEvent.keyDown(within(asked).getByRole('button', { name: 'Cancel' }), { key: 'Escape' }),
       "the key is the question's",
     ).toBe(true);
     expect(screen.getByRole('region', { name: 'Restart web' })).toBeInTheDocument();
@@ -1101,9 +1110,7 @@ describe('what a person can do', () => {
         within(detail).getByRole('button', { name: 'Stop…' }).focus();
       });
       await user.keyboard('{Enter}');
-      expect(screen.getByRole('dialog', { name: 'Stop “Restart web”?' })).toContainElement(
-        document.activeElement as HTMLElement,
-      );
+      await question();
       if (keys === '{Escape}') {
         // jsdom has no close request of its own.
         fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
@@ -1123,6 +1130,7 @@ describe('what a person can do', () => {
   it('is nothing more once the run ended while Stop asked', async () => {
     const { user, push, cancel } = mount([onObject('a', 'web', { cancellation: 'available' })]);
     await user.click(screen.getByRole('button', { name: 'Stop Restart web' }));
+    await question();
     push([onObject('a', 'web', { state: 'succeeded' })]);
     expect(screen.getByRole('dialog')).toHaveTextContent('It has ended.');
     expect(
@@ -1137,13 +1145,11 @@ describe('what a person can do', () => {
       cancel: async () => answer.promise,
     });
     await user.click(screen.getByRole('button', { name: 'Stop Restart web' }));
-    expect(screen.getByRole('dialog', { name: 'Stop “Restart web”?' })).toHaveTextContent(
-      'north / dock',
-    );
+    expect(await question()).toHaveTextContent('north / dock');
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(cancel).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Stop Restart web' }));
-    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    await user.click(within(await question()).getByRole('button', { name: 'Stop' }));
     expect(cancel).toHaveBeenCalledExactlyOnceWith('a');
     expect(stateOf('Restart web').word).toBe('Stopping…');
     expect(screen.getByRole('button', { name: 'Stop Restart web' })).toHaveAccessibleDescription(
