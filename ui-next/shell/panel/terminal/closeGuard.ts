@@ -33,6 +33,8 @@ export type CloseGuard = {
   readonly subscribe: (listener: () => void) => () => void;
   /** The person said yes: the session closes, through the host's own store, and the question that waited, if any, is asked next. What the close answered, for the focus to follow; `undefined` when nothing was asked. */
   readonly confirm: () => CloseResult | undefined;
+  /** The dialog of that yes is gone: the focus follows the close (`CloseGuardOptions.closedLater`). */
+  readonly closed: (result: CloseResult) => void;
   /** The person said no. Nothing changes but the question: the one that waited, if any, is asked next. */
   readonly cancel: () => void;
 };
@@ -52,7 +54,7 @@ export type CloseGuardOptions = {
    * the producer is pressed, and again right before the close the guard makes itself, and told back with the outcome.
    */
   readonly focused?: ((session: SessionId) => boolean) | undefined;
-  /** A close the guard made itself, after the producer said that nothing runs: the result, for the focus to follow, and whether the focus belonged to the session both when the close was pressed and when it was made. */
+  /** A close the guard made itself, after the producer said that nothing runs, or after a yes: the result, for the focus to follow, and whether the focus belonged to the session both when the close was pressed and when it was made. */
   readonly closedLater?: ((result: CloseResult, focused: boolean) => void) | undefined;
 };
 
@@ -127,6 +129,9 @@ export function createCloseGuard(options: CloseGuardOptions): CloseGuard {
   };
 
   return {
+    closed: (result) => {
+      options.closedLater?.(result, true);
+    },
     guard: (given) => {
       store = given;
       return {

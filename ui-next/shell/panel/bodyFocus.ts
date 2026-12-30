@@ -213,6 +213,12 @@ export function askShownBodyFocus(store: PanelStore, stop?: () => boolean): void
   const generation = bodyFocusGeneration(store);
   const owner = document.activeElement;
   const shown = store.selectors.shown(store.getSnapshot());
+  // The keyboard is where it was at the press, or nowhere because the control that was pressed went when the panel came (a word of the status bar), or on what took its place there.
+  const unmoved = () =>
+    document.activeElement === owner ||
+    (owner?.isConnected === false &&
+      (document.activeElement === document.body ||
+        document.activeElement?.closest('[data-shell-part="panelToggles"]') !== null));
   const tryOnce = (): boolean => {
     const current = store.selectors.shown(store.getSnapshot());
     if (
@@ -220,7 +226,7 @@ export function askShownBodyFocus(store: PanelStore, stop?: () => boolean): void
       current?.tool !== shown.tool ||
       current.session !== shown.session ||
       generation !== bodyFocusGeneration(store) ||
-      document.activeElement !== owner
+      !unmoved()
     ) {
       return true;
     }

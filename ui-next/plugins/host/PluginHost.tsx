@@ -266,6 +266,7 @@ import { CardPlace } from './organization/CardPlace';
 import { createCards } from './organization/cards';
 import { createFolders } from './organization/folders';
 import { createRemoveFromHome } from './organization/removeFromHome';
+import { createEnvironments } from './organization/environments';
 import { createOrganization } from './organization/store';
 import type { OrganizationState } from '../../shell/organization/types';
 import {
@@ -868,6 +869,7 @@ function makeConnections(
     organization,
     cards,
     folders: organization && createFolders({ organization, notify }),
+    environments: organization && createEnvironments(organization),
     removeFromHome: organization && createRemoveFromHome(organization, notify),
     actions: createConnectionActions({
       tabs,
@@ -6943,6 +6945,7 @@ export function PluginHost({
       },
       badges: host.toolBadges,
       marks: terminals.marks,
+      environments: host.connections?.environments,
       newSessionOf: (toolId) => {
         if (toolId === TERMINAL_TOOL_ID) {
           return terminals.newSession;

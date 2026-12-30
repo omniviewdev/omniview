@@ -25,7 +25,12 @@ afterEach(teardown);
 
 const NAME = /^Activity/;
 const bar = () => within(screen.getByRole('contentinfo', { name: 'Status bar' }));
-const trigger = () => bar().getByRole('button', { name: NAME });
+/** The indicator, and not the word of the panel's tool beside it. */
+const triggers = () =>
+  bar()
+    .queryAllByRole('button', { name: NAME })
+    .filter((one) => one.dataset.toolId === undefined);
+const trigger = () => triggers()[0];
 const list = () => within(screen.getByRole('dialog', { name: NAME }));
 
 function record(
@@ -123,7 +128,7 @@ it('shows nothing where all that ended is a read that nobody asked for', () => {
       action: { id: 'look', label: 'Look', scope: 'instance', effect: 'read', digest: '' },
     }),
   ]);
-  expect(bar().queryByRole('button', { name: NAME })).toBeNull();
+  expect(triggers()).toEqual([]);
 });
 
 it('counts what Show all has more, with the reads that the list leaves out', async () => {
@@ -134,13 +139,13 @@ it('counts what Show all has more, with the reads that the list leaves out', asy
       action: { id: 'look', label: 'Look', scope: 'instance', effect: 'read', digest: '' },
     }),
   ]);
-  await userEvent.click(bar().getByRole('button', { name: NAME }));
+  await userEvent.click(trigger());
   expect(await screen.findByRole('button', { name: 'Show all · 1 more' })).toBeVisible();
 });
 
 it('shows nothing when nothing was ever done', () => {
   mount([]);
-  expect(bar().queryByRole('button', { name: NAME })).toBeNull();
+  expect(triggers()).toEqual([]);
 });
 
 describe('Stop', () => {

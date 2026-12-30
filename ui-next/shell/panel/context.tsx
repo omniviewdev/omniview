@@ -1,6 +1,7 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import type { PanelBindings } from './host';
 import { PanelRenaming, RenamingProvider } from './renaming';
+import { StatusSeatProvider } from './status';
 
 // The panel's bindings, handed down the shell's tree: the toggle, the strip and each body read their own slice of the model through them (./hooks.ts). The model itself is framework-free
 // (../core/panel); what owns it is whoever mounts the shell.
@@ -19,7 +20,9 @@ export function PanelProvider({
       {panel === null ? (
         <RenamingProvider renaming={null}>{children}</RenamingProvider>
       ) : (
-        <PanelRenaming>{children}</PanelRenaming>
+        <PanelRenaming>
+          <StatusSeatProvider>{children}</StatusSeatProvider>
+        </PanelRenaming>
       )}
     </PanelContext>
   );

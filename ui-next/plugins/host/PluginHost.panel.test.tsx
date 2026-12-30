@@ -1,3 +1,4 @@
+import { panelSwitch } from '../../shell/panel/testing';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -75,7 +76,7 @@ function mount(tool: PanelToolV1) {
   };
 }
 
-const toggle = () => screen.getByRole('button', { name: 'Panel' });
+const toggle = () => panelSwitch();
 
 /** The `+` of the strip. While the tool has no session its empty state offers the same start, so there are two controls of that name, the strip's first. */
 const plus = (): HTMLElement => {

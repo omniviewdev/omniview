@@ -1,4 +1,5 @@
-import { MenuHost, ThemeProvider } from '@omniviewdev/kit';
+import { ThemeProvider } from '@omniviewdev/kit';
+import { BodyFrame, statusBarText } from '../testing';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, type PanelStore } from '../../core/panel';
@@ -207,9 +208,9 @@ function open(
 
   const body = (visible: boolean) => (
     <ThemeProvider>
-      <MenuHost>
+      <BodyFrame>
         <LogsBody streams={streams} session={session} visible={visible} save={save} />
-      </MenuHost>
+      </BodyFrame>
     </ThemeProvider>
   );
   const view = render(body(true));
@@ -254,50 +255,33 @@ const settle = async () => {
   });
 };
 
+/** An entry of More actions, which opens. */
+const entry = (name: RegExp): HTMLElement => {
+  if (screen.queryByRole('menu', { name: 'Logs actions' }) === null) {
+    fireEvent.click(button('More actions'));
+  }
+
+  return within(screen.getByRole('menu', { name: 'Logs actions' })).getByRole('menuitem', { name });
+};
+
 const choose = async (format: 'Text' | 'JSON lines') => {
-  fireEvent.click(button('Export'));
+  fireEvent.click(entry(/^Export$/));
   fireEvent.click(
-    within(screen.getByRole('menu', { name: 'Export logs' })).getByRole('menuitem', {
-      name: format,
-    }),
+    within(screen.getByRole('menu', { name: 'Export' })).getByRole('menuitem', { name: format }),
   );
   await settle();
 };
 
-describe('the Export button', () => {
-  it('stands after Copy, with a menu of two formats named Text and JSON lines', () => {
-    const { save } = route();
-    const feed = mount(save);
-    lines(feed, 3);
-    expect(
-      within(toolbar())
-        .getAllByRole('button')
-        .map((one) => one.getAttribute('aria-label'))
-        .slice(-2),
-    ).toEqual(['Copy', 'Export']);
-    expect(button('Export').getAttribute('aria-haspopup')).toBe('menu');
-    expect(button('Export').querySelector('[data-ov-glyph]')?.getAttribute('data-ov-glyph')).toBe(
-      'download',
-    );
-    fireEvent.click(button('Export'));
-    expect(
-      within(screen.getByRole('menu', { name: 'Export logs' }))
-        .getAllByRole('menuitem')
-        .map((item) => item.textContent),
-    ).toEqual(['Text', 'JSON lines']);
-  });
-
+describe('Export', () => {
   it('cannot apply with nothing to write, and says why: no line yet, or a level filter that hides every one', () => {
     const { save, files } = route();
     const feed = mount(save);
-    expect(button('Export').getAttribute('aria-disabled')).toBe('true');
-    expect(button('Export').getAttribute('data-ov-tip')).toBe('Export\nThere are no lines yet');
-    fireEvent.click(button('Export'));
-    expect(screen.queryByRole('menu', { name: 'Export logs' })).toBeNull();
+    expect(entry(/^Export/).getAttribute('aria-disabled')).toBe('true');
+    expect(entry(/^Export/).textContent).toBe('Export (There are no lines yet)');
     lines(feed, 4);
     fireEvent.click(screen.getByRole('radio', { name: 'Error+' }));
     frames(2);
-    expect(button('Export').getAttribute('data-ov-tip')).toBe('Export\nNo lines match the filters');
+    expect(entry(/^Export/).textContent).toBe('Export (No lines match the filters)');
     expect(files).toEqual([]);
   });
 });
@@ -307,7 +291,7 @@ describe('an export as text', () => {
     const { save, files } = route();
     const feed = mount(save);
     lines(feed, 5);
-    fireEvent.click(button('Copy'));
+    fireEvent.click(entry(/^Copy$/));
     await settle();
     await choose('Text');
     expect(files).toHaveLength(1);
@@ -323,7 +307,7 @@ describe('an export as text', () => {
     const { save, files } = route();
     const feed = mount(save);
     lines(feed, 2);
-    fireEvent.click(button('Show timestamps in UTC'));
+    fireEvent.click(entry(/^Show timestamps in UTC$/));
     frames(1);
     await choose('Text');
     expect(
@@ -414,19 +398,16 @@ describe('while an export runs and when it fails', () => {
     const feed = mount(save);
     lines(feed, 2500);
     await choose('Text');
-    expect(button('Export').getAttribute('aria-busy')).toBe('true');
-    expect(button('Export').getAttribute('aria-disabled')).toBe('true');
-    expect(button('Export').getAttribute('data-ov-tip')).toBe(
-      'Export\nAn export is already running',
-    );
-    fireEvent.click(button('Export'));
+    expect(button('More actions').getAttribute('aria-busy')).toBe('true');
+    expect(entry(/^Export/).getAttribute('aria-disabled')).toBe('true');
+    expect(entry(/^Export/).textContent).toBe('Export (An export is already running)');
     expect(screen.queryByRole('menu', { name: 'Export logs' })).toBeNull();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10);
     });
     expect(files).toHaveLength(1);
-    expect(button('Export').getAttribute('aria-disabled')).toBeNull();
-    expect(button('Export').getAttribute('aria-busy')).toBeNull();
+    expect(entry(/^Export/).getAttribute('aria-disabled')).toBeNull();
+    expect(button('More actions').getAttribute('aria-busy')).toBeNull();
   });
 
   it('says in the strip that the file could not be saved, and why, and can be tried again', async () => {
@@ -435,7 +416,7 @@ describe('while an export runs and when it fails', () => {
     lines(feed, 3);
     await choose('JSON lines');
     expect(note()).toBe('Could not export the log: the browser refused the file.');
-    expect(button('Export').getAttribute('aria-disabled')).toBeNull();
+    expect(entry(/^Export/).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('lets the strip go back to what it said before, a while after the file is whole', async () => {
@@ -448,36 +429,6 @@ describe('while an export runs and when it fails', () => {
       await vi.advanceTimersByTimeAsync(8000);
     });
     expect(note()).toBe('');
-  });
-});
-
-describe('behind the More button', () => {
-  it('is an item with a submenu of the two formats, unavailable with its reason in its words, and writes the file when a format is chosen', async () => {
-    column.height = 79;
-    const { save, files } = route();
-    const feed = mount(save);
-    fireEvent.click(button('More actions'));
-    expect(
-      within(screen.getByRole('menu', { name: 'Logs actions' }))
-        .getByRole('menuitem', { name: 'Export (There are no lines yet)' })
-        .getAttribute('aria-disabled'),
-    ).toBe('true');
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
-    lines(feed, 3);
-    fireEvent.click(button('More actions'));
-    fireEvent.click(
-      within(screen.getByRole('menu', { name: 'Logs actions' })).getByRole('menuitem', {
-        name: 'Export',
-      }),
-    );
-    fireEvent.click(
-      within(screen.getByRole('menu', { name: 'Export' })).getByRole('menuitem', {
-        name: 'JSON lines',
-      }),
-    );
-    await settle();
-    expect(files[0]?.name).toBe(`${FILE}.jsonl`);
-    cleanup();
   });
 });
 
@@ -549,8 +500,8 @@ describe('the route that asks the person first', () => {
     await choose('Text');
     expect(files).toEqual([]);
     expect(note()).toBe('');
-    expect(button('Export').getAttribute('aria-busy')).toBeNull();
-    expect(button('Export').getAttribute('aria-disabled')).toBeNull();
+    expect(button('More actions').getAttribute('aria-busy')).toBeNull();
+    expect(entry(/^Export/).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('says nothing, and not that the log was exported, when the end of the file answers no name: the person turned it down', async () => {
@@ -560,7 +511,7 @@ describe('the route that asks the person first', () => {
     await choose('Text');
     expect(files[0]?.ended).toBe(true);
     expect(note()).toBe('');
-    expect(button('Export').getAttribute('aria-disabled')).toBeNull();
+    expect(entry(/^Export/).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('says why the route could not begin, in the strip, and writes nothing: a refusal comes before any part', async () => {
@@ -575,7 +526,7 @@ describe('the route that asks the person first', () => {
       'Could not export the log: it has about 40,000,000 characters, and this window can save at most 33,554,432 in one write.',
     );
     expect(files).toEqual([]);
-    expect(button('Export').getAttribute('aria-disabled')).toBeNull();
+    expect(entry(/^Export/).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('tells the route how long the file will be, as an estimate that is at least what it comes to and at most twice that: a route that has to refuse before it writes needs it', async () => {

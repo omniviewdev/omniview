@@ -13,7 +13,7 @@ import {
 } from '../../core/panel';
 import type { PanelCard, PanelEmpty, PanelNewSession } from '../host';
 import { releaseKeyboard } from '../bodyFocus';
-import { focusTab } from '../focus';
+import { focusAfterClose } from '../afterClose';
 import { terminalCardOf } from './card';
 import { ClosePrompt } from './ClosePrompt';
 import { createCloseGuard } from './closeGuard';
@@ -497,11 +497,7 @@ export function createTerminals(
       focusIsOn(id, store.selectors.activeSession(store.getSnapshot(), TERMINAL_TOOL_ID)),
     closedLater: (result, focused) => {
       if (focused && result.status === 'done') {
-        if (result.active === null) {
-          focusTab('panelTools', TERMINAL_TOOL_ID);
-        } else {
-          focusTab('sessionTabs', result.active);
-        }
+        focusAfterClose(store, TERMINAL_TOOL_ID, result.active);
       }
     },
     nameOf: (id) => {
@@ -618,6 +614,7 @@ export function createTerminals(
       }),
     newSession: {
       label: NEW_TERMINAL,
+      where: 'On this computer',
       start: () => {
         releaseKeyboard();
         sessions.open(options.target?.() ?? localShellTarget(), { focus: true });

@@ -1,4 +1,5 @@
 import {
+  Avatar,
   Icon,
   IconButton,
   Text,
@@ -9,35 +10,33 @@ import {
   useMenu,
   type MenuItem,
 } from '@omniviewdev/kit';
-import { useSyncExternalStore } from 'react';
+import { useImperativeHandle, useSyncExternalStore, type RefObject } from 'react';
 import { CutParts } from '../CutName';
 import { useCommandChord } from '../chords/useKeymap';
-import { TITLE_MAX, type SessionId, type ToolId } from '../core/panel';
+import type { SessionId, ToolId } from '../core/panel';
+import { connectionGroup } from '../core/tabs/context';
+import { normaliseIdentity } from '../core/tabs/subject';
 import { useTabLabels } from '../labels';
 import { useMaybeNotices } from '../notices/context';
-import { StripListSeat } from '../StripListSeat';
 import { useTablist } from '../tablist';
-import { useTabs } from '../tabs/context';
 import { askBodyFocus } from './bodyFocus';
 import { usePanel } from './context';
 import type { PanelNewSessionMenu } from './host';
-import { focusTab } from './focus';
+import { closeSessions } from './afterClose';
+import { focusTab, focusWhatStays } from './focus';
 import {
-  pageContextOf,
   useActiveSession,
+  usePanelSelector,
   useSessionIds,
-  useSessionItem,
+  useTabItem,
   useSessionMark,
   useToolItem,
 } from './hooks';
 import styles from './Header.module.css';
 import { useRenaming } from './renaming';
-import { SessionLead } from './SessionLead';
+import { SessionLead, SessionStateMark } from './SessionLead';
 import { SessionRename } from './SessionRename';
 import { sessionName, sessionTabId } from './words';
-
-// The list of all sessions and its button, read once there are tabs that could be out of view.
-const loadAllSessions = async () => (await import('../stripLists')).AllSessions;
 
 type SessionTabProps = {
   readonly id: SessionId;
@@ -49,19 +48,18 @@ type SessionTabProps = {
   readonly menu: string;
   /** The name is being edited: the tab draws the field in place of its button. */
   readonly renaming: boolean;
+  /** The first of another connection than the tab before it. */
+  readonly leads: boolean;
   readonly onRenamed: (id: SessionId, title: string | null, refocus: boolean) => void;
   /** Starts the rename of this tab (a double click, F2). */
   readonly onRename: (id: SessionId) => void;
 };
 
 /**
- * One session tab (ch16 S113, SCT1): the anatomy of a document tab. ONE 16 px lead slot (the tool's glyph, or the session's state while it is not steady), 4 px, the name as a head that
- * gives way with an end ellipsis and a tail that keeps its end (a generated suffix, an ordinal), then the muted scope, which CSS never cuts, since the part that was cut could be the one that tells two places apart: a long one is cut by the model (`SessionItem.cut`), which keeps that part, and so is a long name (`SessionItem.short`) but for the only one of a strip (`data-lone`). Nothing is measured. The scope says where
- * the session is, only when that could be mistaken (the model's `SessionItem.scope`). The accessible name is the words the tab draws and the state, so it
- * holds the visible text (WCAG 2.5.3, axe's `label-content-name-mismatch`): the name and the scope are two parts the layout sets 4 px apart, and the DOM keeps them apart with a space the flex row does not
- * draw, so the text a tool reads off the tab is `title scope`, as the name says it, and not the two words run together. The card (hover and keyboard focus, SCD1) takes the place of a plain-text
- * tooltip. The close control is the pointer's, as the document tab's is: a tablist owns tabs and nothing else, so it is hidden from the accessibility tree and out of the tab order, and the keyboard
- * closes a session with Delete.
+ * One session tab (ch16 S113, SCT1). Every tab of the strip has one width, so that nothing moves when a session is renamed, ends or rings: the tile of its connection (the tool's glyph for one of no connection), the name as a head that gives way with an ellipsis and
+ * a tail that keeps its end (a generated suffix, an ordinal), the word of its plugin that tells twins apart, and at the end how the session stands where it is not steady. The close control comes over the end under the pointer. The tile stands for the
+ * connection; a connection that has none is said in words. The accessible name is the words the tab draws, the connection and the state, whatever page is beside it. The card (hover and keyboard focus, SCD1) takes the place of a plain-text tooltip. The close
+ * control is the pointer's, as the document tab's is: a tablist owns tabs and nothing else, so it is hidden from the accessibility tree and out of the tab order, and the keyboard closes a session with Delete.
  */
 function SessionTab({
   id,
@@ -71,22 +69,30 @@ function SessionTab({
   prefix,
   menu,
   renaming,
+  leads,
   onRenamed,
   onRename,
 }: SessionTabProps) {
   const { store } = usePanel();
-  const item = useSessionItem(id);
+  const item = useTabItem(id);
   const mark = useSessionMark(id);
   const labels = useTabLabels();
   if (item === undefined) {
     return null;
   }
 
+  const { connection } = item.context;
+  const identity = connection && normaliseIdentity(connection);
+  const beside = identity === undefined ? item.scope : item.qualifier;
+  const group = connectionGroup(item.context) ?? '';
+
   if (renaming) {
     return (
       <div
         className={styles.sessionItem}
         data-tab-id={id}
+        data-group={group}
+        data-leads={leads ? '' : undefined}
         data-selected={selected ? '' : undefined}
         data-shell-part="sessionTab"
       >
@@ -105,11 +111,8 @@ function SessionTab({
       className={styles.sessionItem}
       data-tab-id={id}
       data-selected={selected ? '' : undefined}
-      data-lone={
-        item.short === undefined && item.scope === '' && item.title.length > TITLE_MAX
-          ? ''
-          : undefined
-      }
+      data-group={group}
+      data-leads={leads ? '' : undefined}
       data-shell-part="sessionTab"
       data-labels={labels === 'full' ? undefined : labels}
       data-ov-menu-label={`Actions for ${item.name}`}
@@ -156,7 +159,7 @@ function SessionTab({
         onAuxClick={(event) => {
           if (event.button === 1) {
             event.preventDefault();
-            store.closeSession(id);
+            closeSessions(store, item.tool, [id]);
           }
         }}
         onMouseDown={(event) => {
@@ -166,7 +169,11 @@ function SessionTab({
           }
         }}
       >
-        <SessionLead item={item} />
+        {identity === undefined ? (
+          <SessionLead item={item} plain />
+        ) : (
+          <Avatar identity={identity} size={16} data-shell-part="sessionLead" />
+        )}
         {labels === 'icon' ? null : (
           <span className={styles.sessionLabel} data-shell-part="sessionLabel" dir="auto">
             <span className={styles.sessionTitle}>
@@ -181,21 +188,29 @@ function SessionTab({
                 </span>
               )}
             </span>
-            {item.scope === '' ? null : (
+            {beside === '' ? null : (
               <>
                 {' '}
                 <span className={styles.sessionScope} data-shell-part="sessionScope">
                   <Text variant="caption" tone="muted">
-                    {item.cut === undefined ? item.scope : <CutParts parts={item.cut} />}
+                    {identity !== undefined || item.cut === undefined ? (
+                      beside
+                    ) : (
+                      <CutParts parts={item.cut} />
+                    )}
                   </Text>
                 </span>
               </>
             )}
           </span>
         )}
-        {mark === undefined ? null : (
-          <span className={styles.sessionMark} data-shell-part="sessionMark" />
-        )}
+        <span className={styles.sessionSlot}>
+          {mark === undefined ? (
+            <SessionStateMark state={item.state} />
+          ) : (
+            <span className={styles.sessionMark} data-shell-part="sessionMark" />
+          )}
+        </span>
       </button>
       <button
         type="button"
@@ -205,7 +220,7 @@ function SessionTab({
         aria-hidden="true"
         {...tip(`Close ${item.name}`)}
         onClick={() => {
-          store.closeSession(id);
+          closeSessions(store, item.tool, [id]);
         }}
       >
         <Icon name="close" />
@@ -219,6 +234,8 @@ type SessionTabsProps = {
   readonly prefix: string;
   /** The id of the region the tabs switch. */
   readonly controls: string;
+  /** The scroller of the tabs, for the list of all of them, which stands elsewhere in the header. */
+  readonly scroller: RefObject<HTMLDivElement | null>;
 };
 
 /**
@@ -226,9 +243,8 @@ type SessionTabsProps = {
  * session and hands the focus to its neighbour; the last session has none, and the focus goes to the tool's own tab (as the close chord does, `usePanelChords`) and not to the document, the
  * tab that had it being gone. It scrolls sideways only and keeps each tab's width: a strip squeezed to a minimum width is illegible (SCT1).
  */
-export function SessionTabs({ tool, prefix, controls }: SessionTabsProps) {
+export function SessionTabs({ tool, prefix, controls, scroller }: SessionTabsProps) {
   const { store, stopOf, terminalMenu } = usePanel();
-  const pages = useTabs();
   const label = useToolItem(tool)?.label ?? 'Tool';
   const ids = useSessionIds(tool);
   const active = useActiveSession(tool);
@@ -244,8 +260,11 @@ export function SessionTabs({ tool, prefix, controls }: SessionTabsProps) {
   const say = useMaybeNotices()?.announcer.polite.announce;
   const closeShortcut = useCommandChord('host.panel.session.close', { native: true })?.text;
   const close = (id: SessionId): boolean => {
+    const { pair } = store.getSnapshot();
     const closed = store.closeSession(id);
-    if (closed.status === 'done' && closed.active === null) {
+    if (pair !== null && store.getSnapshot().pair === null) {
+      focusWhatStays(store);
+    } else if (closed.status === 'done' && closed.active === null) {
       focusTab('panelTools', tool);
     }
 
@@ -270,9 +289,7 @@ export function SessionTabs({ tool, prefix, controls }: SessionTabsProps) {
       label: text,
       disabled: set.length === 0 ? none : false,
       onSelect: () => {
-        for (const one of set) {
-          store.closeSession(one);
-        }
+        closeSessions(store, tool, set);
       },
     });
     // Read when asked and again when chosen: a session that failed or ended while the menu was open is not stopped, which would overwrite what it says.
@@ -315,7 +332,8 @@ export function SessionTabs({ tool, prefix, controls }: SessionTabsProps) {
         shortcut: closeShortcut,
         onSelect: () => {
           // The menu gave the focus back to the tab it opened on, which this takes away: the focus goes to the session on screen next, as a close from the keyboard hands it to the neighbour.
-          if (close(key)) {
+          const { pair } = store.getSnapshot();
+          if (close(key) && (pair === null || store.getSnapshot().pair !== null)) {
             const next = store.selectors.activeSession(store.getSnapshot(), tool);
             if (next !== null) {
               focusTab('sessionTabs', next);
@@ -342,6 +360,23 @@ export function SessionTabs({ tool, prefix, controls }: SessionTabsProps) {
         'There are no sessions to the left',
       ),
     ];
+    const { sessions } = store.getSnapshot();
+    const over = ids.filter((one) => ['ended', 'failed'].includes(sessions[one]?.state ?? ''));
+    items.push(closing('close-ended', 'Close ended sessions', over, 'No session has ended'));
+    const context = sessions[key]?.context;
+    const name = context?.connection?.name;
+    if (context !== undefined && name !== undefined && name !== '') {
+      const group = connectionGroup(context);
+      items.push(
+        closing(
+          'close-connection',
+          `Close all sessions in ${name}`,
+          ids.filter((one) => connectionGroup(sessions[one]?.context ?? {}) === group),
+          'There are no sessions',
+        ),
+      );
+    }
+
     return terminalMenu?.(key, 'session-tab', items) ?? items;
   }, ids);
   // The strip says where the session went, as the page strip does (ch16 S45).
@@ -352,63 +387,58 @@ export function SessionTabs({ tool, prefix, controls }: SessionTabsProps) {
 
     const state = store.getSnapshot();
     say?.(
-      `${store.selectors.sessionItem(state, id, pageContextOf(pages))?.name ?? ''} moved to position ${String(store.selectors.sessionIds(state, tool).indexOf(id) + 1)} of ${String(ids.length)}`,
+      `${store.selectors.sessionItem(state, id)?.name ?? ''} moved to position ${String(store.selectors.sessionIds(state, tool).indexOf(id) + 1)} of ${String(ids.length)}`,
     );
     return true;
   };
 
   const { ref, stop, handlers } = useTablist({ ids, selected: active, onClose: close, onMove });
+  useImperativeHandle(scroller, () => ref.current!);
+  const groups = usePanelSelector((state) =>
+    ids
+      .map((id) => connectionGroup(store.selectors.session(state, id)?.context ?? {}) ?? '')
+      .join('\n'),
+  ).split('\n');
   if (ids.length === 0) {
     return null;
   }
 
   return (
-    <>
-      <div
-        ref={ref}
-        className={styles.sessionList}
-        role="tablist"
-        tabIndex={-1}
-        aria-label={`${label} sessions`}
-        data-shell-part="sessionTabs"
-        {...handlers}
-      >
-        {ids.map((id) => (
-          <SessionTab
-            key={id}
-            id={id}
-            stop={id === stop}
-            selected={id === active}
-            controls={controls}
-            prefix={prefix}
-            menu={menu}
-            renaming={id === renaming}
-            onRename={rename}
-            onRenamed={(session, title, refocus) => {
-              renames.clear();
-              // A field left as it was reports nothing (`SessionRename`): any other value is the person's, an empty one clears their name.
-              if (title !== null) {
-                store.renameSession(session, title);
-              }
+    <div
+      ref={ref}
+      className={styles.sessionList}
+      role="tablist"
+      tabIndex={-1}
+      aria-label={`${label} sessions`}
+      data-shell-part="sessionTabs"
+      {...handlers}
+    >
+      {ids.map((id, at) => (
+        <SessionTab
+          key={id}
+          id={id}
+          stop={id === stop}
+          selected={id === active}
+          controls={controls}
+          prefix={prefix}
+          menu={menu}
+          renaming={id === renaming}
+          leads={at > 0 && groups[at] !== groups[at - 1]}
+          onRename={rename}
+          onRenamed={(session, title, refocus) => {
+            renames.clear();
+            // A field left as it was reports nothing (`SessionRename`): any other value is the person's, an empty one clears their name.
+            if (title !== null) {
+              store.renameSession(session, title);
+            }
 
-              if (refocus) {
-                focusTab('sessionTabs', session);
-              }
-            }}
-          />
-        ))}
-      </div>
-      {ids.length > 1 ? (
-        <StripListSeat
-          scroller={ref}
-          ids={ids}
-          what={`the list of all ${label} sessions`}
-          load={loadAllSessions}
-          given={{ tool, label }}
-          say={say}
+            if (refocus) {
+              focusTab('sessionTabs', session);
+            }
+          }}
         />
-      ) : null}
-    </>
+      ))}
+    </div>
   );
 }
 
@@ -418,16 +448,24 @@ export function SessionTabs({ tool, prefix, controls }: SessionTabsProps) {
  */
 export function NewSession({
   label,
+  where,
   onStart,
   menu,
 }: {
   readonly label: string;
+  readonly where?: string | undefined;
   readonly onStart: () => void;
   readonly menu?: PanelNewSessionMenu;
 }) {
   return (
     <div className={styles.add} data-shell-part="sessionAdd">
-      <IconButton icon="plus" label={label} variant="ghost" onClick={onStart} {...tip(label)} />
+      <IconButton
+        icon="plus"
+        label={label}
+        variant="ghost"
+        onClick={onStart}
+        {...tip(where === undefined ? label : `${label}\n${where}`)}
+      />
       {menu === undefined ? null : <NewSessionChoice menu={menu} />}
     </div>
   );

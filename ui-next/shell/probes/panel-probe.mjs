@@ -1,7 +1,7 @@
-// Probes the shell's bottom panel against the design mock's, in WebKit and Chromium at 1440 x 900 and 1280 x 800 (decision A15).
+// Probes the shell's bottom panel against its pinned reading, in WebKit and Chromium at 1440 x 900 and 1280 x 800 (decision A15).
 // The panel is read on the fixture (fixture.tsx `?case=panel`: the real `Shell` and the real panel model over invented tools; `window.__panel` is the model a probe drives) and, for a tool that
-// a plugin registers after the window is up, on the host fixture (host-fixture.tsx `?panel=1`: the product's own `PluginHost`). The mock's reference is mock-panel.json, made by
-// mock-panel-measure.mjs from the mock's own panel (the host's five tools, no plugin screen open).
+// a plugin registers after the window is up, on the host fixture (host-fixture.tsx `?panel=1`: the product's own `PluginHost`). The reference is panel-reference.json: what this
+// probe read when a person last looked at its pictures and took them. RECORD=1 SHOTS=<dir> writes it again for the engines and viewports that are run.
 //
 //   node ui-next/shell/probes/panel-probe.mjs        builds the fixtures into temp dirs, serves them, probes them
 //
@@ -13,13 +13,13 @@
 // What it checks, per engine and viewport:
 //   geometry   the hidden panel, the open one with no session, with three sessions, with one session in each state, and with fourteen (the strip scrolls): the rectangle of the window, the top row,
 //              the frame, the splitter, the region, its header and body, the status bar and its toggle, every tool tab and the separator, the session strip, every session tab and each part of it
-//              (glyph, name, head, tail, scope, close control), the trailing action, the tab stops and the scroll state, against the mock within 1 px
+//              (glyph, name, head, tail, scope, close control), the trailing action, the tab stops and the scroll state, against the reference within 1 px
 //   shift      what opening the panel moves: the top row, the tab strip, the scope lane, the status bar and the toggle not at all, the frame (rail, sidebar, island) only in its height, by the region's
-//              height, as the mock's regions move; what a drag by the pointer moves: the same, by the drag's distance; and that closing puts everything back
+//              height; what a drag by the pointer moves: the same, by the drag's distance; and that closing puts everything back
 //   paint      the fill, edge, outline, colour, radius and cursor of the tool tabs, the session tabs, the close control, the `+`, Hide, the splitter (and its line) and the status bar's toggle, at rest,
 //              hovered and focused, exactly
-//   card       the session card on hover and on the keyboard's focus against the mock's (place, size, rows, words), the card of 40 facts clamped to the room, inside the window and scrolling, Escape
-//   facts      the roles, names, states and tab stops the mock's markup asserts, as the shell's markup asserts them; where they differ by design, the report says so
+//   card       the session card on hover and on the keyboard's focus against the reference (place, size, rows, words), the card of 40 facts clamped to the room, inside the window and scrolling, Escape
+//   facts      the roles, names, states and tab stops of the markup, against the reference
 //   keyboard   with real key presses: Tab reaches the status bar's toggle, Enter opens the panel and the focus goes to its tool on screen, the arrows move the focus and select nothing, Home, End,
 //              Enter and Space, Tab through the session strip, `+`, Hide and the body's own control and out, Hide, the toggle chord, the splitter's keys (16 and 64 px, the limits, the default),
 //              Delete and the close chord
@@ -47,10 +47,21 @@ import {
   serveFixtures,
   sleep,
 } from './harness.mjs';
-import { railChrome } from './lib.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const reference = JSON.parse(readFileSync(path.join(here, 'mock-panel.json'), 'utf8'));
+const REFERENCE = path.join(here, 'panel-reference.json');
+/** RECORD=1 writes what the page draws as the reference, for the engines and viewports that are run: only after a person has looked at the pictures of the run (SHOTS). */
+const RECORD = process.env.RECORD === '1';
+const reference = JSON.parse(readFileSync(REFERENCE, 'utf8'));
+/** The pinned reading at `keys`, which is `got` itself while the reference is recorded. */
+function pinned(keys, got) {
+  if (RECORD) {
+    let at = reference;
+    for (const key of keys.slice(0, -1)) at = at[key] ??= {};
+    at[keys.at(-1)] = JSON.parse(JSON.stringify(got));
+  }
+  return keys.reduce((at, key) => at?.[key], reference);
+}
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(NATIVE_VIEWPORTS).join(',')).split(',');
 const SHOTS = process.env.SHOTS;
@@ -80,7 +91,7 @@ const hostUrl = (origin, query = '') =>
   `${origin}/shell/probes/host-fixture.html?panel=1${query === '' ? '' : `&${query}`}`;
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// The shell's side of the mock's reading (mock-panel-measure.mjs, READ): the same names, from the shell's own markup.
+// The reading of a scenario.
 const READ = () => {
   const r2 = (v) => Math.round(v * 100) / 100;
   const rect = (el) => {
@@ -104,7 +115,7 @@ const READ = () => {
   const add = part('sessionAdd');
   const actions = part('panelActions');
   const state = (item) => {
-    const value = part('sessionLead', item)?.getAttribute('data-state') ?? null;
+    const value = part('sessionState', item)?.getAttribute('data-state') ?? null;
     return value === 'ended' ? 'exited' : value === 'starting' ? 'connecting' : value;
   };
   return {
@@ -172,166 +183,39 @@ const READ = () => {
 const delta = (a, b) => a.map((value, index) => Math.round(Math.abs(value - b[index]) * 100) / 100);
 
 /**
- * The differences between the mock's reading and the shell's, as strings, and the largest in px. What the shell has not built (the mock's maximize and options buttons, its `▾` beside `+`, `expired`) is
- * named where it is left out. `tolerance` is 1 px, as every probe of the shell has it.
+ * The differences between the pinned reading and this one, as strings, and the largest in px: a rectangle within `tolerance` (1 px, as every probe of the shell has it) per component, and everything else the same.
  */
-function compareReading(mock, shell, where, { tolerance = 1, scenario }) {
+function compareReading(want, got, tolerance = 1) {
   const problems = [];
   let worst = 0;
-  const near = (name, a, b, keys = [0, 1, 2, 3]) => {
-    if (a === null || a === undefined) return;
-    if (b === null || b === undefined) {
-      problems.push(`${name}: the shell does not draw it`);
-      return;
-    }
-    for (const k of keys) {
-      const d = Math.round(Math.abs(a[k] - b[k]) * 100) / 100;
+  const walk = (name, a, b) => {
+    if (typeof a === 'number' && typeof b === 'number') {
+      const d = Math.round(Math.abs(a - b) * 100) / 100;
       worst = Math.max(worst, d);
-      if (d > tolerance)
-        problems.push(`${name}[${'xywh'[k]}]: mock ${a[k]} shell ${b[k]} (off by ${d})`);
-    }
-  };
-  for (const name of ['window', 'topRow', 'frame', 'statusBar', 'toggle', 'toggleSvg'])
-    near(name, mock[name], shell[name]);
-  if (mock.gridRows !== shell.gridRows)
-    problems.push(`the window's rows: mock ${mock.gridRows} shell ${shell.gridRows}`);
-  if (mock.panelState !== shell.panelState)
-    problems.push(`the panel is ${shell.panelState}, the mock's is ${mock.panelState}`);
-  if (scenario === 'hidden') {
-    // The mock keeps the splitter in the grid of a hidden panel; the shell draws none and the gutter is the grid's own 5 px row, so what is compared is where the frame ends.
-    if (shell.handle !== null) problems.push('a hidden panel draws a splitter');
-    if (shell.panel !== null) problems.push('a hidden panel has a rectangle');
-    if (
-      mock.handle !== null &&
-      shell.frame !== null &&
-      Math.abs(mock.handle[1] - (shell.frame[1] + shell.frame[3])) > tolerance
-    )
-      problems.push(
-        `the gutter under the frame: mock y ${mock.handle[1]}, the frame ends at ${shell.frame[1] + shell.frame[3]}`,
+      if (d > tolerance) problems.push(`${name}: pinned ${a} drawn ${b} (off by ${d})`);
+    } else if (Array.isArray(a) && Array.isArray(b)) {
+      const rectangle = a.length === 4 && a.every((side) => typeof side === 'number');
+      if (a.length !== b.length)
+        problems.push(`${name}: pinned ${a.length} of them, drawn ${b.length}`);
+      a.slice(0, b.length).forEach((one, index) =>
+        walk(
+          rectangle ? `${name}[${'xywh'[index]}]` : `${name} ${String(index + 1)}`,
+          one,
+          b[index],
+        ),
       );
-    for (const problem of problems) fail(`geometry ${where}`, problem);
-    return { worst, problems: problems.length };
-  }
-  for (const name of ['handle', 'panel', 'header', 'body']) near(name, mock[name], shell[name]);
-  // The tool tabs: the same five, each at the mock's place and width.
-  const mockTools = mock.toolTabs;
-  const shellTools = shell.toolTabs;
-  // The two strips keep 4 px above and below their faces inside their clip, so a focus ring is whole (#1569): 36 px about the mock's 28 px.
-  const gutter = (rectangle) =>
-    rectangle && [rectangle[0], rectangle[1] - 4, rectangle[2], rectangle[3] + 8];
-  near('tool strip', gutter(mockTools.list), shellTools.list);
-  if (mockTools.tabs.length !== shellTools.tabs.length)
-    problems.push(`tool tabs: mock ${mockTools.tabs.length} shell ${shellTools.tabs.length}`);
-  mockTools.tabs.forEach((rectangle, index) =>
-    near(`tool tab ${index + 1}`, rectangle, shellTools.tabs[index]),
-  );
-  near('separator', mockTools.separator, shellTools.separator);
-  if (mockTools.first !== null && shellTools.first !== null) {
-    near('first tool tab glyph', mockTools.first.lead, shellTools.first.lead);
-    near('first tool tab label', mockTools.first.label, shellTools.first.label);
-  }
-  // The session strip.
-  const mockSessions = mock.sessions;
-  const shellSessions = shell.sessions;
-  // An empty box holds no strip, and so no gutter.
-  near(
-    'session box',
-    scenario === 'empty' ? mockSessions.box : gutter(mockSessions.box),
-    shellSessions.box,
-    [0, 1, 3],
-  );
-  if (mockSessions.list !== null)
-    near('session list', gutter(mockSessions.list), shellSessions.list, [0, 1, 3]);
-  // In the `states` scenario the mock has a fourth session, `expired` (a session of the last run: a restored session is `ended` here), and the strip after it differs; what is compared there is
-  // each of the first three tabs.
-  const complete = scenario !== 'states';
-  // The session strip is as wide as what the header leaves it: the shell has one trailing action where the mock has three and no `▾` after the `+`, so where the strip fills its room it has that much
-  // more (the mock's width of those two groups less the shell's), and the `+` after it is that much further.
-  const room =
-    mock.actions.group[2] -
-    (shell.actions.group?.[2] ?? 0) +
-    (mockSessions.add === null ? 0 : mockSessions.add[2] - (shellSessions.add?.[2] ?? 0));
-  // The `+` is the first button of the mock's add group (the `▾` after it opens a menu of targets, which is not built).
-  const plus = mockSessions.addButtons[0];
-  if (complete && plus !== undefined)
-    near(
-      '+',
-      [plus[0] + (scenario === 'many' ? room : 0), plus[1], plus[2], plus[3]],
-      shellSessions.addButtons[0],
-    );
-  if (complete && mock.sessions.selected !== shell.sessions.selected)
-    problems.push(
-      `selected session: mock ${mock.sessions.selected} shell ${shell.sessions.selected}`,
-    );
-  // The tabs: at the mock's place, in the mock's order. The mock's `expired` tab (a session of the last run) is not built: a restored one is `ended`, and the tabs after it are compared in size only.
-  const wanted = mockSessions.items.filter((item) => item.state !== 'expired');
-  if (wanted.length > shellSessions.items.length)
-    problems.push(`session tabs: mock ${wanted.length} shell ${shellSessions.items.length}`);
-  wanted.slice(0, shellSessions.items.length).forEach((item, index) => {
-    const got = shellSessions.items[index];
-    const name = `session ${index + 1}`;
-    for (const key of [
-      'item',
-      'tab',
-      'lead',
-      'leadSvg',
-      'label',
-      'head',
-      'tail',
-      'scope',
-      'close',
-      'closeSvg',
-    ]) {
-      if (item[key] === null && got[key] !== null)
-        problems.push(`${name} ${key}: the shell draws one, the mock's has none`);
-      else near(`${name} ${key}`, item[key], got[key]);
-    }
-    if (item.state !== got.state && !(item.state === 'exited' && got.state === 'exited'))
-      problems.push(`${name} state: mock ${item.state} shell ${got.state}`);
-  });
-  // The trailing action: the mock's last button is Hide (the maximize and options buttons before it are not built).
-  near('Hide', mock.actions.buttons.at(-1), shell.actions.buttons.at(-1));
-  // The tab stops: one per strip, on the same index.
-  if (JSON.stringify(mock.stops.toolTabs) !== JSON.stringify(shell.stops.toolTabs))
-    problems.push(
-      `tool tab stops: mock ${JSON.stringify(mock.stops.toolTabs)} shell ${JSON.stringify(shell.stops.toolTabs)}`,
-    );
-  if (
-    complete &&
-    mock.stops.sessionTabs.length > 0 &&
-    JSON.stringify(wanted.map((item) => (item.selected ? 0 : -1))) !==
-      JSON.stringify(shell.stops.sessionTabs.slice(0, wanted.length))
-  )
-    problems.push(
-      `session tab stops: mock ${JSON.stringify(mock.stops.sessionTabs)} shell ${JSON.stringify(shell.stops.sessionTabs)}`,
-    );
-  // The scroll state of the strips. The mock has no list of all sessions: its button (28 px and the 4 px gap) takes its room from a strip that scrolls.
-  const LIST_BUTTON = 32;
-  for (const [key, label] of complete
-    ? [
-        ['list', 'sessions'],
-        ['tools', 'tools'],
-      ]
-    : [['tools', 'tools']]) {
-    for (const part of ['left', 'width', 'client']) {
-      const a =
-        mock.scroll[key]?.[part] === undefined
-          ? undefined
-          : mock.scroll[key][part] +
-            (key === 'list' && part === 'client' && scenario === 'many' ? room - LIST_BUTTON : 0);
-      const b = shell.scroll[key]?.[part];
-      if (a === undefined || b === undefined || b === null) continue;
-      const d = Math.abs(a - b);
-      worst = Math.max(worst, d);
-      if (d > tolerance) problems.push(`scroll ${label}.${part}: mock ${a} shell ${b}`);
-    }
-  }
-  for (const problem of problems) fail(`geometry ${where}`, problem);
-  return { worst, problems: problems.length };
+    } else if (a !== null && b !== null && typeof a === 'object' && typeof b === 'object') {
+      for (const key of new Set([...Object.keys(a), ...Object.keys(b)]))
+        walk(name === '' ? key : `${name} ${key}`, a[key] ?? null, b[key] ?? null);
+    } else if (a !== b)
+      problems.push(`${name}: pinned ${JSON.stringify(a)} drawn ${JSON.stringify(b)}`);
+  };
+  walk('', want, got);
+  return { worst, problems };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
-/** What the probe does to the model, as the mock's measurement does to the mock (mock-panel-measure.mjs, OPEN): sessions named, then settled. */
+/** What the probe does to the model, sessions named, then settled. */
 const OPEN = ({ names, states = [], settle = 600 }) => {
   const store = window.__panel;
   const ids = names.map((title, index) => {
@@ -353,8 +237,7 @@ const names = (count) =>
   Array.from({ length: count }, (_, i) => `session-${String(i + 1).padStart(2, '0')}`);
 
 /**
- * The sessions of the twins scenarios, in the host's Logs tool of the fixture: one title (`cart-api`) in each scope given, opened by acme in the state given (the mock's measurement opens the same three, ended by Stop:
- * mock-panel-measure.mjs, scenario `twins`).
+ * The sessions of the twins scenarios, in the host's Logs tool of the fixture: one title (`cart-api`) in each scope given, opened by acme in the state given.
  */
 const TWINS_SETUP = ({ scopes, titles = [], state = 'running' }) => {
   const store = window.__panel;
@@ -372,18 +255,10 @@ const TWINS_SETUP = ({ scopes, titles = [], state = 'running' }) => {
   });
 };
 
-/** Each scenario in a fresh page, with the mock's font; returns the reading. */
+/** Each scenario in a fresh page, with one font; returns the reading. */
 async function scenario(browser, viewport, origin, name) {
   const { page, context, errors } = await open(browser, fixtureUrl(origin), viewport);
   await normalizeFont(page, { rootVar: '--ov-font-ui' });
-  // The mock still calls the fourth tool Operations: its word is put there so that every place after it is read against the mock's. The name the shell gives it is asserted by the keys and the late-plugin checks.
-  await page.evaluate(() => {
-    for (const node of [
-      ...document.querySelectorAll('[role="tablist"][aria-label="Panel tools"] [role="tab"] span'),
-    ].flatMap((span) => [...span.childNodes])) {
-      if (node.nodeValue === 'Activity') node.nodeValue = 'Operations';
-    }
-  });
   await sleep(250);
   if (name !== 'hidden') {
     await page.evaluate(
@@ -408,7 +283,7 @@ async function scenario(browser, viewport, origin, name) {
     });
   if (name === 'many') {
     await page.evaluate(OPEN, { names: names(14), settle: 900 });
-    // The shell shows the tab that was selected (it scrolls it into view); the mock leaves the strip at its start. The probe puts the strip at its start to read both alike.
+    // The shell shows the tab that was selected (it scrolls it into view); the probe puts the strip at its start, where every tab before the edge is read.
     await page.evaluate(() => {
       document.querySelector('[data-shell-part="sessionTabs"]').scrollLeft = 0;
     });
@@ -424,24 +299,25 @@ async function geometry(browser, engine, viewportName, viewport, origin) {
   for (const name of ['hidden', 'empty', 'sessions', 'states', 'many']) {
     const where = `${engine} ${viewportName} ${name}`;
     const { page, context, errors, reading } = await scenario(browser, viewport, origin, name);
-    const mock = reference.data[engine][viewportName][name];
-    const result = compareReading(mock, reading, where, { scenario: name });
+    const result = compareReading(pinned(['data', engine, viewportName, name], reading), reading);
+    for (const problem of result.problems) fail(`geometry ${where}`, problem);
     report.geometry[where] = {
       worst: result.worst,
-      problems: result.problems,
+      problems: result.problems.length,
       scroll: reading.scroll,
     };
     for (const error of errors) fail(`errors ${where}`, error);
-    if (SHOTS && name === 'sessions')
-      await page.screenshot({ path: path.join(SHOTS, `panel-${engine}-${viewportName}.png`) });
+    if (SHOTS)
+      await page.screenshot({
+        path: path.join(SHOTS, `panel-${name}-${engine}-${viewportName}.png`),
+      });
     await context.close();
   }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// The scope of a session tab (P1b-3d, TI1; the mock's `labelParts`, shell-panel.js:207-221): drawn ONLY when two open sessions of the tool share a title and have another scope. Two readings.
-//   twins        against the mock: three sessions of one title (`cart-api`, scopes north-yard, south-yard, north-yard), all ended, the Logs tool on screen: every tab and every part of it (the scope among them, and the
-//                third's ordinal, which the mock draws in the tail) within 1 px of the mock's, and the words each part says (mock-panel-measure.mjs, scenario `twins`: ui-next/shell/probes/mock-panel.json)
+// The scope of a session tab (P1b-3d, TI1): drawn ONLY when two open sessions of the tool share a title and have another scope. Two readings.
+//   twins        against the reference: three sessions of one title (`cart-api`, scopes north-yard, south-yard, north-yard), all ended, the Logs tool on screen: every tab, every part of it and its words
 //   twin-rules   the rule on the shell's own markup, in one window: a session alone draws no scope, and its name is its title; a second of another scope makes both draw theirs, with the name and the scope kept
 //                apart in the DOM by a space the layout does not draw; a third of the first scope is told by its ordinal; the names of the tabs are never alike; and when the twins close the tab that is left draws none
 
@@ -458,88 +334,28 @@ const TABS = () =>
     };
   });
 
-/** The words each part of a tab says, for the tabs' text to be compared with the mock's (the mock's `texts`). */
+/** The words each part of a tab says, for the tabs' text to be compared. */
 const TAB_WORDS = () =>
   [...document.querySelectorAll('[data-shell-part="sessionTab"]')].map((item) => {
     const words = (name) => item.querySelector(`[data-shell-part="${name}"]`)?.textContent ?? null;
     return { head: words('sessionHead'), tail: words('sessionTail'), scope: words('sessionScope') };
   });
 
-/** Each tab of the shell against the mock's, part by part, within 1 px. Returns the largest difference. */
-function compareTabs(mockItems, shellItems, where, tolerance = 1) {
-  let worst = 0;
-  if (shellItems.length !== mockItems.length)
-    fail(`twins ${where}`, `${shellItems.length} tabs, the mock draws ${mockItems.length}`);
-  mockItems.forEach((item, index) => {
-    const got = shellItems[index];
-    if (got === undefined) return;
-    const name = `session ${String(index + 1)}`;
-    for (const key of [
-      'item',
-      'tab',
-      'lead',
-      'leadSvg',
-      'label',
-      'head',
-      'tail',
-      'scope',
-      'close',
-      'closeSvg',
-    ]) {
-      const a = item[key];
-      const b = got[key];
-      if (a === null && b !== null)
-        fail(`twins ${where}`, `${name} ${key}: the shell draws one, the mock's has none`);
-      else if (a !== null && b === null)
-        fail(`twins ${where}`, `${name} ${key}: the shell does not draw it`);
-      else if (a !== null) {
-        for (const k of [0, 1, 2, 3]) {
-          const d = Math.round(Math.abs(a[k] - b[k]) * 100) / 100;
-          worst = Math.max(worst, d);
-          if (d > tolerance)
-            fail(
-              `twins ${where}`,
-              `${name} ${key}[${'xywh'[k]}]: mock ${a[k]} shell ${b[k]} (off by ${d})`,
-            );
-        }
-      }
-    }
-
-    if (item.state !== got.state)
-      fail(`twins ${where}`, `${name} state: mock ${item.state} shell ${got.state}`);
-    if (item.selected !== got.selected)
-      fail(
-        `twins ${where}`,
-        `${name} selected: mock ${String(item.selected)} shell ${String(got.selected)}`,
-      );
-  });
-  return worst;
-}
-
 async function twins(browser, engine, viewportName, viewport, origin) {
   const where = `${engine} ${viewportName}`;
   const { page, context, errors, reading } = await scenario(browser, viewport, origin, 'twins');
-  const mock = reference.data[engine][viewportName].twins;
-  if (mock === undefined)
-    fail(
-      `twins ${where}`,
-      'the pinned reference has no `twins` scenario (mock-panel-measure.mjs, SCENARIO=twins)',
-    );
-  else {
-    const worst = compareTabs(mock.sessions.items, reading.sessions.items, where);
-    const words = await page.evaluate(TAB_WORDS);
-    mock.sessions.items.forEach((item, index) => {
-      for (const part of ['head', 'tail', 'scope']) {
-        const said = item.texts?.[part] ?? null;
-        if (said !== ((words[index]?.[part] ?? null)?.trim() ?? null))
-          fail(
-            `twins ${where}`,
-            `session ${String(index + 1)} ${part} says ${JSON.stringify(words[index]?.[part] ?? null)}, the mock's says ${JSON.stringify(said)}`,
-          );
-      }
-    });
-    report.twins[where] = { worst, tabs: reading.sessions.items.map((item) => item.item), words };
-  }
+  const words = await page.evaluate(TAB_WORDS);
+  const tabs = reading.sessions.items.map((item, index) => ({ ...item, words: words[index] }));
+  const result = compareReading(
+    pinned(['data', engine, viewportName, 'twins'], { session: tabs }),
+    { session: tabs },
+  );
+  for (const problem of result.problems) fail(`twins ${where}`, problem);
+  report.twins[where] = {
+    worst: result.worst,
+    tabs: reading.sessions.items.map((item) => item.item),
+    words,
+  };
   if (SHOTS && engine === 'webkit')
     await page.screenshot({ path: path.join(SHOTS, `twins-${engine}-${viewportName}.png`) });
   for (const error of errors) fail(`errors twins ${where}`, error);
@@ -744,7 +560,7 @@ async function twinRules(browser, engine, viewportName, viewport, origin) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// What the window's regions do when the panel opens or is resized (mock-panel-measure.mjs, REGIONS): the same names, from the shell's markup.
+// What the window's regions do when the panel opens or is resized
 const REGIONS = () => {
   const r2 = (v) => Math.round(v * 100) / 100;
   const rect = (el) => {
@@ -773,7 +589,7 @@ const REGIONS = () => {
 };
 
 /** The regions that do not move at all when the panel opens or is resized, and the ones that lose the panel's height and nothing else (the frame: rail, sidebar, island and its page). */
-const STILL = ['topbar', 'tabstrip', 'scroller', 'lane', 'statusbar', 'toggle'];
+const STILL = ['topbar', 'tabstrip', 'scroller', 'lane', 'statusbar'];
 const SHRINKS = ['rail', 'sidebar', 'island', 'mainscroll'];
 
 /** What a change did to the regions: the ones that must not move, and the ones that lose `by` px of height (a negative `by`: gain it). Returns the largest stray distance. */
@@ -823,7 +639,7 @@ async function drag(page, dy, steps = 12) {
 }
 
 async function shift(browser, engine, viewportName, viewport, origin) {
-  // The mock is the native window, with its safe area for the window controls: a browser has none (#895).
+  // The native window has a safe area for the window controls: a browser has none (#895).
   const where = `${engine} ${viewportName}`;
   const { page, context, errors } = await open(browser, fixtureUrl(origin), viewport, {
     native: true,
@@ -840,50 +656,33 @@ async function shift(browser, engine, viewportName, viewport, origin) {
       content: '[data-shell-region="sidebar"] { position: relative; top: 3px; }',
     });
   const after = await page.evaluate(REGIONS);
-  // Against the mock: where each region is before and after (the mock's own measurement of the same).
-  const mock = reference.shift[engine][viewportName];
-  // The rail's track is wider than the mock's (#1013), and the tab faces and their strip are 32 px about the mock's 28 px centre line (#1816).
-  const chrome = await railChrome(page);
-  const shipped = (region, rectangle) => {
-    if (rectangle === null) return null;
-    const [x, y, w, h] = rectangle;
-    if (region === 'tabstrip' || region === 'scroller') return [x, y - 2, w, h + 4];
-    if (region === 'sidebar') return [x + chrome, y, w, h];
-    return ['island', 'mainscroll'].includes(region) ? [x + chrome, y, w - chrome, h] : rectangle;
-  };
-  let worst = 0;
-  for (const [region, entry] of Object.entries(mock)) {
-    for (const [label, a, b] of [
-      ['before', entry.before, before[region]],
-      ['after', entry.after, after[region]],
-    ]) {
-      // The page fills the baseline island; scope shares the top row's vertical bounds, not the baseline's page width. movedBy checks that its entire box stays put.
-      const target = shipped(
-        region === 'mainscroll' ? 'island' : region,
-        region === 'mainscroll' ? mock.island[label] : region === 'lane' ? mock.topbar[label] : a,
-      );
-      // The mock's tab strip also holds its new-tab button; compare the strip's place and height here.
-      const keys = region === 'lane' ? [1, 3] : region === 'tabstrip' ? [0, 1, 3] : [0, 1, 2, 3];
-      const d =
-        target === null || b === null ? 999 : Math.max(...keys.map((k) => delta(target, b)[k]));
-      worst = Math.max(worst, d);
-      if (d > 1)
-        fail(
-          `shift ${where}`,
-          `${region} ${label}: wanted ${JSON.stringify(target)} shell ${JSON.stringify(b)}`,
-        );
-    }
-  }
+  // Where each region is before and after.
+  const regions = { before, after };
+  const { worst, problems } = compareReading(
+    pinned(['shift', engine, viewportName], regions),
+    regions,
+  );
+  for (const problem of problems) fail(`shift ${where}`, problem);
 
   // Opening: the panel's height comes out of the frame's, and nothing above it, beside it or below it moves.
   const height = after.panel[3];
   const opened = movedBy(before, after, height, where, 'opening');
-  // The splitter sits on the frame's bottom edge and the panel starts 5 px under it: the region is where the mock puts it.
+  // The splitter sits on the frame's bottom edge and the panel starts 5 px under it: the region is where the grid puts it.
   const gutter = Math.abs(after.island[1] + after.island[3] + 5 - after.panel[1]);
   if (gutter > 0.01)
     fail(
       `shift ${where}`,
       `the panel is not 5 px under the island: ${JSON.stringify(after.island)} then ${JSON.stringify(after.panel)}`,
+    );
+  // The word that opens the panel gives its place to the toggle that hides it: the same start and the same middle.
+  const middle = ([, y, , h]) => y + h / 2;
+  if (
+    Math.abs(before.toggle[0] - after.toggle[0]) > 0.5 ||
+    Math.abs(middle(before.toggle) - middle(after.toggle)) > 0.5
+  )
+    fail(
+      `shift ${where}`,
+      `the toggle is not where the word was: ${JSON.stringify(before.toggle)} then ${JSON.stringify(after.toggle)}`,
     );
   // Resizing with the pointer: up 80 px grows the panel by 80 and takes 80 px from the frame, nothing else moves; then down 50.
   await drag(page, -80);
@@ -918,18 +717,13 @@ async function shift(browser, engine, viewportName, viewport, origin) {
       );
   }
   void back;
-  report.shift[where] = {
-    opened,
-    panelHeight: height,
-    drag: { up, down },
-    worstAgainstMock: worst,
-  };
+  report.shift[where] = { opened, panelHeight: height, drag: { up, down }, worst };
   for (const error of errors) fail(`errors shift ${where}`, error);
   await context.close();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// The paint of a part in its states, read as the mock's reading is (mock-panel-measure.mjs, PAINT).
+// The paint of a part in its states, in rest, hover and focus.
 const PAINT = (el) => {
   const cs = getComputedStyle(el);
   const edge =
@@ -1055,28 +849,13 @@ async function readParts(page, names_) {
   return out;
 }
 
-/** What a recorded difference is in the paint of a part: the shell's markup is not the mock's in these members, and each says why. Nothing else is excused. */
-const PAINT_KNOWN = [
-  // The mock's close control has a transparent 1 px border (the same box) and is a button the keyboard can focus; the shell's has no border and is the pointer's (the keyboard closes with Delete), so the ring a script focus draws is the browser's.
-  { name: 'sessionClose', test: /^paint\.(border|edge|outline)/ },
-];
-
 async function paint(browser, engine, viewportName, viewport, origin) {
   const where = `${engine} ${viewportName}`;
   const mine = {};
-  let muted;
   // The sessions page: every part but the toggle of a hidden panel.
   {
     const { page, context } = await scenario(browser, viewport, origin, 'sessions');
     Object.assign(mine, await readParts(page, Object.keys(PARTS)));
-    muted = await page.evaluate(() => {
-      const el = document.createElement('i');
-      el.style.color = 'var(--ov-fg-muted)';
-      document.body.append(el);
-      const color = getComputedStyle(el).color;
-      el.remove();
-      return color;
-    });
     await context.close();
   }
   // The toggle of a hidden panel.
@@ -1087,15 +866,7 @@ async function paint(browser, engine, viewportName, viewport, origin) {
   }
 
   report.paint[where] = mine;
-  const mock = reference.states[engine][viewportName];
-  const selected = mock.sessionSelected.rest;
-  const shippedPaint = {
-    sessionSelected: {
-      [selected.backgroundColor]: 'rgba(0, 0, 0, 0)',
-      [selected.edge]: 'rgba(0, 0, 0, 0)',
-    },
-    sessionOther: { [mock.sessionOther.rest.color]: muted },
-  };
+  const want = pinned(['states', engine, viewportName], mine);
   for (const [name, byState] of Object.entries(mine)) {
     if (byState === null) {
       fail(`paint ${where}`, `${name}: the shell does not draw it`);
@@ -1103,16 +874,8 @@ async function paint(browser, engine, viewportName, viewport, origin) {
     }
 
     for (const [state, entry] of Object.entries(byState)) {
-      const measured = mock[name]?.[state];
-      if (measured === undefined || measured === null) continue;
-      // The session on screen is underlined and has no fill or edge, and the others are muted (#1816), where the mock fills and edges the one and writes all in the text colour.
-      const wanted =
-        shippedPaint[name] === undefined
-          ? measured
-          : JSON.parse(
-              JSON.stringify(measured),
-              (key, value) => shippedPaint[name][value] ?? value,
-            );
+      const wanted = want[name]?.[state];
+      if (wanted === undefined || wanted === null) continue;
       const label = `paint ${where} ${name} ${state}`;
       if (state === 'hover' && !entry.matches.hover) fail(label, 'not really hovered');
       if (state === 'focus' && !(entry.matches.focus && entry.matches.focusVisible))
@@ -1129,13 +892,8 @@ async function paint(browser, engine, viewportName, viewport, origin) {
             a.style === 'none'
           )
             continue;
-          // The shell keeps the arrow cursor on its buttons, as its tab strip and rail do (the mock's are `pointer`); the splitter's `row-resize` is what is compared.
-          else if (key === 'cursor' && name !== 'handle') continue;
-          else if (
-            b?.[key] !== value &&
-            !PAINT_KNOWN.some((known) => known.name === name && known.test.test(`${at}.${key}`))
-          )
-            fail(label, `${at}.${key}: mock ${value} shell ${b?.[key]}`);
+          else if (b?.[key] !== value)
+            fail(label, `${at}.${key}: pinned ${value} drawn ${b?.[key]}`);
         }
       };
       same(wanted, entry, 'paint');
@@ -1144,7 +902,7 @@ async function paint(browser, engine, viewportName, viewport, origin) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// The session card (SCD1): the surface the kit's hover card draws, around the content the shell gives it, at the places the mock has it.
+// The session card (SCD1): the surface the kit's hover card draws, around the content the shell gives it, at the places of the reference.
 const CARD = () => {
   const r2 = (v) => Math.round(v * 100) / 100;
   const rect = (el) => {
@@ -1182,57 +940,24 @@ const CARD = () => {
 };
 
 /**
- * The card on hover of the first session and on the keyboard's focus of the third, against the mock's, and a card with more to say than the window has room for: it is clamped to the room, stays inside
- * the window and scrolls. The shell has no key hint on a card the keyboard opened (the mock's third line: "Down Arrow: reach its actions, Esc: close"), so the keyboard card's height is the mock's less that line.
+ * The card on hover of the first session and on the keyboard's focus of the third, against the reference, and a card with more to say than the window has room for: it is clamped to the room, stays inside
+ * the window and scrolls.
  */
 async function card(browser, engine, viewportName, viewport, origin) {
   const where = `${engine} ${viewportName}`;
   const { page, context, errors } = await scenario(browser, viewport, origin, 'sessions');
   const tabs = '[data-shell-part="sessionTab"] [role=tab]';
-  const mock = reference.data[engine][viewportName].card;
-  const compare = (kind, got, wanted, { height }) => {
+  const compare = (kind, got) => {
     if (got === null) {
       fail(`card ${where} ${kind}`, 'no card opened');
       return;
     }
 
-    const near = (name, a, b, keys = [0, 1, 2, 3]) => {
-      if (a === null || b === null)
-        return fail(
-          `card ${where} ${kind}`,
-          `${name}: mock ${JSON.stringify(a)} shell ${JSON.stringify(b)}`,
-        );
-      for (const k of keys) {
-        const d = Math.round(Math.abs(a[k] - b[k]) * 100) / 100;
-        if (d > 1)
-          fail(
-            `card ${where} ${kind}`,
-            `${name}[${'xywh'[k]}]: mock ${a[k]} shell ${b[k]} (off by ${d})`,
-          );
-      }
-    };
-
-    if (got.placement !== wanted.placement)
-      fail(`card ${where} ${kind}`, `placement: mock ${wanted.placement} shell ${got.placement}`);
-    near('card', wanted.card, got.card, height ? [0, 1, 2, 3] : [0, 1, 2]);
-    near('head', wanted.head, got.head);
-    near('head glyph', wanted.headSvg, got.headSvg);
-    near('facts', wanted.facts, got.facts);
-    wanted.rows.forEach((row, index) => near(`row ${index + 1}`, row, got.rows[index] ?? null));
-    wanted.labels.forEach((rectangle, index) =>
-      near(`label ${index + 1}`, rectangle, got.labels[index] ?? null),
+    const { problems } = compareReading(
+      pinned(['data', engine, viewportName, 'card', kind], got),
+      got,
     );
-    wanted.values.forEach((rectangle, index) =>
-      near(`value ${index + 1}`, rectangle, got.values[index] ?? null, [0, 1, 3]),
-    );
-    near('actions', wanted.actions, got.actions, [0, 1, 3]);
-    // The mock's Stop has a glyph of its own (the kit has none for it yet): the button's place and height are compared, not its width.
-    near('Stop', wanted.buttons[0], got.buttons[0] ?? null, [0, 1, 3]);
-    if (JSON.stringify(wanted.texts) !== JSON.stringify(got.texts))
-      fail(
-        `card ${where} ${kind}`,
-        `words: mock ${JSON.stringify(wanted.texts)} shell ${JSON.stringify(got.texts)}`,
-      );
+    for (const problem of problems) fail(`card ${where} ${kind}`, problem);
     if (!got.inside) fail(`card ${where} ${kind}`, 'the card is partly outside the window');
   };
 
@@ -1243,7 +968,7 @@ async function card(browser, engine, viewportName, viewport, origin) {
   const hover = await page.evaluate(CARD);
   if (SHOTS && engine === 'webkit')
     await page.screenshot({ path: path.join(SHOTS, `card-${engine}-${viewportName}.png`) });
-  compare('hover', hover, mock.hover, { height: true });
+  compare('hover', hover);
   await page.mouse.move(1, 1);
   await sleep(600);
   await page.evaluate(
@@ -1254,12 +979,7 @@ async function card(browser, engine, viewportName, viewport, origin) {
   await page.evaluate((selector) => document.querySelectorAll(selector)[2].focus(), tabs);
   await sleep(1000);
   const focus = await page.evaluate(CARD);
-  compare('focus', focus, mock.focus, { height: false });
-  if (focus !== null && mock.focus.card[3] - focus.card[3] < 10)
-    fail(
-      `card ${where} focus`,
-      `the mock's keyboard card has a key hint line the shell's has not, and the shell's is ${focus.card[3]} px against the mock's ${mock.focus.card[3]}: the difference is gone, so is this note`,
-    );
+  compare('focus', focus);
   report.card[where] = { hover, focus };
   // Escape closes it.
   await page.keyboard.press('Escape');
@@ -1339,7 +1059,7 @@ async function card(browser, engine, viewportName, viewport, origin) {
   await context.close();
 }
 // ---------------------------------------------------------------------------------------------------------------------------
-// What the mock's markup asserts (mock-panel-measure.mjs, FACTS), as the shell's markup asserts it.
+// What the markup asserts.
 const FACTS = () => {
   const attrs = (el, names) =>
     el ? Object.fromEntries(names.map((n) => [n, el.getAttribute(n)])) : null;
@@ -1427,20 +1147,8 @@ const FACTS = () => {
   };
 };
 
-/** Where the shell's markup is not the mock's, and why: each is listed in the report, none is excused silently. */
-const FACTS_KNOWN = [
-  'a closed panel draws no splitter (the mock keeps one, with aria-valuenow 0)',
-  'the panel header is not a group of its own: it would repeat the name of the region it sits in',
-  'the `+` is not in a group and there is no `▾` beside it (the targets menu is not built)',
-  'the trailing actions are a group "Panel actions" (the kit\'s roving group), not a toolbar, and have Maximize and Hide (options are not built), so Maximize is the stop and Hide is one arrow on',
-  'a session tab is named by the words it draws (its title, an ordinal, and its scope only when it tells twins apart) and by its state when it is not running ("stream-beta, ended"); the mock adds the target\'s detail and says "running" too',
-  'the panel is labelled by the session on screen, by the tool when it has none; the mock labels it by the tool',
-  'the close control of a session is hidden from the accessibility tree, as the document tab\'s is: the keyboard closes a session with Delete (the mock names it "Terminate session: ...")',
-];
-
 async function facts(browser, engine, viewport, origin) {
   const where = `${engine} 1440x900`;
-  const mock = reference.facts[engine] ?? reference.facts;
   const closed = await scenario(browser, viewport, origin, 'hidden');
   const hidden = await closed.page.evaluate(FACTS);
   await closed.context.close();
@@ -1448,79 +1156,21 @@ async function facts(browser, engine, viewport, origin) {
   const got = await open_.page.evaluate(FACTS);
   await open_.context.close();
   report.facts[where] = { hidden, open: got };
-  const same = (label, a, b) => {
-    for (const [key, value] of Object.entries(a ?? {}))
-      if (b?.[key] !== value)
-        fail(
-          `facts ${where}`,
-          `${label}.${key}: mock ${JSON.stringify(value)} shell ${JSON.stringify(b?.[key])}`,
-        );
-  };
-  same('toggle (closed)', mock.toggle.closed, hidden.toggle);
-  same('toggle (open)', mock.toggle.open, got.toggle);
-  const { 'aria-controls': _controls, ...handle } = mock.handle.open;
-  same('splitter', handle, got.handle);
+  const drawn = { hidden, open: got };
+  const { problems } = compareReading(pinned(['facts', engine], drawn), drawn);
+  for (const problem of problems) fail(`facts ${where}`, problem);
+  // What holds whatever was pinned: a tab controls the body, the body is labelled by a tab, the separator controls the region, and the close control of a session is neither a stop nor announced.
   if (got.handle?.controlsPanel !== true)
     fail(`facts ${where}`, 'the splitter does not control the panel region');
-  same('panel', { role: mock.panel.role, 'aria-label': mock.panel['aria-label'] }, got.panel);
-  same('tool tablist', mock.toolTablist, got.toolTablist);
-  same('session tablist', mock.sessionTablist.sessions, got.sessionTablist);
-  same(
-    '`+`',
-    {
-      'aria-label': mock.addGroup.buttons[0]['aria-label'],
-      tabindex: mock.addGroup.buttons[0].tabindex,
-    },
-    got.add?.[0],
-  );
-  same('Hide', { 'aria-label': mock.actions.buttons[1]['aria-label'] }, got.actions?.at(-1));
-  if (got.actions?.length !== 2)
-    fail(
-      `facts ${where}`,
-      `${String(got.actions?.length)} trailing actions, wanted Maximize and Hide`,
-    );
-  if (got.toolTabs.length !== mock.toolTabs.length)
-    fail(
-      `facts ${where}`,
-      `${got.toolTabs.length} tool tabs, the mock has ${mock.toolTabs.length}`,
-    );
-  mock.toolTabs.forEach((tab, index) => {
-    same(
-      `tool tab ${index + 1}`,
-      {
-        role: tab.role,
-        'aria-selected': tab['aria-selected'],
-        tabindex: tab.tabindex,
-        text: tab.text,
-      },
-      got.toolTabs[index],
-    );
-    if (got.toolTabs[index]?.controlsDeck !== true)
-      fail(`facts ${where}`, `tool tab ${index + 1} does not control the panel's body`);
-  });
-  if (got.sessionTabs.length !== mock.sessionTabs.length)
-    fail(
-      `facts ${where}`,
-      `${got.sessionTabs.length} session tabs, the mock has ${mock.sessionTabs.length}`,
-    );
-  mock.sessionTabs.forEach((tab, index) => {
-    same(
-      `session tab ${index + 1}`,
-      { role: tab.role, 'aria-selected': tab['aria-selected'], tabindex: tab.tabindex },
-      got.sessionTabs[index],
-    );
-    if (got.sessionTabs[index]?.controlsDeck !== true)
-      fail(`facts ${where}`, `session tab ${index + 1} does not control the panel's body`);
-    if (
-      got.sessionTabs[index]?.close?.['aria-hidden'] !== 'true' ||
-      got.sessionTabs[index]?.close?.tabindex !== '-1'
-    )
+  for (const [index, tab] of [...got.toolTabs, ...got.sessionTabs].entries())
+    if (tab.controlsDeck !== true)
+      fail(`facts ${where}`, `tab ${String(index + 1)} does not control the panel's body`);
+  for (const [index, tab] of got.sessionTabs.entries())
+    if (tab.close?.['aria-hidden'] !== 'true' || tab.close?.tabindex !== '-1')
       fail(
         `facts ${where}`,
-        `the close control of session tab ${index + 1} is a stop or is announced`,
+        `the close control of session tab ${String(index + 1)} is a stop or is announced`,
       );
-  });
-  same('body', { role: mock.body.role }, got.body);
   if (got.body?.labelledBy !== 'tab')
     fail(`facts ${where}`, `the body is labelled by ${String(got.body?.labelledBy)}, wanted a tab`);
 }
@@ -1597,7 +1247,7 @@ async function keyboard(browser, engine, viewportName, viewport, origin) {
     at,
   });
   let s = await state();
-  check('the panel is hidden and the toggle is not pressed', !s.open && s.pressed === 'false', s);
+  check('the panel is hidden and the toggle is not pressed', !s.open && s.pressed === null, s);
   // Back to an earlier stop of the panel, from wherever a press has put the keyboard.
   const backTo = async (part) => {
     for (let i = 0; i < 8 && (await focus()).part !== part; i += 1)
@@ -1731,7 +1381,7 @@ async function keyboard(browser, engine, viewportName, viewport, origin) {
   s = await state();
   check(
     'Hide hides the panel, unpresses the toggle and the focus goes to the page',
-    !s.open && s.pressed === 'false' && at.part === 'island',
+    !s.open && s.pressed === null && at.part === 'island',
     { s, at },
   );
   // 7. The chord, from the page and from the panel.
@@ -2133,7 +1783,7 @@ async function late(browser, engine, viewportName, viewport, origin) {
         `${where} closed`,
         `layout shift ${result.layoutShift} from ${result.shiftSources.join(', ')}`,
       );
-    await page.getByRole('button', { name: 'Panel', exact: true }).click();
+    await page.locator('[data-shell-part="panelToggle"]').click();
     await sleep(300);
     const tools = await page.evaluate(TOOLS);
     if (tools.join() !== 'Terminal*,Logs,Ports,Problems,Activity,Alpha streams,Beta streams')
@@ -2343,7 +1993,7 @@ const HELD = () => {
       id: item.getAttribute('data-tab-id'),
       name: tab?.getAttribute('aria-label') ?? null,
       state:
-        item.querySelector('[data-shell-part="sessionLead"]')?.getAttribute('data-state') ??
+        item.querySelector('[data-shell-part="sessionState"]')?.getAttribute('data-state') ??
         'running',
       selected: tab?.getAttribute('aria-selected') === 'true',
       rect: rect(item),
@@ -2510,7 +2160,7 @@ async function held(browser, engine, viewportName, viewport, origin) {
         where,
         'the held session is no longer the one on screen: a session that stays does not give its place to another',
       );
-    // (3) Nothing about its tab moved: the ended glyph is the same size as the tool's, and the label stays where it was.
+    // (3) Nothing about its tab moved. The mark of the end stands after the label, which gives it the room (18 px) and starts where it did.
     for (const key of ['rect', ...Object.keys(kept0.parts)]) {
       const a = key === 'rect' ? kept0.rect : kept0.parts[key];
       const b = key === 'rect' ? kept1.rect : kept1.parts[key];
@@ -2519,7 +2169,13 @@ async function held(browser, engine, viewportName, viewport, origin) {
           fail(where, `the held tab's ${key} was ${JSON.stringify(a)} and is ${JSON.stringify(b)}`);
         continue;
       }
-      const moved = Math.max(...a.map((value, index) => Math.abs(value - b[index])));
+      const moved = Math.max(
+        ...a.map((value, index) =>
+          key === 'label' && index === 2 && value - b[index] === 18
+            ? 0
+            : Math.abs(value - b[index]),
+        ),
+      );
       if (moved > 0.5)
         fail(
           where,
@@ -2723,7 +2379,7 @@ const PERTURBATIONS = {
   'session-gap': {
     css: '[data-shell-part="sessionLabel"] { margin-inline-start: 2px !important; }',
     sections: ['geometry'],
-    expected: /^geometry .* sessions: session 1 label\[x\]/,
+    expected: /^geometry .* sessions: sessions items 1 label\[x\]/,
   },
   toggle: {
     css: '[data-shell-part="panelToggle"] { margin-inline-start: 2px !important; }',
@@ -2733,12 +2389,9 @@ const PERTURBATIONS = {
   'tab-padding': {
     css: '[data-shell-part="panelTools"] [role=tab] { padding-inline: 13px !important; }',
     sections: ['geometry'],
-    expected: /^geometry .* (empty|sessions): tool tab 2\[x\]/,
+    expected: /^geometry .* (empty|sessions): toolTabs tabs 2\[x\]/,
   },
-  shift: {
-    sections: ['shift'],
-    expected: /^shift .*: (opening: sidebar|.*sidebar before|.*sidebar after)/,
-  },
+  shift: { sections: ['shift'], expected: /^shift .*: (opening: sidebar|after sidebar\[y\])/ },
   'root-write': { sections: ['drag'], expected: /^drag .*: \d+ writes to the document root/ },
   // A21: the held session's tab is not drawn after the unload, and nor is the tab of the session that had ended on its own (two controls: each hides ONE tab, so each trips only its own check); the held tab moves; the way
   // back to its resource is pressable while its plugin is off. Each is made in the page after the unload and must trip its own check.
@@ -2753,7 +2406,7 @@ const PERTURBATIONS = {
     expected: /^held .*: the tab of the session that had ended on its own is not in the strip/,
   },
   'held-moved': {
-    css: '[data-shell-part="sessionLead"][data-state="ended"] { margin-inline-end: 3px !important; }',
+    css: '[data-shell-part="sessionTab"]:has([data-shell-part="sessionState"]) [data-shell-part="sessionLead"] { margin-inline-end: 3px !important; }',
     sections: ['held'],
     expected: /^held .*: the held tab's (rect|lead|label|head|tail|scope|close) moved by/,
   },
@@ -2761,7 +2414,7 @@ const PERTURBATIONS = {
     sections: ['held'],
     expected: /^held .*: the button ".*" is not unavailable while the plugin is off/,
   },
-  // P1b-3d, the scope of a session tab (TI1): the twins' scope part is 3 px off the mock's; a tab with no twin draws a scope; the tab that is left when its twin closes still draws one; the name of a scoped tab
+  // P1b-3d, the scope of a session tab (TI1): the twins' scope part is 3 px off; a tab with no twin draws a scope; the tab that is left when its twin closes still draws one; the name of a scoped tab
   // leaves its scope out, which axe's `label-content-name-mismatch` must see (the finding of P1b-3c). Each trips only its own check.
   'twin-moved': {
     css: '[data-shell-part="sessionScope"] { margin-inline-start: 3px !important; }',
@@ -2831,9 +2484,7 @@ for (const engineName of engineNames) {
 
 production.server.close();
 development?.server.close();
-report.notes.push(
-  ...FACTS_KNOWN.map((line) => `the markup differs from the mock's, by design: ${line}`),
-);
+if (RECORD) writeFileSync(REFERENCE, `${JSON.stringify(reference)}\n`);
 if (process.env.REPORT) writeFileSync(process.env.REPORT, `${JSON.stringify(report, null, 2)}\n`);
 console.log(
   JSON.stringify(

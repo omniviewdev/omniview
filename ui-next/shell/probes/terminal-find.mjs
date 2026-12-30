@@ -1428,6 +1428,9 @@ export function createFindSections({ check, note, report, runAxe }) {
         'Clear',
         'Find',
         'Open link',
+        'Rename session…',
+        'Split terminal',
+        'Show a log beside',
         'New terminal here',
       ];
       const problems = [];
@@ -1453,11 +1456,13 @@ export function createFindSections({ check, note, report, runAxe }) {
         again?.items,
       );
       expect(
-        'the others are available, and Open link is not while no link is in view',
+        'the others are available, Open link is not while no link is in view, and Show a log beside is not while no log is open',
         again?.items
-          ?.filter((item) => item.label !== 'Copy' && item.label !== 'Open link')
+          ?.filter((item) => !['Copy', 'Open link', 'Show a log beside'].includes(item.label))
           .every((item) => !item.disabled) === true &&
-          again?.items?.find((item) => item.label === 'Open link')?.disabled === true,
+          ['Open link', 'Show a log beside'].every(
+            (label) => again?.items?.find((item) => item.label === label)?.disabled === true,
+          ),
         again?.items,
       );
       expect('the menu is named', again?.label === 'Terminal actions', again?.label);

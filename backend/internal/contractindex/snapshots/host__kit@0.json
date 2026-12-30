@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 84,
+  "revision": 85,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:6031dedffe0b9a2cf8baa9fa609cabc9d547d881837edbce62c75803e7a791f1",
+  "digest": "sha256:6b2a8a95de4a67a17c6b1ee181635005775ac425cc404c4fd5ad93dd1cf34feb",
   "items": [
     {
       "key": "export:AccessChip",
@@ -1806,8 +1806,16 @@
       "since": 0
     },
     {
+      "key": "export:LogViewOneRow",
+      "since": 85
+    },
+    {
       "key": "export:LogViewProps",
       "since": 0
+    },
+    {
+      "key": "export:LogViewRoom",
+      "since": 85
     },
     {
       "key": "export:LogViewRow",
@@ -10954,8 +10962,16 @@
       "since": 0
     },
     {
+      "key": "member:LogViewControls.showAsWritten",
+      "since": 85
+    },
+    {
       "key": "member:LogViewControls.sourceCounts",
       "since": 0
+    },
+    {
+      "key": "member:LogViewControls.stepMatch",
+      "since": 85
     },
     {
       "key": "member:LogViewControls.subscribe",
@@ -10972,6 +10988,34 @@
     {
       "key": "member:LogViewCopy.text",
       "since": 0
+    },
+    {
+      "key": "member:LogViewOneRow.end",
+      "since": 85
+    },
+    {
+      "key": "member:LogViewOneRow.keepsSources",
+      "since": 85
+    },
+    {
+      "key": "member:LogViewOneRow.readAs",
+      "since": 85
+    },
+    {
+      "key": "member:LogViewOneRow.room",
+      "since": 85
+    },
+    {
+      "key": "member:LogViewOneRow.start",
+      "since": 85
+    },
+    {
+      "key": "member:LogViewOneRow.status",
+      "since": 85
+    },
+    {
+      "key": "member:LogViewOneRow.tone",
+      "since": 85
     },
     {
       "key": "member:LogViewProps.controls",
@@ -11020,6 +11064,10 @@
     {
       "key": "member:LogViewProps.onSourcesChange",
       "since": 0
+    },
+    {
+      "key": "member:LogViewProps.oneRow",
+      "since": 85
     },
     {
       "key": "member:LogViewProps.readOptions",
@@ -11092,6 +11140,10 @@
     {
       "key": "member:LogViewRows.text",
       "since": 0
+    },
+    {
+      "key": "member:LogViewState.asWritten",
+      "since": 85
     },
     {
       "key": "member:LogViewState.drawn",

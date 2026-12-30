@@ -16,8 +16,7 @@
 // T3a (terminal-find.mjs, which has its own header): PART=find-a|find-b|find-c|find-d run the sections of find in the scrollback (find-open, find-count, find-keys, find-lazy, find-replay, find-idle, find-cap, find-axe), the context
 // menu (menu-open, menu-mouse, menu-axe) and the links in the output (links-tooltip, links-activate, links-axe); find-idle needs the development build, and every section waits for a state and never for a time.
 // Sections and their assertions (the name starts each line of a failure). PART=view: geometry, words, title, ended, start, keys, close, resize, size, bundle, paint, axe, screenreader, screenreader-cost. PART=data: hidden, idle, commits, flood, latency, memory, order. PART=reattach-a to f (the terminal channel's capability and stream, terminal-reattach.mjs and terminal-reattach-followups.mjs, which have their own headers: a terminal survives a reload of the page, against the probe's own host, terminal-host.mjs): reattach-slot, reattach-restore, reattach-exact; reattach-muted, reattach-modes, reattach-size; reattach-detached, reattach-lease, reattach-restart, reattach-tombstone, reattach-leave, reattach-axe; restore-open; reattach-takeback, reattach-takeback-guard, reattach-takeback-offline; reattach-reconnect, reattach-reconnect-gap, reattach-gone, reattach-reconnect-keys, reattach-reconnect-acks.
-//   geometry   (both viewports, both engines)  geometry.body / tools / button / screen / lane / rows / colors: the rectangles, sizes and colours of the mock's terminal body (mock-terminal.json: the mock measured in each engine at each
-//              viewport)
+//   geometry   (both viewports, both engines)  geometry.body / row / button / screen / rows / colors: the rectangles, sizes and colours of the terminal's body against terminal-reference.json (what the probe read when a person looked at its pictures; RECORD=1 writes it), within 1 px
 //   words      the empty state and its layout at normal and minimum panel height, the toolbar and its names, the input's name and hint, the lane for a running, ended and failed session, the exit line written into the transcript
 //   title      the session's tab is called by the shell the host says it started, zsh and bash, and not Terminal; the tool's tab and the emulator's input (title.shell)
 //   ended      how a process ended, from the host's typed CLOSE: the lane's words and note, the last muted line of the transcript and the tab's state, for an exit with its code and a program that kept the terminal open (ended.code), a signal and a core dump
@@ -85,7 +84,9 @@ import { createWhereSections, WHERE_CONTROLS, WHERE_PARTS } from './terminal-whe
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
-const REF = JSON.parse(readFileSync(path.join(here, 'mock-terminal.json'), 'utf8'));
+const REFERENCE = path.join(here, 'terminal-reference.json');
+const REF = JSON.parse(readFileSync(REFERENCE, 'utf8'));
+const RECORD = process.env.RECORD === '1';
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const VIEWPORTS = Object.fromEntries(
   (process.env.VIEWPORTS ?? '1440x900,1280x800')
@@ -121,12 +122,12 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  */
 const CONTROLS = {
   'lane-border': {
-    assertion: 'geometry.lane',
+    assertion: 'geometry.row',
     section: 'geometry',
     after: (page) =>
       page.addStyleTag({
         content:
-          '[data-shell-part="terminalLane"]{border-block-start-color:rgb(255, 0, 0) !important}',
+          '[data-shell-part="terminalRow"]{border-block-end-color:rgb(255, 0, 0) !important}',
       }),
   },
   'button-size': {
@@ -1137,12 +1138,11 @@ async function geometry(ctx) {
   const r = await readRects(page, {
     panel: '[data-shell-part="panel"]',
     body: '[data-shell-part="terminalBody"]',
-    tools: '[data-shell-part="terminalTools"]',
+    line: '[data-shell-part="terminalRow"]',
     button: '[data-terminal-tool="find"]',
     button2: '[data-terminal-tool="clear"]',
     button3: '[data-terminal-tool="copy"]',
     screen: '[data-shell-part="terminalScreen"]',
-    lane: '[data-shell-part="terminalLane"]',
     row: '.xterm-rows > div:nth-child(1)',
     row2: '.xterm-rows > div:nth-child(2)',
   });
@@ -1154,7 +1154,7 @@ async function geometry(ctx) {
       const values = Object.fromEntries(
         props.map((prop) => [prop, computed.getPropertyValue(prop)]),
       );
-      // The status lane borrows the panel's fill; compare the plane actually visible behind it.
+      // The row borrows the panel's fill; compare the plane actually visible behind it.
       for (
         let parent = el.parentElement;
         values['background-color'] === 'rgba(0, 0, 0, 0)' && parent !== null;
@@ -1172,9 +1172,9 @@ async function geometry(ctx) {
         'outline-color',
         'outline-offset',
       ]),
-      lane: css('[data-shell-part="terminalLane"]', [
-        'border-top-color',
-        'border-top-width',
+      line: css('[data-shell-part="terminalRow"]', [
+        'border-bottom-color',
+        'border-bottom-width',
         'background-color',
         'height',
       ]),
@@ -1184,32 +1184,39 @@ async function geometry(ctx) {
     };
   });
   const tag = `${engine} ${vp}`;
-  // The mock's rectangles, measured in this engine at this viewport (mock-terminal.json): the body, the toolbar column, its first button, the screen, the lane and the first row of the transcript.
-  const ref = REF.viewports[engine]?.[vp] ?? REF.viewports.webkit[vp];
+  // The rectangles a person took from the pictures, in this engine at this viewport (terminal-reference.json; RECORD=1 writes them): the body, its row, the first tool, the screen and the first line.
+  if (RECORD) {
+    (REF.viewports[engine] ??= {})[vp] = {
+      panel: r.panel,
+      body: r.body,
+      line: r.line,
+      firstButton: r.button,
+      screen: r.screen,
+      firstRow: r.row,
+    };
+    writeFileSync(REFERENCE, `${JSON.stringify(REF)}\n`);
+  }
+
+  const ref = REF.viewports[engine][vp];
   check(
     'geometry.body',
     rectNear(r.panel, ref.panel) && rectNear(r.body, ref.body),
-    `${tag}: panel ${JSON.stringify(r.panel)} body ${JSON.stringify(r.body)}, the mock's ${JSON.stringify(ref.panel)} ${JSON.stringify(ref.body)}`,
+    `${tag}: panel ${JSON.stringify(r.panel)} body ${JSON.stringify(r.body)}, the reference ${JSON.stringify(ref.panel)} ${JSON.stringify(ref.body)}`,
   );
   check(
-    'geometry.tools',
-    rectNear(r.tools, ref.tools),
-    `${tag}: the toolbar column is ${JSON.stringify(r.tools)}, the mock's ${JSON.stringify(ref.tools)}`,
+    'geometry.row',
+    rectNear(r.line, ref.line),
+    `${tag}: the row over the screen is ${JSON.stringify(r.line)}, the reference ${JSON.stringify(ref.line)}`,
   );
   check(
     'geometry.button',
     rectNear(r.button, ref.firstButton),
-    `${tag}: the first button (Find) is ${JSON.stringify(r.button)}, the mock's ${JSON.stringify(ref.firstButton)}`,
+    `${tag}: the first button (Find) is ${JSON.stringify(r.button)}, the reference ${JSON.stringify(ref.firstButton)}`,
   );
   check(
     'geometry.screen',
     rectNear(r.screen, ref.screen),
-    `${tag}: the screen is ${JSON.stringify(r.screen)}, the mock's ${JSON.stringify(ref.screen)}`,
-  );
-  check(
-    'geometry.lane',
-    rectNear(r.lane, ref.lane),
-    `${tag}: the lane is ${JSON.stringify(r.lane)}, the mock's ${JSON.stringify(ref.lane)}`,
+    `${tag}: the screen is ${JSON.stringify(r.screen)}, the reference ${JSON.stringify(ref.screen)}`,
   );
   check(
     'geometry.rows',
@@ -1217,44 +1224,41 @@ async function geometry(ctx) {
       (near(r.row?.[1], ref.firstRow[1]) &&
         near(r.row?.[3], ref.firstRow[3]) &&
         near(r.row?.[0], ref.firstRow[0] + REF.rules.inset)),
-    `${tag}: the first row is ${JSON.stringify(r.row)}, the mock's ${JSON.stringify(ref.firstRow)} (its text starts ${String(REF.rules.inset)} px in)`,
+    `${tag}: the first row is ${JSON.stringify(r.row)}, the reference ${JSON.stringify(ref.firstRow)} (its text starts ${String(REF.rules.inset)} px in)`,
   );
 
-  // Clear and Copy selection take the mock's next two slots, one pitch apart (the mock's column goes on with Paste and the rest, which the host's toolbar does not have yet).
-  const slot = (index) => [
-    ref.firstButton[0],
-    ref.firstButton[1] + index * REF.rules.buttonPitch,
-    ref.firstButton[2],
-    ref.firstButton[3],
-  ];
+  // The tools stand in one line, one pitch apart, in the middle of the row.
   check(
     'geometry.button',
-    near(r.button2?.[1] - r.button?.[1], REF.rules.buttonPitch) &&
-      near(r.button3?.[1] - r.button2?.[1], REF.rules.buttonPitch) &&
-      rectNear(r.button2, slot(1)) &&
-      rectNear(r.button3, slot(2)),
-    `${tag}: Find, Clear and Copy selection are ${String(r.button2?.[1] - r.button?.[1])} and ${String(r.button3?.[1] - r.button2?.[1])} px apart, the mock's ${String(REF.rules.buttonPitch)}; Clear is ${JSON.stringify(r.button2)}, the mock's second slot ${JSON.stringify(slot(1))}; Copy selection is ${JSON.stringify(r.button3)}, its third ${JSON.stringify(slot(2))}`,
+    near(r.button2?.[0] - r.button?.[0], REF.rules.buttonPitch) &&
+      near(r.button3?.[0] - r.button2?.[0], REF.rules.buttonPitch) &&
+      [r.button2, r.button3].every(
+        (one) =>
+          near(one?.[1], ref.firstButton[1]) &&
+          near(one?.[2], ref.firstButton[2]) &&
+          near(one?.[3], ref.firstButton[3]),
+      ),
+    `${tag}: Find, Clear and Copy selection are ${JSON.stringify([r.button, r.button2, r.button3])}, wanted ${String(REF.rules.buttonPitch)} px apart in one line`,
   );
   check(
-    'geometry.lane',
-    near(r.lane?.[3], REF.rules.laneHeight) &&
-      style.lane?.['border-top-color'] === REF.rules.laneBorderTop &&
-      style.lane?.['background-color'] === REF.rules.laneBackground,
-    `${tag}: the lane is ${style.lane?.height} with a ${style.lane?.['border-top-color']} border on ${style.lane?.['background-color']}, the mock's ${REF.rules.laneHeight} px, ${REF.rules.laneBorderTop} on ${REF.rules.laneBackground}`,
+    'geometry.row',
+    near(r.line?.[3], REF.rules.rowHeight) &&
+      style.line?.['border-bottom-color'] === REF.rules.rowBorder &&
+      style.line?.['background-color'] === REF.rules.rowBackground,
+    `${tag}: the row is ${style.line?.height} with a ${style.line?.['border-bottom-color']} border on ${style.line?.['background-color']}, the reference ${REF.rules.rowHeight} px, ${REF.rules.rowBorder} on ${REF.rules.rowBackground}`,
   );
   check(
     'geometry.rows',
     near(r.row2?.[1] - r.row?.[1], REF.rules.rowPitch) &&
       style.row?.['font-size'] === `${REF.rules.fontSize}px`,
-    `${tag}: the rows are ${String(r.row2?.[1] - r.row?.[1])} px apart at ${style.row?.['font-size']}, the mock's ${REF.rules.rowPitch} px at ${REF.rules.fontSize}px (swatch ${JSON.stringify(style.font)})`,
+    `${tag}: the rows are ${String(r.row2?.[1] - r.row?.[1])} px apart at ${style.row?.['font-size']}, the reference ${REF.rules.rowPitch} px at ${REF.rules.fontSize}px (swatch ${JSON.stringify(style.font)})`,
   );
   check(
     'geometry.colors',
     style.screen?.['background-color'] === REF.rules.screenBackground &&
       style.foreground?.color === REF.rules.rowText,
-    `${tag}: the screen is ${style.screen?.['background-color']} with text ${style.foreground?.color}, the mock's ${REF.rules.screenBackground} and ${REF.rules.rowText}`,
+    `${tag}: the screen is ${style.screen?.['background-color']} with text ${style.foreground?.color}, the reference ${REF.rules.screenBackground} and ${REF.rules.rowText}`,
   );
-  // The mock draws its 2 px ring on the output REGION when that region is the focused element; a terminal whose keyboard is in its input draws none around the screen (`paint.ring`).
   check(
     'geometry.errors',
     page.errors.length === 0,
@@ -1356,9 +1360,16 @@ async function words(ctx) {
   check(
     'words.toolbar',
     toolbar.label === 'Terminal tools' &&
-      toolbar.orientation === 'vertical' &&
+      toolbar.orientation === 'horizontal' &&
       JSON.stringify(toolbar.names) ===
-        JSON.stringify(['Find', 'Clear', 'Copy selection', 'Rename session', 'Split terminal']) &&
+        JSON.stringify([
+          'Find',
+          'Clear',
+          'Copy selection',
+          'Rename session',
+          'Split terminal',
+          'More actions',
+        ]) &&
       toolbar.copyDisabled === 'true' &&
       toolbar.copyReason === 'Select text in the terminal first',
     `${engine}: the toolbar is ${JSON.stringify(toolbar)}`,
@@ -3247,9 +3258,10 @@ async function paint(ctx) {
     rect,
     {
       top: [0, 0, width, 2],
-      bottom: [0, height - 2, width, 2],
-      left: [0, 0, 2, height],
-      right: [width - 2, 0, 2, height],
+      // The panel's own rounded corners are at the foot of the screen.
+      bottom: [12, height - 2, width - 24, 2],
+      left: [0, 0, 2, height - 12],
+      right: [width - 2, 0, 2, height - 12],
     },
     plane,
   );
@@ -3281,7 +3293,21 @@ async function paint(ctx) {
   );
   await page.mouse.move(x + width / 2, y + height / 2);
   await page.mouse.wheel(0, -400);
-  await sleep(250);
+  // The emulator fades it in.
+  await page
+    .waitForFunction(
+      () =>
+        Number(
+          getComputedStyle(
+            document.querySelector(
+              '[data-shell-part="terminalScreen"] .xterm-scrollable-element > .xterm-scrollbar.xterm-vertical',
+            ),
+          ).opacity,
+        ) > 0,
+      null,
+      { timeout: 5000 },
+    )
+    .catch(() => undefined);
   const thumb = await page.evaluate(() => {
     const slider = document.querySelector(
       '[data-shell-part="terminalScreen"] .xterm-scrollable-element > .xterm-scrollbar.xterm-vertical > .xterm-slider',

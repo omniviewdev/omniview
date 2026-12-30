@@ -1,4 +1,12 @@
-import { act, cleanup, fireEvent, render, screen as page } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { BodyFrame } from '../../testing';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render as renderAlone,
+  screen as page,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, HOST } from '../../../core/panel';
 import type { FindState } from '../engine';
@@ -14,6 +22,9 @@ import {
 import { TerminalBody } from '../TerminalBody';
 import { createTerminalSessions } from '../TerminalSessions';
 import { TERMINAL_TOOL } from '../tool';
+
+/** A body as the window has it. */
+const render = (ui: ReactElement) => renderAlone(ui, { wrapper: BodyFrame });
 
 // The find bar in the body of a terminal session: the real body, registry and screen over a fake emulator and a fake finder (what the real ones do is the probes' to prove). What is checked is the joining: the toolbar's
 // Find button and the screen's find chord open the bar, what is typed reaches the emulator's finder, the screen's step keys step it, Escape gives the keyboard back to the emulator, and a bar that is only an overlay asks the
@@ -148,17 +159,15 @@ describe("the toolbar's Find button", () => {
     expect(engine.focuses()).toBe(focuses + 1);
   });
 
-  it('draws the bar as a sibling of the screen, between it and the status lane, and not inside the element the emulator draws in', async () => {
+  it('draws the bar as a sibling of the screen, after it, and not inside the element the emulator draws in', async () => {
     await mount();
     fireEvent.click(toolbarFind());
     await flush();
     const screenElement = document.querySelector('[data-shell-part="terminalScreen"]');
-    const laneElement = document.querySelector('[data-shell-part="terminalLane"]');
     expect(screenElement?.contains(bar())).toBe(false);
     expect([...(screenElement?.parentElement?.children ?? [])]).toEqual([
       screenElement,
       bar()?.parentElement,
-      laneElement,
     ]);
   });
 });

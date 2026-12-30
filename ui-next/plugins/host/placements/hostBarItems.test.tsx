@@ -150,7 +150,7 @@ describe("the host's items in the status bar", () => {
 
     expect(
       [...bar().children].map((part) => part.getAttribute('role') ?? part.tagName.toLowerCase()),
-    ).toEqual(['toolbar', 'nav', 'button']);
+    ).toEqual(['div', 'nav', 'button']);
     expect(ending()).toBeNull();
     expect(within(bar()).queryByRole('toolbar', { name: 'Status items' })).toBeNull();
   });

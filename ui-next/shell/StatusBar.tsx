@@ -7,6 +7,7 @@ import { dispositionOf, type Route } from './core/tabs';
 import { Bell } from './notices/Bell';
 import { useMaybeNotices } from './notices/context';
 import { useMaybePanel } from './panel/context';
+import { StatusSeat } from './panel/status';
 import { StatusToggle } from './StatusToggle';
 import { useTabs } from './tabs/context';
 import { useBreadcrumb } from './tabs/hooks';
@@ -74,13 +75,9 @@ export function StatusBar({
       aria-label="Status bar"
     >
       {panel === null ? null : (
-        <div
-          className={styles.items}
-          role="toolbar"
-          aria-label="Panel"
-          data-shell-part="panelToggles"
-        >
+        <div className={styles.panelSide} data-shell-part="panelSide">
           <StatusToggle platform={platform} />
+          <StatusSeat />
         </div>
       )}
       <nav ref={path} className={styles.path} aria-label="Current resource">

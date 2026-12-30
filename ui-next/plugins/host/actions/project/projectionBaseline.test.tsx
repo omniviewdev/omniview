@@ -1,3 +1,4 @@
+import { panelSwitch } from '../../../../shell/panel/testing';
 import { MenuHost } from '@omniviewdev/kit';
 import type {
   ActionDescriptor,
@@ -473,7 +474,7 @@ it('keeps selected bulk controls, a firing alert fix and Retry warm during visib
   expect(workspace.recordOf).toHaveBeenCalledTimes(2);
 
   workspace.report(0);
-  fireEvent.click(screen.getByRole('button', { name: 'Panel' }));
+  fireEvent.click(panelSwitch());
   // A tool's body is lazy: opened inside `act`, it is there when `act` returns. Outside, React holds the reveal for 300 ms and a query of the whole window is asked again and again meanwhile.
   await act(async () => {
     fireEvent.click(screen.getByRole('tab', { name: /^Problems/ }));

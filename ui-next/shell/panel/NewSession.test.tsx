@@ -115,4 +115,10 @@ describe('the `+` with a choice', () => {
       'fish',
     ]);
   });
+
+  it('says in the tip of the + where it starts, and keeps its name', () => {
+    render(<NewSession label="New terminal" where="On this computer" onStart={vi.fn()} />);
+    const add = screen.getByRole('button', { name: 'New terminal' });
+    expect(add.getAttribute('data-ov-tip')).toMatch(/On this computer/);
+  });
 });

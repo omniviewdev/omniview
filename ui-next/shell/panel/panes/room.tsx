@@ -19,8 +19,8 @@ export function usePaneRoom(): PaneRoom | null {
   return useContext(RoomContext);
 }
 
-/** Where a body is among the panes of its group: its place (from 0) and how many there are. Provided to each body of a group by the deck, and absent for a tool that shows one session. */
-export type PaneSeat = { readonly index: number; readonly count: number };
+/** Where a body is among the panes of its group: its place (from 0), how many there are, and whether the keyboard was last in it. Provided to each body of a group by the deck, and absent for a tool that shows one session. */
+export type PaneSeat = { readonly index: number; readonly count: number; readonly active: boolean };
 
 const SeatContext = createContext<PaneSeat | null>(null);
 // The provider is always there, with `null` for a tool that shows one session: a body whose tree gains a wrapper when its tool is split would be remounted, and its emulator with it.

@@ -49,3 +49,37 @@ export function useOverflow(
   }, [overflows, scroller]);
   return overflows;
 }
+
+/** How many of the tabs have no room in the strip, from its first one: 0 where that is not asked for. */
+export function useHiddenCount(
+  scroller: RefObject<HTMLElement | null>,
+  ids: readonly string[],
+  asked: boolean,
+): number {
+  const [hidden, setHidden] = useState(0);
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (element === null || !asked) {
+      return undefined;
+    }
+
+    const read = () => {
+      const faces = [...element.children].filter((one) => one instanceof HTMLElement);
+      const start = faces[0]?.offsetLeft ?? 0;
+      const room = element.clientWidth + 1;
+      setHidden(faces.filter((one) => one.offsetLeft + one.offsetWidth - start > room).length);
+    };
+
+    read();
+    if (typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+
+    const resize = new ResizeObserver(read);
+    resize.observe(element);
+    return () => {
+      resize.disconnect();
+    };
+  }, [scroller, ids, asked]);
+  return hidden;
+}

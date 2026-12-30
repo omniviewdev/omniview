@@ -635,10 +635,12 @@ export async function checkProblems({
     await openConnection(page, kubeconfig);
     const tools = page.getByRole('tablist', { name: 'Panel tools' });
     if (!(await tools.isVisible())) {
-      await page.getByRole('button', { name: 'Panel', exact: true }).click();
+      await page.locator('[data-shell-part="panelToggle"]').click();
     }
 
-    await tools.locator('[data-tab-id="problems"]').click();
+    // A press on the tool that is shown hides the panel.
+    const problems = tools.locator('[data-tab-id="problems"]');
+    if ((await problems.getAttribute('aria-selected')) !== 'true') await problems.click();
     // The recorder only arms on a click, and none follows: it gives the reading of the Overview.
     await page.evaluate(installOverviewRecorder, OVERVIEW_SAMPLE_MS);
     const look = async () => {

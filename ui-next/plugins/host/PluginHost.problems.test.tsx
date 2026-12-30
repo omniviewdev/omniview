@@ -1,3 +1,4 @@
+import { panelSwitch } from '../../shell/panel/testing';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -173,7 +174,7 @@ function mount() {
 
 /** Opens the panel on the Problems tool. */
 async function showProblems(user: UserEvent): Promise<void> {
-  await user.click(screen.getByRole('button', { name: 'Panel' }));
+  await user.click(panelSwitch());
   await user.click(screen.getByRole('tab', { name: /^Problems/ }));
 }
 
@@ -192,7 +193,7 @@ describe('the tools with code of their own', () => {
     // The app's own window: only there are they read before the press.
     vi.stubGlobal('webkit', { messageHandlers: { external: { postMessage: () => undefined } } });
     const { user } = mount();
-    await user.click(screen.getByRole('button', { name: 'Panel' }));
+    await user.click(panelSwitch());
     await act(async () => vi.dynamicImportSettled());
 
     fireEvent.click(screen.getByRole('tab', { name: 'Activity' }));
@@ -225,7 +226,7 @@ describe('the link from an operation to its finding', () => {
         fixID: 'scale',
       },
     });
-    await user.click(screen.getByRole('button', { name: 'Panel' }));
+    await user.click(panelSwitch());
     await user.click(screen.getByRole('tab', { name: /^Activity/ }));
     await user.click(await screen.findByRole('button', { name: /^Scale.*Fix$/ }));
 

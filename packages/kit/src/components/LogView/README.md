@@ -78,6 +78,10 @@ The clock of a row is `HH:MM:SS.mmm` in the viewer's local time, the mock's defa
 
 `excerpt={12}` makes the view a part of another page: the last lines of a log, such as why a process ended. It is the same list over the same feed, as high as its lines up to that many rows, and it scrolls from there. It has no find bar, no level filter and no status strip; the heads of its columns are there for a screen reader alone, and the time and level columns come with the first line that has a time or a level. It starts at the last line and follows the end; a reader who scrolls up stays where they are and follows again from the bottom. Put a way to the whole log beside it.
 
+## One row
+
+`oneRow={{ start, end, status }}` is the view for a place that is short: everything it says besides its lines is one line of 36 px over them. The host gives what the row begins with (whose log it is) and ends with (its tools, told how much room the row has), and the element its numbers are drawn in, which stands outside the view; `status: null` draws none, for a log that is not the one the place speaks of. The heads of the columns are read out and not drawn. There is no status strip: a pause, a list that is scrolled back and a note stand over the end of the last line with the way back, whoever has the numbers. Under 760 px the menus are glyphs. Under 1300 px the level is a menu, and beside `sources` the buttons of the previous and the next match go; `controls.stepMatch` is for the host's own menu then, as `controls.showAsWritten` is for lines of JSON. The list is as high as whole lines are, so the first is not cut while it follows.
+
 ## The controls
 
 The mock's Logs tool has a vertical toolbar beside the view (`shell-regions.js` 298-320): the toolbar is the host's, and the view gives it hands. `createLogViewControls()` makes an object that the toolbar and the view share: give it to the view (`<LogView controls={controls} />`) and read it as a store (`useSyncExternalStore(controls.subscribe, controls.getSnapshot)`).

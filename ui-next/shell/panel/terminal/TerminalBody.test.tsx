@@ -1,4 +1,12 @@
-import { act, cleanup, render, screen as page, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { BodyFrame, statusBarText } from '../testing';
+import {
+  act,
+  cleanup,
+  render as renderAlone,
+  screen as page,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -33,6 +41,9 @@ import {
   TERMINAL_UNREAD,
   UNREAD_CAUSE,
 } from './tool';
+
+/** A body as the window has it. */
+const render = (ui: ReactElement) => renderAlone(ui, { wrapper: BodyFrame });
 
 // The body of a terminal session in the panel: the tool's toolbar, the screen the emulator draws in, the lane under it, and the words for a person who cannot see them. Against the real panel model, the real
 // registry and screen, and a fake emulator (what a real one does is the probes' to prove, in a real engine): what is checked here is that the body hands the screen its host, shows and hides it with the panel,
@@ -228,7 +239,7 @@ describe('a session with no feed', () => {
 });
 
 describe('a session with a feed', () => {
-  it('draws the toolbar (Find, Clear, Copy selection and Rename session), the screen and the lane, and loads no emulator while it is not on screen', async () => {
+  it('draws one row with the terminal, how it stands and its tools over the screen, and loads no emulator while it is not on screen', async () => {
     const { loader } = mount({ visible: false });
     await flush();
     const toolbar = page.getByRole('toolbar', { name: 'Terminal tools' });
@@ -236,7 +247,10 @@ describe('a session with a feed', () => {
       within(toolbar)
         .getAllByRole('button')
         .map((button) => button.getAttribute('aria-label')),
-    ).toEqual(['Find', 'Clear', 'Copy selection', 'Rename session']);
+    ).toEqual(['Find', 'Clear', 'Copy selection', 'Rename session', 'More actions']);
+    const row = document.querySelector('[data-shell-part="terminalRow"]');
+    expect(row).toContainElement(toolbar);
+    expect(row).toContainElement(document.querySelector('[data-shell-part="terminalLane"]'));
     expect(document.querySelector('[data-shell-part="terminalScreen"]')).not.toBeNull();
     expect(loader.loads()).toBe(0);
   });
@@ -513,6 +527,21 @@ describe('the lane', () => {
       expect.any(Error),
     );
     report.mockRestore();
+  });
+});
+
+describe('the status bar', () => {
+  it('says how the terminal stands while it is on screen', async () => {
+    const { feed, show } = mount();
+    await flush();
+    expect(statusBarText()).toBe('Running');
+    act(() => {
+      feed.set({ state: 'ended', exit: { code: 2 } });
+    });
+    expect(statusBarText()).toBe('Exited with code 2');
+    show(false);
+    await flush();
+    expect(statusBarText()).toBe('');
   });
 });
 

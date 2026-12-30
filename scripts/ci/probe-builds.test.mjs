@@ -284,6 +284,7 @@ const BUILD_SITES = [
   'ui-next/plugins/host/probes/home-perf.mjs',
   'ui-next/page/probes/lib.mjs',
   'ui-next/shell/probes/logs-open-probe.mjs',
+  'ui-next/shell/probes/panel-rows-probe.mjs',
 ];
 
 test('every place a probe starts a build asks sharedBuild and builds with the environment it is given, never with process.env (the control would reach the build)', () => {

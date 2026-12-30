@@ -82,7 +82,7 @@ export const SOURCES_CONTROLS = {
     sections: ['since-previous'],
     expected: /^since-previous .*: filters kept: /,
   },
-  // Previous is inert while the Tab key walks the filter row, as a control that is taken out of the Tab order by anything but a `tabindex` of -1 or `disabled` (which the check of its attributes reads) would be: the walk from the level filter reaches the strip's chip after Since.
+  // The control of what is read is inert while the Tab key walks the filter row, as a control that is taken out of the Tab order by anything but a `tabindex` of -1 or `disabled` (which the check of its attributes reads) would be: the walk from the level filter reaches the strip's chip after Since.
   'previous-skipped': { sections: ['since-previous'], expected: /^since-previous .*: tab walk: / },
   // The JSON file is as a host that never wrote the origin of the engine's own lines would have written it: no `origin` in any object. (The control rewrites the file as it is read, in the page; the lines are not touched.)
   'export-origin-lost': { sections: ['export'], expected: /^export .*: json: origin: / },
@@ -103,6 +103,8 @@ const MANY = {
   units: 34,
   parts: 10,
 };
+/** The row has other things before the sources: a chip for each of six stands in a window this wide, and in a narrower one the summary button does. */
+const CHIPS_WINDOW = { width: 2400, height: 900 };
 const MANY_INDEX = 8;
 const FEW_INDEX = 9;
 const READS_INDEX = 10;
@@ -376,13 +378,14 @@ export function createSourcesSections({ fail, report, control, url, ready, until
       focus,
       row: rect(row),
       box: rect(box),
-      beside: [...row.children].filter((child) => child !== box).map(rect),
+      // What stands before the strip; the tools after it stand at the row's end, wherever that is.
+      beside: [...row.children].slice(0, [...row.children].indexOf(box)).map(rect),
     };
   };
 
   async function sourcesStrip(browser, engine, viewportName, viewport, origin) {
     const where = `sources-strip ${engine} ${viewportName}`;
-    const session = await start(browser, viewport, origin, FEW_INDEX, RO_LISTENER);
+    const session = await start(browser, CHIPS_WINDOW, origin, FEW_INDEX, RO_LISTENER);
     const { page } = session;
     const step = (cap) => page.evaluate(STEP, cap);
     await page.evaluate(`window.__roLoops.length = 0`);
@@ -955,7 +958,7 @@ export function createSourcesSections({ fail, report, control, url, ready, until
 
   async function sourceStates(browser, engine, viewportName, viewport, origin) {
     const where = `source-states ${engine} ${viewportName}`;
-    const few = await start(browser, viewport, origin, FEW_INDEX);
+    const few = await start(browser, CHIPS_WINDOW, origin, FEW_INDEX);
     const { page } = few;
     const ok = (condition, what) => {
       if (!condition) fail(where, what);
@@ -1176,7 +1179,7 @@ export function createSourcesSections({ fail, report, control, url, ready, until
 
   async function sourcesFilter(browser, engine, viewportName, viewport, origin) {
     const where = `sources-filter ${engine} ${viewportName}`;
-    const session = await start(browser, viewport, origin, FEW_INDEX);
+    const session = await start(browser, CHIPS_WINDOW, origin, FEW_INDEX);
     const { page } = session;
     const ok = (condition, what) => {
       if (!condition) fail(where, what);
@@ -1590,8 +1593,8 @@ export function createSourcesSections({ fail, report, control, url, ready, until
   // ---------------------------------------------------------------------------------------------------------------------------
   // Since and Previous: shown for a feed that declares them, and the log is read again in the same tab when the reader changes one.
   const ROOT = '[data-shell-part="panelBody"]:not([hidden]) [data-log-session]';
-  const SINCE = `${ROOT} [data-log-since]`;
-  const PREVIOUS = `${ROOT} [data-log-previous]`;
+  /** One control says how the log is read, and its menu has the ranges and the previous reading. */
+  const READS = `${ROOT} [data-log-reads]`;
   const NO_PREVIOUS = 'No previous instance';
   const EVERY_ENDED = `Every source has ended: ${NO_PREVIOUS}`;
   const FIND = `${ROOT} input[aria-label="Search logs"]`;
@@ -1614,14 +1617,13 @@ export function createSourcesSections({ fail, report, control, url, ready, until
         : {
             text: element.textContent ?? '',
             label: element.getAttribute('data-ov-menu-label'),
-            pressed: element.getAttribute('aria-pressed'),
+            previous: element.closest('[data-previous]') !== null,
             disabled: element.getAttribute('aria-disabled'),
             tabindex: element.tabIndex,
             described: described(element),
           };
     return {
-      since: control(root.querySelector('[data-log-since]')),
-      previous: control(root.querySelector('[data-log-previous]')),
+      reads: control(root.querySelector('[data-log-reads]')),
       options: root.querySelector('[data-ov-part="read-options"]') !== null,
       note: root.querySelector('[aria-label="Session status"] [role=status]')?.textContent ?? '',
       unread: root.querySelector('[data-ov-part="log-unread"]')?.textContent ?? '',
@@ -1651,9 +1653,9 @@ export function createSourcesSections({ fail, report, control, url, ready, until
       })),
     );
 
-  /** The range menu of the Since control, opened and one choice pressed. */
+  /** The menu, opened and one choice pressed. */
   const chooseSince = async (page, label) => {
-    await page.locator(SINCE).click();
+    await page.locator(READS).click();
     await page.getByRole('menuitemradio', { name: label, exact: true }).click();
   };
 
@@ -1674,11 +1676,8 @@ export function createSourcesSections({ fail, report, control, url, ready, until
       );
       await sleep(600);
       const read = await bare.page.evaluate(READ_READS);
-      absent[name] =
-        read === null
-          ? null
-          : { since: read.since, previous: read.previous, options: read.options };
-      if (read === null || read.since !== null || read.previous !== null || read.options)
+      absent[name] = read === null ? null : { reads: read.reads, options: read.options };
+      if (read === null || read.reads !== null || read.options)
         fail(
           where,
           `absent: the session ${name}, whose feed declares neither Since nor Previous, shows ${JSON.stringify(absent[name])} in its filter row, wanted no control and no row for them`,
@@ -1687,7 +1686,7 @@ export function createSourcesSections({ fail, report, control, url, ready, until
 
     await finish(where, bare);
 
-    const session = await start(browser, viewport, origin, READS_INDEX);
+    const session = await start(browser, CHIPS_WINDOW, origin, READS_INDEX);
     const { page, id } = session;
     const ok = (condition, what) => {
       if (!condition) fail(where, what);
@@ -1709,7 +1708,7 @@ export function createSourcesSections({ fail, report, control, url, ready, until
         () =>
           ![
             ...document.querySelectorAll(
-              '[data-shell-part="panelBody"]:not([hidden]) [data-log-since], [data-shell-part="panelBody"]:not([hidden]) [data-log-previous]',
+              '[data-shell-part="panelBody"]:not([hidden]) [data-log-reads]',
             ),
           ].some((one) => one.hasAttribute('aria-disabled')),
       );
@@ -1718,13 +1717,27 @@ export function createSourcesSections({ fail, report, control, url, ready, until
 
     // a feed that declares both: the controls, in the words the plugin gave.
     const first = await page.evaluate(READ_READS);
+    await page.locator(READS).click();
+    const offered = await page
+      .locator('[role=menu] :is([role=menuitemradio], [role=menuitemcheckbox])')
+      .evaluateAll((items) => items.map((item) => item.textContent));
+    await page.keyboard.press('Escape');
     ok(
       first.options &&
-        first.since?.text === 'Since: latest lines' &&
-        first.since.label === 'Since' &&
-        first.previous?.text === 'Previous run' &&
-        first.previous.pressed === 'false',
-      `present: the filter row of a feed that declares Since and Previous shows ${JSON.stringify({ since: first.since, previous: first.previous })}, wanted "Since: latest lines" (the plugin's word for Since) and "Previous run", not pressed`,
+        first.reads?.text === 'Latest lines' &&
+        first.reads.label === 'What is read' &&
+        !first.reads.previous &&
+        JSON.stringify(offered) ===
+          JSON.stringify([
+            'Latest lines',
+            'Last 5 minutes',
+            'Last 15 minutes',
+            'Last hour',
+            'Last 6 hours',
+            'Last 24 hours',
+            'Previous run',
+          ]),
+      `present: the filter row of a feed that declares Since and Previous shows ${JSON.stringify(first.reads)} with ${JSON.stringify(offered)}, wanted "Latest lines" and a menu of the ranges and "Previous run"`,
     );
 
     // what the reader sets before the log is read again: the minimum level, a find text, and a source turned off.
@@ -1784,8 +1797,8 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     );
     ok(
       afterSince.note === 'Read again: last 5 minutes' &&
-        afterSince.since?.text === 'Since: last 5 minutes',
-      `since: the strip says ${JSON.stringify(afterSince.note)} and the control ${JSON.stringify(afterSince.since?.text)}, wanted "Read again: last 5 minutes" and "Since: last 5 minutes"`,
+        afterSince.reads?.text === 'Last 5 minutes',
+      `since: the strip says ${JSON.stringify(afterSince.note)} and the control ${JSON.stringify(afterSince.reads?.text)}, wanted "Read again: last 5 minutes" and "Last 5 minutes"`,
     );
     const rowsAfter = await page.evaluate(READ_LOG);
     ok(
@@ -1886,11 +1899,10 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     );
     ok(
       JSON.stringify(failed.tabs) === JSON.stringify(before.tabs) &&
-        failed.since?.text === 'Since: last 5 minutes' &&
-        failed.since.disabled === null &&
-        failed.previous?.pressed === 'false' &&
-        failed.previous.disabled === null,
-      `failed: the tabs are ${JSON.stringify(failed.tabs)}, Since says ${JSON.stringify(failed.since?.text)} and Previous is pressed ${String(failed.previous?.pressed)}, wanted the same tab, "Since: last 5 minutes" and the controls as they were, available`,
+        failed.reads?.text === 'Last 5 minutes' &&
+        failed.reads.disabled === null &&
+        !failed.reads.previous,
+      `failed: the tabs are ${JSON.stringify(failed.tabs)}, Since says ${JSON.stringify(failed.reads?.text)} and Previous is pressed ${String(failed.reads?.previous)}, wanted the same tab, "Last 5 minutes" and the controls as they were, available`,
     );
 
     // A new read that fails while it is starting (the hook `failNextStart`: the feed is made and says it is starting for as long as the check holds it, then fails with a cause). While it starts the old lines stay drawn, the face says the range that was asked for
@@ -1906,9 +1918,9 @@ export function createSourcesSections({ fail, report, control, url, ready, until
       'starting: the plugin was not asked to open the log again after "Last 15 minutes" was chosen',
     );
     await page.evaluate(() => window.__fixtureLogs.hold(false));
-    const offSelector = ['[data-log-since]', '[data-log-previous]'].map(
-      (one) => `[data-shell-part="panelBody"]:not([hidden]) [data-log-session] ${one}`,
-    );
+    const offSelector = [
+      '[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [data-log-reads]',
+    ];
     ok(
       await until(
         page,
@@ -1924,13 +1936,11 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     const rowsStarting = await page.evaluate(READ_LOG);
     const toStart = new Set(rowsStarting.map((row) => row.text));
     ok(
-      starting.since?.text.startsWith('Since: last 15 minutes') === true &&
-        starting.since.described === 'The log is connecting' &&
-        starting.previous?.described === 'The log is connecting' &&
-        starting.previous.disabled === 'true' &&
-        starting.since.tabindex >= 0 &&
-        starting.previous.tabindex >= 0,
-      `starting: while the new read starts Since says ${JSON.stringify(starting.since?.text)} (${JSON.stringify(starting.since?.described)}) and Previous is ${JSON.stringify(starting.previous?.disabled)} (${JSON.stringify(starting.previous?.described)}), wanted "Since: last 15 minutes", both off with "The log is connecting" and both still Tab stops`,
+      starting.reads?.text.startsWith('Last 15 minutes') &&
+        starting.reads.disabled === 'true' &&
+        starting.reads.described.includes('The log is connecting') &&
+        starting.reads.tabindex >= 0,
+      `starting: while the new read starts Since says ${JSON.stringify(starting.reads?.text)} (${JSON.stringify(starting.reads?.described)}) and Previous is ${String(starting.reads?.previous)} (${String(starting.reads?.previous)}), wanted "Last 15 minutes", both off with "The log is connecting" and both still Tab stops`,
     );
     ok(
       rowsToStart.length > 0 &&
@@ -1958,12 +1968,11 @@ export function createSourcesSections({ fail, report, control, url, ready, until
       `starting: the strip says ${JSON.stringify(startFailed.note)} when the new read failed, wanted "The log was not read again: The unit is not ready." (the cause the feed gave)`,
     );
     ok(
-      startFailed.since?.text === 'Since: last 5 minutes' &&
-        startFailed.since.disabled === null &&
-        startFailed.previous?.pressed === 'false' &&
-        startFailed.previous.disabled === null &&
+      startFailed.reads?.text === 'Last 5 minutes' &&
+        startFailed.reads.disabled === null &&
+        !startFailed.reads.previous &&
         JSON.stringify(startFailed.tabs) === JSON.stringify(before.tabs),
-      `starting: after the new read failed Since says ${JSON.stringify(startFailed.since?.text)} (off: ${String(startFailed.since?.disabled)}) and Previous is pressed ${String(startFailed.previous?.pressed)} (off: ${String(startFailed.previous?.disabled)}), the tabs are ${JSON.stringify(startFailed.tabs)}, wanted "Since: last 5 minutes", both on and Previous not pressed, and the same tab`,
+      `starting: after the new read failed Since says ${JSON.stringify(startFailed.reads?.text)} (off: ${String(startFailed.reads?.disabled)}) and Previous is pressed ${String(startFailed.reads?.previous)} (off: ${String(startFailed.reads?.previous)}), the tabs are ${JSON.stringify(startFailed.tabs)}, wanted "Last 5 minutes", both on and Previous not pressed, and the same tab`,
     );
     ok(
       rowsStartFailed.length > 0 &&
@@ -2027,15 +2036,16 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     );
     ok(
       again.note === 'Read again: last 5 minutes' &&
-        again.since?.text === 'Since: last 5 minutes' &&
+        again.reads?.text === 'Last 5 minutes' &&
         rowsAgain.length > 0 &&
         rowsAgain.every((row) => row.text.startsWith('[read 5] ')),
-      `again: the strip says ${JSON.stringify(again.note)}, Since says ${JSON.stringify(again.since?.text)} and the list holds ${JSON.stringify([...new Set(rowsAgain.map((row) => row.text.slice(0, 8)))])}, wanted "Read again: last 5 minutes", "Since: last 5 minutes" and the lines of "[read 5]" only`,
+      `again: the strip says ${JSON.stringify(again.note)}, Since says ${JSON.stringify(again.reads?.text)} and the list holds ${JSON.stringify([...new Set(rowsAgain.map((row) => row.text.slice(0, 8)))])}, wanted "Read again: last 5 minutes", "Last 5 minutes" and the lines of "[read 5]" only`,
     );
 
     // Previous: one source has no previous instance and says so.
     const previousAt = Date.now();
-    await page.locator(PREVIOUS).click();
+    await page.locator(READS).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Previous run', exact: true }).click();
     ok(
       await until(page, () => window.__fixtureLogs.opens.length === 6),
       'previous: the feed was not opened again after Previous was pressed',
@@ -2056,8 +2066,9 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     const withPrevious = await page.evaluate(READ_READS);
     ok(
       withPrevious.note === 'Read again: last 5 minutes, Previous run' &&
-        withPrevious.previous?.pressed === 'true',
-      `previous: the strip says ${JSON.stringify(withPrevious.note)} and Previous is pressed ${String(withPrevious.previous?.pressed)}, wanted "Read again: last 5 minutes, Previous run" and pressed`,
+        withPrevious.reads?.previous === true &&
+        withPrevious.reads.text === 'Previous run · 5 min',
+      `previous: the strip says ${JSON.stringify(withPrevious.note)} and Previous is pressed ${String(withPrevious.reads?.previous)}, wanted "Read again: last 5 minutes, Previous run" and pressed`,
     );
     ok(
       opens[5]?.previous === true &&
@@ -2094,12 +2105,12 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     const stops = await page.evaluate(() =>
       [
         ...document.querySelectorAll(
-          '[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [data-log-since], [data-shell-part="panelBody"]:not([hidden]) [data-log-session] [data-log-previous]',
+          '[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [data-log-reads]',
         ),
       ].map((one) => [one.tabIndex, one.disabled === true, one.getAttribute('aria-disabled')]),
     );
     ok(
-      stops.length === 2 &&
+      stops.length === 1 &&
         stops.every(([tabindex, native, aria]) => tabindex >= 0 && !native && aria === null),
       `tab stops: Since and Previous read ${JSON.stringify(stops)} as [tabindex, disabled, aria-disabled], wanted two controls with a tabindex of 0 or more, not disabled and available`,
     );
@@ -2108,8 +2119,7 @@ export function createSourcesSections({ fail, report, control, url, ready, until
       page.evaluate(() => {
         const active = document.activeElement;
         if (active === null) return 'none';
-        if (active.matches('[data-log-since]')) return 'since';
-        if (active.matches('[data-log-previous]')) return 'previous';
+        if (active.matches('[data-log-reads]')) return 'reads';
         if (active.matches('[data-ov-part="source-chips"] button')) return 'chip';
         if (active.matches('[role=radiogroup][aria-label="Minimum level"] [role=radio]'))
           return 'level';
@@ -2122,17 +2132,17 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     if (control === 'previous-skipped')
       await page.evaluate(() => {
         document.querySelector(
-          '[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [data-log-previous]',
+          '[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [data-log-reads]',
         ).inert = true;
       });
     const forward = [await stopAt()];
-    for (let step = 0; step < 3; step += 1) {
+    for (let step = 0; step < 2; step += 1) {
       await page.keyboard.press(keys.forward);
       forward.push(await stopAt());
     }
 
     const backward = [];
-    for (let step = 0; step < 3; step += 1) {
+    for (let step = 0; step < 2; step += 1) {
       await page.keyboard.press(keys.backward);
       backward.push(await stopAt());
     }
@@ -2140,13 +2150,13 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     if (control === 'previous-skipped')
       await page.evaluate(() => {
         document.querySelector(
-          '[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [data-log-previous]',
+          '[data-shell-part="panelBody"]:not([hidden]) [data-log-session] [data-log-reads]',
         ).inert = false;
       });
     ok(
-      JSON.stringify(forward) === JSON.stringify(['level', 'since', 'previous', 'chip']) &&
-        JSON.stringify(backward) === JSON.stringify(['previous', 'since', 'level']),
-      `tab walk: ${keys.forward} from the level filter reached ${JSON.stringify(forward.slice(1))} and ${keys.backward} from there went back through ${JSON.stringify(backward)}, wanted since, previous and the strip's chip, and previous, since and the level filter back`,
+      JSON.stringify(forward) === JSON.stringify(['level', 'reads', 'chip']) &&
+        JSON.stringify(backward) === JSON.stringify(['reads', 'level']),
+      `tab walk: ${keys.forward} from the level filter reached ${JSON.stringify(forward.slice(1))} and ${keys.backward} from there went back through ${JSON.stringify(backward)}, wanted what is read and the strip's chip, and what is read and the level filter back`,
     );
 
     // No source has a previous instance: the list says so and nothing else.
@@ -2180,7 +2190,7 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     await page.evaluate(() => window.__fixtureLogs.noPrevious(false));
     report['since-previous'][`${engine} ${viewportName}`] = {
       absent,
-      present: { since: first.since?.text, previous: first.previous?.text },
+      present: { reads: first.reads?.text, offered },
       notes: [afterSince.note, failed.note, startFailed.note, again.note, withPrevious.note],
       noteLasted: lasted,
       opens: (await opensOf(page)).length,
@@ -2196,7 +2206,7 @@ export function createSourcesSections({ fail, report, control, url, ready, until
 
   async function exportFile(browser, engine, viewportName, viewport, origin) {
     const where = `export ${engine} ${viewportName}`;
-    const session = await start(browser, viewport, origin, FEW_INDEX, EXPORT_SPY);
+    const session = await start(browser, CHIPS_WINDOW, origin, FEW_INDEX, EXPORT_SPY);
     const { page } = session;
     const ok = (condition, what) => {
       if (!condition) fail(where, what);
@@ -2256,12 +2266,18 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     );
     await sleep(300);
 
-    const press = (id, force = false) => page.locator(toolOf(id)).click({ force });
+    /** Copy and Export are in More actions. */
+    const open = () => page.locator(toolOf('more')).click();
+    const copyAll = async () => {
+      await open();
+      await page.getByRole('menuitem', { name: /^Copy/ }).click();
+    };
     const choose = async (name) => {
-      await press('export');
+      await open();
+      await page.getByRole('menuitem', { name: 'Export', exact: true }).click();
       await page.getByRole('menuitem', { name, exact: true }).click();
     };
-    await press('copy');
+    await copyAll();
     ok(
       await until(page, () => window.__copied.length === 1, undefined, 8000),
       'Copy wrote nothing to the clipboard in time',
@@ -2455,35 +2471,36 @@ export function createSourcesSections({ fail, report, control, url, ready, until
       const button = document.querySelector(selector);
       return {
         busy: button?.getAttribute('aria-busy'),
-        disabled: button?.getAttribute('aria-disabled'),
-        tip: button?.getAttribute('data-ov-tip'),
         strip:
           document.querySelector(
             '[data-shell-part="panelBody"]:not([hidden]) [aria-label="Session status"]',
           )?.textContent ?? '',
       };
-    }, toolOf('export'));
-    await press('export', true);
-    await sleep(100);
+    }, toolOf('more'));
+    await open();
+    await sleep(200);
     const refused = await page.evaluate(() => ({
-      menu: document.querySelector('[role=menu]') !== null,
+      item:
+        [...document.querySelectorAll('[role=menuitem]')]
+          .filter((one) => one.textContent.startsWith('Export'))
+          .map((one) => [one.textContent, one.getAttribute('aria-disabled')])[0] ?? null,
       saved: window.__saved.length,
     }));
     ok(
-      running.busy === 'true' &&
-        running.disabled === 'true' &&
-        running.tip === 'Export\nAn export is already running' &&
-        /Exporting [\d,]+ lines as text… \d+%/.test(running.strip),
-      `busy: while the long log is written the Export button says ${JSON.stringify(running)}, wanted aria-busy and aria-disabled true, the tip "Export" over "An export is already running", and the strip's "Exporting N lines as text… N%"`,
+      running.busy === 'true' && /Exporting [\d,]+ lines as text… \d+%/.test(running.strip),
+      `busy: while the long log is written More actions says ${JSON.stringify(running)}, wanted aria-busy on More actions and the strip's "Exporting N lines as text… N%"`,
     );
     ok(
-      !refused.menu && refused.saved === 2,
-      `busy: a second press while the first runs left a menu open (${String(refused.menu)}) and ${String(refused.saved)} files saved, wanted no menu and the two files of before`,
+      refused.item?.[0] === 'Export (An export is already running)' &&
+        refused.item[1] === 'true' &&
+        refused.saved === 2,
+      `busy: while the first runs the menu's Export is ${JSON.stringify(refused.item)} and ${String(refused.saved)} files are saved, wanted it off with its reason and the two files of before`,
     );
     ok(
       await until(page, () => window.__saved.length === 3, undefined, 15000),
       'busy: the long log was not saved in time',
     );
+    await page.keyboard.press('Escape');
     await page.evaluate(() => {
       window.__turnMs = 0;
     });
@@ -2493,7 +2510,6 @@ export function createSourcesSections({ fail, report, control, url, ready, until
       const long = window.__saved[2];
       return {
         busy: button?.getAttribute('aria-busy'),
-        disabled: button?.getAttribute('aria-disabled'),
         saved: window.__saved.length,
         name: long?.name ?? '',
         lines: long?.blob == null ? -1 : (await long.blob.text()).split('\n').length - 1,
@@ -2502,10 +2518,10 @@ export function createSourcesSections({ fail, report, control, url, ready, until
             '[data-shell-part="panelBody"]:not([hidden]) [aria-label="Session status"]',
           )?.textContent ?? '',
       };
-    }, toolOf('export'));
+    }, toolOf('more'));
     ok(
-      done.saved === 3 && done.busy === null && done.disabled === null,
-      `busy: when the long log is whole the Export button is ${JSON.stringify({ busy: done.busy, disabled: done.disabled })} and ${String(done.saved)} files were saved, wanted it available again and three files`,
+      done.saved === 3 && done.busy === null,
+      `busy: when the long log is whole More actions is ${JSON.stringify({ busy: done.busy })} and ${String(done.saved)} files were saved, wanted it available again and three files`,
     );
     ok(
       done.lines > EXPORT_BULK &&

@@ -14,6 +14,9 @@ import {
   visibleSessions,
   type Context,
   type Step,
+  effectiveTool,
+  onTool,
+  paneGroupOf,
 } from './state';
 import {
   LIMITS,
@@ -129,7 +132,11 @@ export function openSession(
   });
   // The panel opens on a session the user started, when its tab can be drawn: a tool that is not there (yet) is nothing to open the panel on.
   if ((options.reveal ?? true) && sessionVisible(next, session)) {
-    next = patch(next, { open: true, tool, active: Object.freeze({ ...next.active, [tool]: id }) });
+    next = patch(next, {
+      open: true,
+      ...onTool(next, tool),
+      active: Object.freeze({ ...next.active, [tool]: id }),
+    });
   }
 
   return { state: settle(next), result: { status: 'done', id } };
@@ -317,7 +324,20 @@ export function closeSession(state: PanelState, id: SessionId): Step<CloseResult
     active = others;
   }
 
+  // A session on screen beside another leaves it alone there, and does not bring its neighbour in its own place.
+  const beside =
+    onScreen && paneGroupOf(state, session.tool) !== undefined
+      ? state.pair?.tools.find((tool) => tool !== session.tool)
+      : undefined;
   const next = patch(state, {
+    ...(beside === undefined
+      ? {}
+      : {
+          pair: null,
+          ...(state.pair?.tools.includes(effectiveTool(state) ?? '') === true
+            ? { tool: beside }
+            : {}),
+        }),
     sessions: Object.freeze(sessions),
     order: Object.freeze(state.order.filter((one) => one !== id)),
     active: Object.freeze(active),

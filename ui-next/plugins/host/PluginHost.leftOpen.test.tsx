@@ -1,3 +1,4 @@
+import { panelSwitch } from '../../shell/panel/testing';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -50,7 +51,7 @@ it.each([
     />,
   );
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Panel' }));
+  await user.click(panelSwitch());
   await user.click(screen.getByRole('tab', { name: /^Activity/ }));
   // The tool is drawn: only now does its silence say anything.
   await screen.findByText('No activity');

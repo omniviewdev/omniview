@@ -1,28 +1,15 @@
 @layer ov.shell {
-  /* The body of a terminal session: the tool's vertical toolbar at the left, and beside it the screen over a fixed status lane, as the mock lays out `.ptool` (a column of [main][status strip], shell-panel.css 11-21
-     and 30) beside `.panel__tools` (shell.css 127). The panel lays a session's body out as an item of a row, which sizes an item that does not grow to its content: this box is that item, and it takes all the room
-     the panel gives the body. */
+  /* The body of a terminal session: one row (whose terminal it is, how it stands, the tools) over the screen. The panel lays a session's body out as an item of a row, which sizes an item that does not grow to its content: this box is that item, and it
+     takes all the room the panel gives the body. */
   .terminal {
     display: flex;
     flex: 1 1 auto;
+    flex-direction: column;
     min-inline-size: 0;
     min-block-size: 0;
   }
 
-  /* The toolbar's column (the mock's `.panel__tools`: `flex: 0 0 40px`, 28 px buttons centred, 4 px apart, 4 px above and below). Two buttons fit the shortest panel (120 px), so the column never overflows. */
-  .tools {
-    display: flex;
-    flex: 0 0 40px;
-    flex-direction: column;
-    align-items: center;
-    box-sizing: border-box;
-    inline-size: 40px;
-    min-block-size: 0;
-    padding: var(--ov-spacing-4);
-    overflow: hidden;
-  }
-
-  /* The column of the screen over its lane. It is the positioning context of what floats over the screen (the find bar, `find/FindBar.module.css`), which covers the screen and moves nothing in it. */
+  /* The box of the screen. It is the positioning context of what floats over the screen (the find bar, `find/FindBar.module.css`), which covers the screen and moves nothing in it. */
   .main {
     position: relative;
     display: flex;
@@ -120,18 +107,14 @@
     }
   }
 
-  /* The status lane (the mock's `.ptool__status`): a fixed 28 px lane under the screen, so no state moves the screen above it. It says what the session is doing, and, once it is over, what that means for the
-     person: input is off, the output stays readable. A running session says nothing. */
+  /* How the terminal stands, and once it is over what that means for the person: input is off, the output stays readable. It takes the room between the name and the tools and gives way with an ellipsis. A running terminal says nothing here. */
   .lane {
+    position: relative;
     display: flex;
-    flex: 0 0 28px;
+    flex: 1 0 0;
     align-items: center;
     gap: var(--ov-spacing-12);
-    box-sizing: border-box;
-    min-inline-size: 0;
-    block-size: 28px;
-    padding-inline: var(--ov-spacing-12);
-    border-block-start: 1px solid var(--ov-border-subtle);
+    min-inline-size: min-content;
     color: var(--ov-fg-muted);
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);
@@ -142,31 +125,67 @@
     white-space: nowrap;
   }
 
+  .said {
+    white-space: nowrap;
+  }
+
+  /* How it ended is never cut. */
   .laneWords {
     flex: 0 0 auto;
     color: var(--ov-fg);
   }
 
+  /* What that means takes only the room that is left: its tip has it whole. */
   .laneNote {
+    flex: 1 1 0;
+    inline-size: 0;
     min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  /* The lane's action (Take it back), at the lane's right end, as the mock draws a lane's button (`.ptool__actions`, shell-panel.css: an inline row, 8 px apart, buttons of 24 px). The kit's button takes the row target (24 px,
-     22 px in compact density), so the lane stays the one 28 px row whatever it holds. The auto margin pushes it to the end while the words and the note take what they need and give way, with an ellipsis, when they do not fit. */
+  /* The least room: how it ended is on two lines, and what is longer is in its tip. */
+  :is([data-ov-room='least'], [data-ov-room='last']) .lane {
+    gap: var(--ov-spacing-6);
+  }
+
+  :is([data-ov-room='least'], [data-ov-room='last']) .laneWords {
+    display: -webkit-box;
+    inline-size: 72px;
+    overflow: hidden;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  :is([data-ov-room='least'], [data-ov-room='last']) .laneNote {
+    position: absolute;
+    inline-size: 1px;
+    min-inline-size: 0;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  [data-ov-room='last'] .laneWords:has(~ .laneActions > [data-shell-part='terminalTakeBack']) {
+    inline-size: 44px;
+  }
+
+  .laneWords[data-unseen] {
+    position: absolute;
+    inline-size: 1px;
+    min-inline-size: 0;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  /* What the person can do about it (Take it back, Restart), after the words. Never cut and never covered. */
   .laneActions {
     display: inline-flex;
     flex: 0 0 auto;
     align-items: center;
     gap: var(--ov-spacing-8);
-    margin-inline-start: auto;
-  }
-
-  /* The kit's ring stands 2 px off the button, and a button of 24 px in a lane of 28 px puts it 2 px outside the lane, where the panel clips it at the bottom edge. The ring is drawn inside the button, as the shell draws
-     it for a control in a strip with no room (`outline-offset: -2px`, as the status bar's toggles do). */
-  .laneActions > :focus-visible {
-    outline-offset: -2px;
   }
 
   /* What a person who cannot see the lane is told: a copy that was made, and how to leave the terminal. Read and never drawn; it takes no room and holds no focus. */

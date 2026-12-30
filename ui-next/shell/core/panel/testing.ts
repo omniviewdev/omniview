@@ -28,13 +28,22 @@ function listedOf(state: PanelState, toolId: string): Session[] {
     return [];
   }
 
-  return state.order.flatMap((id) => {
+  const listed = state.order.flatMap((id) => {
     const one = Object.hasOwn(state.sessions, id) ? state.sessions[id] : undefined;
     return one?.tool === toolId &&
       (one.plugin === 'host' || state.live.includes(one.plugin) || one.held === true)
       ? [one]
       : [];
   });
+  // What is of no connection leads; the sessions of a connection stand together, where the first of them stands.
+  const of = (one: Session): string =>
+    one.context?.plugin === undefined || one.context.connection === undefined
+      ? ''
+      : `${one.context.plugin.id}\u0000${one.context.connection.id}`;
+  const groups = ['', ...listed.map(of)];
+  return groups
+    .filter((one, at) => groups.indexOf(one) === at)
+    .flatMap((group) => listed.filter((one) => of(one) === group));
 }
 
 /**

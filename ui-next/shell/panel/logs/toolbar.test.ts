@@ -2,13 +2,12 @@ import { isIconName, type LogViewState } from '@omniviewdev/kit';
 import { describe, expect, it } from 'vitest';
 import {
   announcementOf,
-  fitTools,
+  toolsInRow,
   LOG_TOOLS_LABEL,
   logToolsOf,
   MORE_LABEL,
   MORE_MENU_LABEL,
   menuLabelOf,
-  slotsFor,
   tipOf,
   type LogTool,
 } from './toolbar';
@@ -27,20 +26,18 @@ const RUNNING: LogViewState = {
 const tools = (
   state: Partial<LogViewState> = {},
   timestamps: 'local' | 'utc' = 'local',
-  copied = false,
   wrap = false,
   exporting = false,
 ): readonly LogTool[] =>
-  logToolsOf({ state: { ...RUNNING, ...state }, timestamps, copied, wrap, exporting });
+  logToolsOf({ state: { ...RUNNING, ...state }, timestamps, wrap, exporting });
 const tool = (
   id: LogTool['id'],
   state: Partial<LogViewState> = {},
   timestamps: 'local' | 'utc' = 'local',
-  copied = false,
   wrap = false,
   exporting = false,
 ): LogTool => {
-  const found = tools(state, timestamps, copied, wrap, exporting).find((one) => one.id === id);
+  const found = tools(state, timestamps, wrap, exporting).find((one) => one.id === id);
   if (found === undefined) {
     throw new Error(`no tool ${id}`);
   }
@@ -58,8 +55,8 @@ describe('the toolbar of the Logs tool', () => {
       'Follow',
       'Pause log updates',
       'Wrap lines',
-      'Show timestamps in UTC',
       'Clear',
+      'Show timestamps in UTC',
       'Copy',
       'Export',
     ]);
@@ -67,8 +64,8 @@ describe('the toolbar of the Logs tool', () => {
       'follow',
       'pause',
       'wrap',
-      'timestamps',
       'clear',
+      'timestamps',
       'copy',
       'export',
     ]);
@@ -79,8 +76,8 @@ describe('the toolbar of the Logs tool', () => {
       'arrow-down-to-line',
       'pause',
       'wrap-text',
-      'globe',
       'eraser',
+      'globe',
       'copy',
       'download',
     ]);
@@ -94,28 +91,22 @@ describe('the toolbar of the Logs tool', () => {
       true,
       false,
       false,
-      false,
       undefined,
+      false,
       undefined,
       undefined,
     ]);
     expect(tool('follow', { following: false }).pressed).toBe(false);
     expect(tool('pause', { paused: true }).pressed).toBe(true);
-    expect(tool('wrap', {}, 'local', false, true).pressed).toBe(true);
+    expect(tool('wrap', {}, 'local', true).pressed).toBe(true);
     expect(tool('timestamps', {}, 'utc').pressed).toBe(true);
   });
 
-  it('keeps one name for a toggle whatever its state, and one for Copy while it confirms', () => {
+  it('keeps one name for a toggle whatever its state', () => {
     expect(tool('follow', { following: false }).label).toBe(tool('follow').label);
     expect(tool('pause', { paused: true }).label).toBe(tool('pause').label);
-    expect(tool('wrap', {}, 'local', false, true).label).toBe(tool('wrap').label);
+    expect(tool('wrap', {}, 'local', true).label).toBe(tool('wrap').label);
     expect(tool('timestamps', {}, 'utc').label).toBe(tool('timestamps').label);
-    expect(tool('copy', {}, 'local', true).label).toBe('Copy');
-  });
-
-  it('shows the check where the copy glyph is for the moment a copy is confirmed (the mock: LuCheck for 2 s)', () => {
-    expect(tool('copy').icon).toBe('copy');
-    expect(tool('copy', {}, 'local', true).icon).toBe('check');
   });
 
   it('is available: Follow, Wrap lines and the timestamps always, whatever the stream does', () => {
@@ -189,47 +180,12 @@ describe('what a screen reader is told', () => {
 // The mock's rule for a column that does not fit (shell-regions.js 298-308): each button takes a 32 px slot and the column keeps 4 px above; a body too short for every button keeps the FIRST ones and puts the rest behind a
 // `⋯` More actions button that takes the last slot, so the buttons that hide first are the LAST ones (Export, Copy, Filter, Clear, Jump to time...) and none is clipped.
 
-describe('the slots of the column', () => {
-  it("are the body's height less the 4 px above, in slots of 32 px: 229 px (1440 x 900) holds 7, 199 px (1280 x 800) 6, the panel's least body, 79 px, 2", () => {
-    expect([229, 199, 159, 79].map(slotsFor)).toEqual([7, 6, 4, 2]);
-  });
-
-  it('are none for a body that is too short for one', () => {
-    expect([35, 4, 0].map(slotsFor)).toEqual([0, 0, 0]);
-  });
-});
-
-describe('the buttons that do not fit', () => {
-  const names = (list: readonly LogTool[]) => list.map((one) => one.id);
-  const all = tools();
-
-  it('all stay when they fit, and nothing is behind the More button', () => {
-    const fit = fitTools(all, 7);
-    expect([names(fit.shown), names(fit.rest)]).toEqual([
-      ['follow', 'pause', 'wrap', 'timestamps', 'clear', 'copy', 'export'],
-      [],
-    ]);
-    expect(names(fitTools(all, 8).shown)).toHaveLength(7);
-    expect(names(fitTools(all, Number.POSITIVE_INFINITY).rest)).toEqual([]);
-  });
-
-  it('keep the first ones and put the last behind the More button, which takes the last slot: the last hide first', () => {
-    expect([names(fitTools(all, 5).shown), names(fitTools(all, 5).rest)]).toEqual([
-      ['follow', 'pause', 'wrap', 'timestamps'],
-      ['clear', 'copy', 'export'],
-    ]);
-    expect([names(fitTools(all, 2).shown), names(fitTools(all, 2).rest)]).toEqual([
-      ['follow'],
-      ['pause', 'wrap', 'timestamps', 'clear', 'copy', 'export'],
-    ]);
-  });
-
-  it('put every one behind it when there is room for none', () => {
-    expect([names(fitTools(all, 1).shown), names(fitTools(all, 1).rest)]).toEqual([
-      [],
-      ['follow', 'pause', 'wrap', 'timestamps', 'clear', 'copy', 'export'],
-    ]);
-    expect(names(fitTools(all, 0).shown)).toEqual([]);
+describe('the tools that stand in the row', () => {
+  it('are the first four, then two, then the first alone: the others go behind More actions', () => {
+    expect(toolsInRow('wide')).toBe(4);
+    expect(toolsInRow('narrow')).toBe(2);
+    expect(toolsInRow('tight')).toBe(1);
+    expect(tools()[3]?.id).toBe('clear');
   });
 });
 
@@ -245,7 +201,7 @@ describe('the More button and its menu', () => {
     expect(menuLabelOf(tool('pause'))).toBe('Pause log updates');
     expect(menuLabelOf(tool('pause', { paused: true }))).toBe('Resume log updates');
     expect(menuLabelOf(tool('wrap'))).toBe('Wrap lines');
-    expect(menuLabelOf(tool('wrap', {}, 'local', false, true))).toBe('Stop wrapping lines');
+    expect(menuLabelOf(tool('wrap', {}, 'local', true))).toBe('Stop wrapping lines');
     expect(menuLabelOf(tool('timestamps'))).toBe('Show timestamps in UTC');
     expect(menuLabelOf(tool('timestamps', {}, 'utc'))).toBe('Show timestamps in local time');
     expect(menuLabelOf(tool('clear'))).toBe('Clear');
@@ -288,7 +244,7 @@ describe('Export (LOGS-MS 4.5, D12)', () => {
   });
 
   it('is busy while one runs, and refuses a second with its reason, whatever the lines say', () => {
-    const running = tool('export', {}, 'local', false, false, true);
+    const running = tool('export', {}, 'local', false, true);
     expect(running.busy).toBe(true);
     expect(running.disabledReason).toBe('An export is already running');
     expect(tool('export').busy).toBeFalsy();
