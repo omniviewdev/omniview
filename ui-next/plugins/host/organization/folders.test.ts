@@ -243,11 +243,32 @@ describe('a folder that is deleted', () => {
 
 describe('a folder that is saved or moved', () => {
   const at = { was: 1 };
+  /** The host says the folders in this order, and between them one that another app keeps and one that stands in the first. */
+  const three = (
+    organization: ReturnType<typeof made>['organization'],
+    keys: readonly string[],
+    revision = 7,
+  ) => {
+    organization.say({
+      ...saidOf([connection('acme', 'a', 'staging')], {
+        folders: [
+          ...keys.map((key) => ({ key, name: key === 'g_lab' ? 'Lab' : key })),
+          { key: 'keeper/x', name: 'Kept', keeper: 'keeper' },
+          { key: 'g_in', name: 'Inside', parent: 'g_lab' },
+        ],
+      }),
+      revision,
+    });
+  };
 
   it('has a notice that says what was done, and undoes it', async () => {
     const { folders, organization, notify, press } = made();
     await folders.save(lab, [{ do: 'set', group: 'g_lab', field: 'colour', value: 'red', ...at }]);
-    expect(notify.mock.lastCall?.[0]).toMatchObject({ severity: 'success', title: 'Changed Lab' });
+    expect(notify.mock.lastCall?.[0]).toMatchObject({
+      severity: 'success',
+      title: 'Changed Lab',
+      detail: 'Color',
+    });
     await press();
     expect(organization.undo).toHaveBeenCalledWith('undo:9', 9);
   });
@@ -261,13 +282,22 @@ describe('a folder that is saved or moved', () => {
     await folders.save(lab, [
       { do: 'set', group: 'g_lab', field: 'name', value: 'Workshop', ...at },
       { do: 'clear', group: 'g_lab', field: 'icon', ...at },
+      { do: 'putLink', group: 'g_lab', value: { title: '', address: 'https://a.example' } },
+      { do: 'dropLink', group: 'g_lab', field: 'l_1', ...at },
     ]);
-    expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Renamed Lab to Workshop' });
+    expect(notify.mock.lastCall?.[0]).toMatchObject({
+      title: 'Renamed Lab to Workshop',
+      detail: 'Also changed: Icon, Links',
+    });
   });
 
   it('is told where it stands now', async () => {
-    const { folders, notify, press } = made();
-    await folders.move(lab, 'after', 'g_other', 'Position 2 of 3');
+    const { folders, organization, notify, press } = made();
+    three(organization, ['g_lab', 'g_other', 'g_last']);
+    await folders.move(lab, 1);
+    expect(organization.change.mock.lastCall?.[0].steps).toEqual([
+      { do: 'move', group: 'g_lab', beside: 'g_other', value: 'after' },
+    ]);
     expect(notify.mock.lastCall?.[0]).toMatchObject({
       title: 'Moved Lab',
       detail: 'Position 2 of 3',
@@ -276,13 +306,46 @@ describe('a folder that is saved or moved', () => {
     expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Change undone' });
   });
 
+  it('that is moved again before the first answer goes on from where the first one put it', async () => {
+    const { folders, organization, notify } = made();
+    three(organization, ['g_a', 'g_b', 'g_lab'], 7);
+    let answer: (result: { readonly revision: number }) => void = () => undefined;
+    organization.change.mockImplementationOnce(
+      async () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const first = folders.move(lab, -1);
+    const second = folders.move(lab, -1);
+    const third = folders.move(lab, -1);
+    await settled();
+    expect(organization.change).toHaveBeenCalledTimes(1);
+
+    answer({ revision: 8 });
+    await first;
+    await settled();
+    expect(organization.change, 'Home does not say it so far').toHaveBeenCalledTimes(1);
+    three(organization, ['g_a', 'g_lab', 'g_b'], 8);
+    await second;
+    expect(organization.change.mock.lastCall?.[0].steps).toEqual([
+      { do: 'move', group: 'g_lab', beside: 'g_a', value: 'before' },
+    ]);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ detail: 'Position 1 of 3' });
+
+    three(organization, ['g_lab', 'g_a', 'g_b'], 9);
+    await expect(third, 'it is the first').resolves.toBe(false);
+    expect(organization.change).toHaveBeenCalledTimes(2);
+  });
+
   it('is told that nothing changed where it was so before', async () => {
     const { folders, organization, notify } = made();
     organization.change.mockResolvedValue({ revision: 9, nothing: true });
     await folders.save(lab, [{ do: 'clear', group: 'g_lab', field: 'icon', ...at }]);
     expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Nothing changed' });
     expect(notify.mock.lastCall?.[0].actions).toBeUndefined();
-    await folders.move(lab, 'after', 'g_gone', 'Position 2 of 2');
+    three(organization, ['g_lab', 'g_other']);
+    await folders.move(lab, 1);
     expect(notify.mock.lastCall?.[0]).toMatchObject({
       title: 'Nothing changed',
       detail: 'Lab was not moved.',

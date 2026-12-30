@@ -185,6 +185,64 @@ describe('a folder that is edited', () => {
     ]);
   });
 
+  it('has its owner, its note and its links, which are not on the sheet of its name', async () => {
+    const link = { id: 'l_1', title: 'Runbook', address: 'https://a.example', revision: 6 };
+    const { actions, user } = mount(
+      { do: 'edit', folder: payments },
+      folderCard({ note: set('Old', 3), links: [link] }),
+    );
+    await user.type(screen.getByRole('textbox', { name: 'Owner' }), 'Ann');
+    await user.clear(screen.getByRole('textbox', { name: 'Note' }));
+    await user.type(screen.getByRole('textbox', { name: 'Title' }), ' 2');
+    await user.click(button('Add link'));
+    expect(button('Save'), 'a new link without a word is none').not.toHaveAttribute(
+      'aria-disabled',
+    );
+    await user.type(screen.getAllByRole('textbox', { name: 'Title' })[1], 'Board');
+    expect(button('Save')).toHaveAttribute('aria-disabled', 'true');
+    await user.type(screen.getAllByRole('textbox', { name: 'Address' })[1], 'https://b.example');
+    await user.click(button('Save'));
+    expect(actions.save.mock.lastCall?.[1]).toEqual([
+      { do: 'clear', group: 'g_pay', field: 'note', was: 3 },
+      { do: 'set', group: 'g_pay', field: 'owner', value: 'Ann', was: 0 },
+      {
+        do: 'putLink',
+        group: 'g_pay',
+        field: 'l_1',
+        value: { title: 'Runbook 2', address: 'https://a.example' },
+        was: 6,
+      },
+      { do: 'putLink', group: 'g_pay', value: { title: 'Board', address: 'https://b.example' } },
+    ]);
+    cleanup();
+
+    mount({ do: 'rename', folder: payments });
+    expect(screen.queryByRole('textbox', { name: 'Note' })).toBeNull();
+  });
+
+  it('asks about a link that another window changed', async () => {
+    const link = { id: 'l_1', title: 'Runbook', address: 'https://a.example', revision: 6 };
+    const { actions, user } = mount(
+      { do: 'edit', folder: payments },
+      folderCard({ links: [link] }),
+    );
+    actions.save.mockResolvedValueOnce({
+      kind: 'conflicts',
+      conflicts: [conflict({ value: { title: 'Theirs', address: 'https://c.example' } })],
+    });
+    await user.click(button('Remove link 1'));
+    await user.click(button('Save'));
+    expect(
+      await screen.findByText(
+        'Another window changed it to "Theirs (https://c.example)". Yours: none.',
+      ),
+    ).toBeInTheDocument();
+    await user.click(button('Use mine'));
+    expect(actions.save.mock.lastCall?.[1]).toEqual([
+      { do: 'dropLink', group: 'g_pay', field: 'l_1', was: 8 },
+    ]);
+  });
+
   it('asks about what another window changed, and says mine over it', async () => {
     const { actions, onClose, user } = mount({ do: 'rename', folder: payments });
     actions.save.mockResolvedValueOnce({ kind: 'conflicts', conflicts: [conflict()] });

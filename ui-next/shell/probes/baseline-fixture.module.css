@@ -19,4 +19,10 @@
     block-size: 720px;
     min-inline-size: 0;
   }
+
+  /* Two cards stand side by side in it, each with its lines whole. */
+  .wide {
+    composes: frame;
+    inline-size: 1400px;
+  }
 }

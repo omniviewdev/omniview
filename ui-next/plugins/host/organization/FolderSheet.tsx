@@ -11,21 +11,32 @@ import {
   Status,
   SwatchPicker,
   Text,
+  TextArea,
   TextInput,
   ValuePicker,
   type IconName,
 } from '@omniviewdev/kit';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { clip } from '../../../shell';
 import { useHeldDraft } from '../../../shell/useHeldDraft';
-import { FOLDER_TONES, type HomeConnectionRow, type HomeFolder } from '../home/Home';
+import { FOLDER_TONES } from '../home/homeRows';
+import type { HomeConnectionRow, HomeFolder } from '../home/Home';
+import {
+  answered as withAnswer,
+  linkProblemOf,
+  linkStepsOf,
+  NO_DRAFT,
+  type CardDraft,
+  type StepOf,
+} from './cardDraft';
 import { alsoKept, takenWords } from './folderNames';
 import type { FolderNamed, Folders } from '../../../shell/organization/contracts';
 import { whyNot } from './folders';
 import type { CardConflict, CardStep, SaidFolderCard } from '../../../shell/organization/types';
+import { Links } from './Links';
 import { useSaving } from './useSaving';
 
-// The sheets of a folder: a new one with its first connections, connections that are added, its name, and its name with how it looks. The host judges what is saved. A folder that is edited is followed, so what another window saves shows through wherever nothing was changed here; where
+// The sheets of a folder: a new one with its first connections, connections that are added, its name, and everything that is said of it. The host judges what is saved. A folder that is edited is followed, so what another window saves shows through wherever nothing was changed here; where
 // both changed something the person is asked, and nothing is written before.
 
 const TITLE = 48;
@@ -241,17 +252,37 @@ function Filling({
   );
 }
 
-const FIELDS = ['name', 'colour', 'icon'] as const;
+/** What the host takes of a note, and where the sheet begins to say how much there is. */
+const NOTE_BYTES = 4096;
+
+const FIELDS = ['name', 'colour', 'icon', 'note', 'owner'] as const;
 type FieldName = (typeof FIELDS)[number];
-const LABELS: Readonly<Record<FieldName, string>> = { name: 'Name', colour: 'Color', icon: 'Icon' };
+const LABELS: Readonly<Record<FieldName, string>> = {
+  name: 'Name',
+  colour: 'Color',
+  icon: 'Icon',
+  note: 'Note',
+  owner: 'Owner',
+};
+/** What a step is of: a field, or a link by its id. */
+type Part = FieldName | StepOf;
+const isField = (part: Part): part is FieldName => part in LABELS;
+const NO_LINKS: SaidFolderCard['links'] = [];
 
 /** What was changed here, each with the revision of what the person saw. An empty value is none. */
 type Draft = Partial<Record<FieldName, { readonly value: string; readonly was: number }>>;
 
-const said = (value: unknown): string =>
-  typeof value === 'string' && value !== '' ? `"${clip(value, TITLE)}"` : 'none';
+/** A value of a field, or a link. */
+function said(value: unknown): string {
+  if (typeof value === 'object' && value !== null) {
+    const { title, address } = value as { readonly title?: string; readonly address?: string };
+    return said(title ? `${title} (${address ?? ''})` : address);
+  }
 
-/** What is said of a folder that is there: its name, and with `looks` its color and icon. Its note, owner and links are not on this sheet, and stay as they are. */
+  return typeof value === 'string' && value !== '' ? `"${clip(value, TITLE)}"` : 'none';
+}
+
+/** What is said of a folder that is there: its name, and with `looks` everything else. */
 function Saying({
   folder,
   looks,
@@ -264,9 +295,11 @@ function Saying({
   const [card, setCard] = useState<SaidFolderCard>();
   const [isUnread, setUnread] = useState(false);
   const [draft, setDraft] = useState<Draft>({});
-  /** The fields of the steps that were sent, in their order, and those of them whose conflict the person has answered. */
-  const [sent, setSent] = useState<readonly FieldName[]>([]);
-  const [answered, setAnswered] = useState<readonly FieldName[]>([]);
+  const [links, setLinks] = useState<CardDraft>(NO_DRAFT);
+  const newLinks = useRef(0);
+  /** What the steps that were sent are of, in their order, and those of them whose conflict the person has answered. */
+  const [sent, setSent] = useState<readonly Part[]>([]);
+  const [answered, setAnswered] = useState<readonly Part[]>([]);
 
   useEffect(
     () =>
@@ -286,8 +319,10 @@ function Saying({
       const next = of[field]?.value.trim();
       return next !== undefined && next !== fieldOf(field).value;
     });
-  const changed = changedIn(draft);
-  const isDirty = changed.length > 0;
+  const linked = { links: card?.links ?? NO_LINKS };
+  const stepsIn = (of: CardDraft) => linkStepsOf(linked, of, { group: key });
+  const missing = linkProblemOf(linked, links);
+  const isDirty = changedIn(draft).length > 0 || stepsIn(links).length > 0 || missing !== undefined;
   const isClosed = card === undefined || card.gone === true || card.locked !== undefined;
   const { busy, answer, forget, save, close, question } = useSaving({
     name: folder.name,
@@ -305,19 +340,21 @@ function Saying({
     }));
   };
 
-  const send = (of: Draft): void => {
+  const send = (of: Draft, ofLinks: CardDraft): void => {
     if (busy) {
       return; // The answer is still to come, and is about what was sent.
     }
 
     const fields = changedIn(of);
+    const linkSteps = stepsIn(ofLinks);
     const steps = fields.map((field): CardStep => {
       const { value, was } = of[field]!;
       return value.trim() === ''
         ? { do: 'clear', group: key, field, was }
         : { do: 'set', group: key, field, value: value.trim(), was };
     });
-    setSent(fields);
+    steps.push(...linkSteps.map(({ step }) => step));
+    setSent([...fields, ...linkSteps.map(({ of: link }) => link)]);
     setAnswered([]);
     if (steps.length === 0) {
       onClose();
@@ -326,7 +363,7 @@ function Saying({
     }
   };
 
-  const clashes: ReadonlyArray<{ readonly field: FieldName; readonly conflict: CardConflict }> =
+  const clashes: ReadonlyArray<{ readonly field: Part; readonly conflict: CardConflict }> =
     // While the answers are saved nothing is asked: the last conflicts were about another change.
     answer?.kind === 'conflicts' && !busy
       ? answer.conflicts
@@ -336,15 +373,23 @@ function Saying({
           })
           .filter(({ field }) => !answered.includes(field))
       : [];
-  const settle = (field: FieldName, conflict: CardConflict, how: 'mine' | 'theirs'): void => {
-    const { [field]: mine, ...others } = draft;
-    const next: Draft =
-      how === 'mine' && mine !== undefined
-        ? { ...draft, [field]: { value: mine.value, was: conflict.revision } }
-        : others;
+  const settle = (field: Part, conflict: CardConflict, how: 'mine' | 'theirs'): void => {
+    let next = draft;
+    let nextLinks = links;
+    if (isField(field)) {
+      const { [field]: mine, ...others } = draft;
+      next =
+        how === 'mine' && mine !== undefined
+          ? { ...draft, [field]: { value: mine.value, was: conflict.revision } }
+          : others;
+    } else {
+      nextLinks = withAnswer(links, field, how, conflict.revision);
+    }
+
     setDraft(next);
+    setLinks(nextLinks);
     if (clashes.length === 1) {
-      send(next);
+      send(next, nextLinks);
     } else {
       setAnswered([...answered, field]);
     }
@@ -361,10 +406,13 @@ function Saying({
     }
   }, [asked, askId]);
 
-  const why = valueOf('name').trim() === '' ? 'No name' : isDirty ? undefined : 'No changes';
+  const mineOf = (part: Part): unknown =>
+    isField(part) ? valueOf(part) : links.links.find(({ id }) => part === `link:${id}`);
+  const why =
+    valueOf('name').trim() === '' ? 'No name' : (missing ?? (isDirty ? undefined : 'No changes'));
   const press = (): void => {
     if (isUnknown || (why === undefined && !isAsked)) {
-      send(draft);
+      send(draft, links);
     }
   };
 
@@ -376,7 +424,7 @@ function Saying({
       <Sheet
         title={looks ? 'Edit folder' : 'Rename folder'}
         icon={folder.icon}
-        size="narrow"
+        size={looks ? undefined : 'narrow'}
         meta={folder.name}
         onClose={close}
         data-ov-form=""
@@ -426,7 +474,7 @@ function Saying({
               <Notice
                 tone="warning"
                 live="alert"
-                title={LABELS[field]}
+                title={isField(field) ? LABELS[field] : 'Link'}
                 actions={
                   <>
                     <Button
@@ -448,7 +496,7 @@ function Saying({
                   </>
                 }
               >
-                {`Another window changed it to ${said(conflict.set ? conflict.value : undefined)}. Yours: ${said(valueOf(field))}.`}
+                {`Another window changed it to ${said(conflict.set ? conflict.value : undefined)}. Yours: ${said(mineOf(field))}.`}
               </Notice>
             </div>
           ))}
@@ -505,6 +553,47 @@ function Saying({
                       }}
                     />
                   </Field>
+                  <Field label="Owner" readOnly={busy} disabledReason={fixed}>
+                    <TextInput
+                      value={valueOf('owner')}
+                      placeholder="A person or a team"
+                      onValueChange={(next) => {
+                        change('owner', next);
+                      }}
+                    />
+                  </Field>
+                  <Field
+                    label="Note"
+                    help="No passwords or tokens."
+                    readOnly={busy}
+                    disabledReason={fixed}
+                  >
+                    <TextArea
+                      value={valueOf('note')}
+                      rows={3}
+                      maxBytes={valueOf('note').length > NOTE_BYTES / 2 ? NOTE_BYTES : undefined}
+                      onValueChange={(next) => {
+                        change('note', next);
+                      }}
+                    />
+                  </Field>
+                  <Links
+                    card={linked}
+                    draft={links}
+                    fixed={isUnknown}
+                    held={busy || isUnknown}
+                    now={new Date()}
+                    onDraft={(next) => {
+                      if (!busy) {
+                        forget();
+                        setLinks(next);
+                      }
+                    }}
+                    linkId={() => {
+                      newLinks.current += 1;
+                      return `new:${String(newLinks.current)}`;
+                    }}
+                  />
                 </>
               ) : null}
             </>

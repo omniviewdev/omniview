@@ -12,11 +12,14 @@ import type {
   HomeFolder,
   HomeShelf,
 } from './Home';
+import { environmentOf, sameEnvironment } from '../organization/environments';
 import { faceOf, loginActOf } from '../../../shell/connections/words';
 import { type HostConnection } from '../../../shell/connections/types';
 import { type ConnectionsState } from '../../../shell/connections/types';
 import { labelled, labelOf, type Labelled } from '../../../shell/connections/labels';
 import type {
+  HomeBy,
+  HomeLook,
   HomePlace,
   SaidAsk,
   SaidFolder,
@@ -53,11 +56,13 @@ export function rowKeeper(): Keep {
       before !== undefined &&
       Object.keys(before).length === names.length &&
       names.every((name) =>
-        // An identity is made for each drawing: it is the same one while the key and the name are.
+        // An identity and an environment are made for each drawing: they are the same while what they say is.
         name === 'identity'
           ? before.identity.visual === row.identity.visual &&
             before.identity.name === row.identity.name
-          : Object.is(before[name], row[name]),
+          : name === 'environment'
+            ? sameEnvironment(before.environment, row.environment)
+            : Object.is(before[name], row[name]),
       )
     ) {
       return before;
@@ -105,18 +110,23 @@ const DOUBTS = {
 /** A connection of which nobody knows the name: the code that labels have tells it from another, and says nothing of its key. */
 const unnamed = (key: string): string => `Unnamed connection (${codeOf(key).slice(0, CODE)})`;
 
+const capital = (words: string | undefined): string | undefined =>
+  words === undefined ? undefined : `${words.slice(0, 1).toUpperCase()}${words.slice(1)}`;
+
 function rowOf(
   face: Face,
   key: string,
   live: HostConnection | undefined,
   said: SaidRow | undefined,
   now: Date,
-  label?: string,
+  label: string | undefined,
+  isFavourite: boolean,
 ): HomeConnectionRow {
   const doubt =
     said?.doubt === undefined || said.word === undefined
       ? undefined
       : `${said.word}: ${DOUBTS[said.doubt]}`;
+  const environment = said && environmentOf(said);
   const lastName = nameText(said?.name) ?? unnamed(key);
   const own = {
     id: homeIdOf(face.id, key),
@@ -125,8 +135,9 @@ function rowOf(
     app: face.label,
     // One that the window does not hold is asked for by its plugin and key, with the name it had.
     identity: connectionIdentity(live ?? { plugin: face.id, key, name: lastName }),
-    ...(said?.word === undefined ? {} : { mark: said.word }),
-    ...(doubt === undefined ? {} : { doubted: true }),
+    ...(environment === undefined ? {} : { environment }),
+    ...(isFavourite ? { favourite: true } : {}),
+    ...(said?.opened === undefined ? {} : { opened: capital(asOfWords(said.opened, now)) }),
   };
   if (live === undefined) {
     const asOf = asOfWords(said?.asOf, now);
@@ -183,8 +194,12 @@ function facesOf(entries: readonly PluginEntry[]): readonly Face[] {
 export type HomeModel = {
   /** What needs an answer of the person. */
   readonly asks: readonly SaidAsk[];
+  /** What the connections are grouped by. */
+  readonly by: HomeBy;
   readonly favourites: HomeShelf;
   readonly folders: readonly HomeFolder[];
+  /** The connections that are in no folder. */
+  readonly loose: HomeShelf;
   /** The connections opened last, most recent first. */
   readonly recent: readonly HomeConnectionRow[];
   /** Every connection, a group for each plugin that has one. */
@@ -201,11 +216,23 @@ export type HomeModel = {
   readonly rows: ReadonlyMap<string, HomeConnectionRow>;
 };
 
+/** The names of the headings, by which the host keeps which are closed (`backend/pkg/organization/look.go`). */
+export const FAVOURITES = 'favorites';
+export const LOOSE = 'loose';
+export const folderHeading = (key: string): string => `folder:${key}`;
+export const appHeading = (plugin: string): string => `app:${plugin}`;
+
+/** So many connections need no heading. */
+export const FEW = 6;
+
 const NOTHING: SaidHome = {
   rows: [],
   asks: [],
   favourites: { rows: [] },
   folders: [],
+  loose: { rows: [] },
+  by: 'none',
+  look: undefined,
   recents: { rows: [] },
   apps: [],
   unread: [],
@@ -292,6 +319,10 @@ export function homeModelOf(
     live.connections.map((connection) => [homeIdOf(connection.plugin, connection.key), connection]),
   );
 
+  const favourites = new Set(said.favourites.rows);
+  const starred = new Set(
+    said.rows.flatMap((row, at) => (favourites.has(at) ? [homeIdOf(row.plugin, row.key)] : [])),
+  );
   const rows = new Map<string, HomeConnectionRow>();
   const add = (
     plugin: string,
@@ -300,7 +331,9 @@ export function homeModelOf(
     row: SaidRow | undefined,
     label?: string,
   ): HomeConnectionRow => {
-    const made = keep(rowOf(faceIn(plugin), key, connection, row, now, label));
+    const made = keep(
+      rowOf(faceIn(plugin), key, connection, row, now, label, starred.has(homeIdOf(plugin, key))),
+    );
     rows.set(made.id, made);
     return made;
   };
@@ -343,10 +376,11 @@ export function homeModelOf(
   const all = placed.map(({ held, row }) =>
     add(row.plugin, row.key, held, row, labels.get(homeIdOf(row.plugin, row.key))),
   );
-  const shelf = ({ rows: at, waiting = 0, unlisted = 0 }: SaidShelf): HomeShelf => ({
+  const shelf = ({ rows: at, waiting = 0, unlisted = 0, closed }: SaidShelf): HomeShelf => ({
     rows: at.flatMap((index) => all[index] ?? []),
     waiting,
     unlisted,
+    ...(closed === true ? { closed } : {}),
   });
 
   // Every connection under its plugin: those that the host tells of, in its order, and then those that only the window knows yet.
@@ -378,11 +412,23 @@ export function homeModelOf(
       rows: own.get(id) ?? [],
       waiting: shelves.get(id)?.waiting ?? 0,
       unlisted: shelves.get(id)?.unlisted ?? 0,
+      ...(shelves.get(id)?.closed === true ? { closed: true } : {}),
     }))
     .filter((group) => group.rows.length + group.waiting + group.unlisted > 0);
+  const filed = new Set(
+    said.folders.flatMap((folder) => folder.rows.flatMap((index) => all[index]?.id ?? [])),
+  );
+  const total = listed.reduce((sum, group) => sum + group.rows.length, 0);
   return {
     asks: said.asks,
+    // Before the host has said how Home looks it is as the host would say it (`look.go`).
+    by: said === NOTHING ? (total > FEW ? 'app' : 'none') : said.by,
     favourites: shelf(said.favourites),
+    // App by app as the rail has them, and with those that only the window knows.
+    loose: {
+      ...shelf(said.loose),
+      rows: listed.flatMap((group) => group.rows.filter(({ id }) => !filed.has(id))),
+    },
     folders: said.folders.map((folder): HomeFolder => ({
       ...shelf(folder),
       key: folder.key,
@@ -398,6 +444,8 @@ export function homeModelOf(
           ? folder.rows.length + (folder.waiting ?? 0) + (folder.unlisted ?? 0)
           : folder.count,
       ...(folder.rule === undefined ? {} : { note: RULES[folder.rule] }),
+      ...(folder.ruled === true ? { ruled: true } : {}),
+      ...(folder.noted === true && folder.keeper === undefined ? { noted: true } : {}),
     })),
     recent: shelf(said.recents).rows,
     groups: listed.map((group) => ({ ...group, named: listed.length > 1 })),
@@ -419,6 +467,29 @@ export function homeModelOf(
       current &&
       placed.some(({ held }, index) => held === undefined && said.rows[index].place === 'listed'),
     rows,
+  };
+}
+
+/** The model as the person wants it to look since the host said it. */
+export function withFolds(model: HomeModel, { by, folds = [] }: HomeLook): HomeModel {
+  if (by === undefined && folds.length === 0) {
+    return model;
+  }
+
+  const closed = new Map(folds.map((one) => [one.heading, one.closed]));
+  const fold = <Of extends HomeShelf>(heading: string, shelf: Of): Of => {
+    const chosen = closed.get(heading);
+    return chosen === undefined || chosen === (shelf.closed === true)
+      ? shelf
+      : { ...shelf, closed: chosen };
+  };
+  return {
+    ...model,
+    by: by ?? model.by,
+    favourites: fold(FAVOURITES, model.favourites),
+    loose: fold(LOOSE, model.loose),
+    folders: model.folders.map((folder) => fold(folderHeading(folder.key), folder)),
+    groups: model.groups.map((group) => fold(appHeading(group.plugin), group)),
   };
 }
 

@@ -50,6 +50,8 @@ export type HostPageProps = {
   readonly openPlugin: (plugin: string, event: ModifierEvent | undefined) => void;
   /** Opens the registry of plugins: none is installed. Absent: one is, or what is installed is not known yet. */
   readonly addPlugin?: (() => void) | undefined;
+  /** The same, whatever is installed. */
+  readonly browsePlugins?: (() => void) | undefined;
   /** Whether the plugin contributes a destination the host can open. */
   readonly canOpenPlugin?: ((id: string) => boolean) | undefined;
   /** What the window knows of the connections of its plugins and what choosing one does (`connections/`). Absent: the window has none (a test of another part), and a page that lists them lists none. */

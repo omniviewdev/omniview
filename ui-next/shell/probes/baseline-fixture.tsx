@@ -364,8 +364,16 @@ const GROUPS: readonly HomeConnectionGroup[] = [
 ];
 const NONE = { rows: [], waiting: 0, unlisted: 0 };
 const MODEL: HomeProps['model'] = {
+  by: 'none',
+  loose: NONE,
   asks: [],
-  favourites: { ...NONE, rows: GROUPS[0].rows.map((row) => ({ ...row, mark: 'Production' })) },
+  favourites: {
+    ...NONE,
+    rows: GROUPS[0].rows.map((row) => ({
+      ...row,
+      environment: { word: 'Production', production: true },
+    })),
+  },
   folders: [],
   recent: [],
   groups: GROUPS,
@@ -379,11 +387,12 @@ function HomeCase() {
       <Home
         entries={ENTRIES}
         model={MODEL}
-        connections="ready"
+        connections="absent"
         empty
         onOpenPlugin={nothing}
         onOpenConnection={nothing}
         onRetry={nothing}
+        onLook={nothing}
       />
     </div>
   );
@@ -436,7 +445,7 @@ const NO_WINDOW = {} as unknown as HostPageProps;
 
 function DevPluginsCase() {
   return (
-    <div className={styles.frame} data-bl-case="dev-plugins">
+    <div className={styles.wide} data-bl-case="dev-plugins">
       <DevPlugins {...NO_WINDOW} />
     </div>
   );

@@ -175,7 +175,9 @@ export function TableBody<TRow>({
     }
 
     const line = nest?.[index];
-    let key = row.id;
+    // Under headings a row may stand twice: each place is a row of its own, so that one that goes leaves the other, and the focus, alone.
+    let key =
+      below === undefined || line?.parent === undefined ? row.id : `${line.parent}\u0000${row.id}`;
     if (taken !== undefined) {
       while (taken.has(key)) {
         key += '\u0000';

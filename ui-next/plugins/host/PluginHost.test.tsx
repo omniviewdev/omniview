@@ -145,6 +145,7 @@ const KEPT: ConnectionsApi = {
     opened: async () => Promise.resolve(),
     confirm: async () => Promise.resolve(),
     putAway: async () => Promise.resolve(),
+    setLook: async () => Promise.resolve(),
     ...cardCalls(),
   },
 };
@@ -1162,6 +1163,19 @@ describe('the empty window', () => {
     set([ready()]);
     set([ready(), ready(acme(), 'other')]);
     expect(tabs()).toHaveLength(0);
+  });
+
+  it('keeps the Home that it shows, and what is open on it, while the plugins are asked for again', () => {
+    const { set, again } = mount([ready()]);
+    closeLastTab();
+    const page = screen.getByRole('region', { name: 'Home' });
+    set([loading(), ready()]);
+    expect(screen.getByRole('region', { name: 'Home' })).toBe(page);
+    again({ inventory: 'loading' });
+    expect(screen.getByRole('region', { name: 'Home' })).toBe(page);
+    again({ inventory: 'ready' });
+    set([ready()]);
+    expect(screen.getByRole('region', { name: 'Home' })).toBe(page);
   });
 
   it('opens a plugin in a tab from the empty window, by its row and by its rail entry', async () => {

@@ -171,7 +171,9 @@ type Service struct {
 	// asking is held while the host says how its plugins run, so that the last answer is of the last change. It is taken before mu.
 	asking sync.Mutex
 	// deriving is held while Home is made of homeOf and homeWith. It is taken before every other lock but writing.
-	deriving  sync.Mutex
+	deriving sync.Mutex
+	// worked is how Home looked by itself when every plugin had last said what it has in this run. Of deriving.
+	worked    worked
 	home      *Home
 	homeOf    *Snapshot
 	homeWith  *known

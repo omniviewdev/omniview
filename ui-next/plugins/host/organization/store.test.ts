@@ -16,6 +16,8 @@ const page = (epoch: number, pages: number, rows: readonly SaidRow[], first = tr
         asks: [],
         favourites: { rows: [] },
         folders: [],
+        loose: { rows: rows.map((_, at) => at) },
+        by: 'none',
         recents: { rows: [] },
         apps: [{ plugin: 'acme', name: 'Acme', rows: rows.map((_, at) => at), last: rows[0]?.key }],
         unread: [],
@@ -35,6 +37,7 @@ function made() {
     opened: async () => Promise.resolve(),
     confirm: async () => Promise.resolve(),
     putAway: async () => Promise.resolve(),
+    setLook: async () => Promise.resolve(),
     ...cardCalls(),
   };
   const store = createOrganization(api);
@@ -63,6 +66,23 @@ describe('what the host says is organized', () => {
     expect([...told.keys()]).toEqual([0]);
     stop();
     expect(told.size).toBe(0);
+  });
+
+  it('has every block that the host said', () => {
+    const { store, told } = made();
+    store.attach();
+    const {
+      version,
+      pages: _,
+      ...said
+    } = {
+      ...page(1, 1, [row('a')]),
+      look: { by: 'app' as const, folds: [{ heading: 'loose', closed: true }] },
+      keepers: ['acme'],
+      last: { revision: 1 },
+    };
+    told.get(0)?.({ version, pages: 1, ...said });
+    expect(store.getSnapshot().home).toEqual({ ...said, revision: version.revision });
   });
 
   it('stays when the host can say it no longer, and is asked for again', () => {

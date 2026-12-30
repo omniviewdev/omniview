@@ -7,7 +7,12 @@ const ASKED: OrganizationState = { phase: 'asked' };
 /** The pages as one answer, where they are all there and of one epoch: a row is named by its place among all of them. */
 function joined(pages: ReadonlyMap<number, SaidPage>): SaidHome | undefined {
   const first = pages.get(0);
-  if (first?.favourites === undefined || first.recents === undefined) {
+  if (
+    first?.favourites === undefined ||
+    first.recents === undefined ||
+    first.loose === undefined ||
+    first.by === undefined
+  ) {
     return undefined;
   }
 
@@ -21,6 +26,9 @@ function joined(pages: ReadonlyMap<number, SaidPage>): SaidHome | undefined {
     asks: first.asks ?? [],
     favourites: first.favourites,
     folders: first.folders ?? [],
+    loose: first.loose,
+    by: first.by,
+    look: first.look,
     recents: first.recents,
     apps: first.apps ?? [],
     unread: first.unread ?? [],
@@ -112,6 +120,7 @@ export function createOrganization(api: OrganizationApi): OrganizationStore {
     },
     opened: api.opened,
     confirm: api.confirm,
+    setLook: api.setLook,
     putAway: api.putAway,
     followCard: api.followCard,
     card: api.card,

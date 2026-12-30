@@ -8,6 +8,7 @@ import type {
   CardResult,
   CardStep,
   Environment,
+  HomeLook,
 } from './types';
 
 export type OrganizationStore = Omit<OrganizationApi, 'follow'> & {
@@ -31,6 +32,8 @@ export type OrganizationApi = {
   readonly opened: (plugin: string, key: string) => Promise<unknown>;
   /** Takes a connection that is not listed off Home until it is listed again, or brings it back. */
   readonly putAway: (plugin: string, key: string, away: boolean) => Promise<unknown>;
+  /** Keeps how the person wants Home to look, for all windows. */
+  readonly setLook: (look: HomeLook) => Promise<unknown>;
   /** The person knows of what was lost, up to this one. */
   readonly confirm: (noted: number) => Promise<unknown>;
   /** Follows one card, as `follow` does a page. */
@@ -141,13 +144,8 @@ export type Folders = {
   readonly drop: (
     folder: FolderNamed & { readonly count: number; readonly inside: number },
   ) => Promise<boolean>;
-  /** Puts it before or after another one. `where` says to the person where it then stands. */
-  readonly move: (
-    folder: FolderNamed,
-    side: 'before' | 'after',
-    beside: string,
-    where: string,
-  ) => Promise<boolean>;
+  /** Puts it before or after the folder beside it, as they stand once every move that was asked for before is made. */
+  readonly move: (folder: FolderNamed, by: -1 | 1) => Promise<boolean>;
   /** Takes back the change of a revision, which was made to `of`. */
   readonly undo: (revision: number, of: string | undefined) => Promise<void>;
   /** Tells what was not saved after its sheet was closed. */

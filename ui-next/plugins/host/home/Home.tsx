@@ -2,36 +2,24 @@ import {
   Avatar,
   BrandMark,
   Button,
-  Chip,
   Icon,
-  IconButton,
   Line,
-  PageHeader,
-  Pending,
   RovingGroup,
-  SearchField,
   SectionCard,
   Stack,
-  Status,
   Text,
   tip,
-  ViewFrame,
   menuTrigger,
-  scoreTextMatch as scoreCandidate,
-  searchWords as wordsOf,
   type DataColor,
   type IconName,
   type KindTileTone,
-  type PageHeaderMenuItem,
   type StatusRole,
   type IdentityRef,
 } from '@omniviewdev/kit';
 import {
   memo,
-  useState,
   type FocusEvent,
   type KeyboardEvent,
-  type ReactNode,
   type RefObject,
   useLayoutEffect,
   useRef,
@@ -41,18 +29,22 @@ import { AddPlugin } from '../pages/AddPlugin';
 import { CutName } from '../../../shell/CutName';
 import type { HomeModel } from './homeModel';
 import { asOfWords } from './asOf';
-import { useLongStart } from '../pages/longStart';
-import type { SaidAsk } from '../../../shell/organization/types';
+import { Cancel } from './Cancel';
+import { EnvironmentMark } from './EnvironmentMark';
+import { HomeList } from './HomeList';
+import { saidOf } from './homeRows';
+import { StateOf } from './StateOf';
+import { PartsColumn, useRoom, useStanding, type HomePart } from './parts';
+import type { Environment, HomeLook, SaidAsk } from '../../../shell/organization/types';
 import styles from './Home.module.css';
 
-// The Home page (HM1, HM2; ch16 S8, S9, S34): what needs an answer, the favourites, the folders, the connections opened last and the plugins you can open, and under them what was left open and what resolved; and beside them every connection, by app. The host says which
-// blocks there are and what is in them (`organization/types.ts`); one with nothing in it is not drawn, so that a person with one connection sees the connection and the plugin and nothing else.
+// The Home page: every connection in one list, under the folders or the apps (`HomeList.tsx`), and beside it the parts (`parts.tsx`): what needs an answer, the connections opened last, the plugins you can open, and under them what was left open and what resolved. The host says
+// what there is and in what order (`organization/types.ts`); a part with nothing in it is not drawn.
 //
 // It draws what it is given: plain data in, what was chosen out. It reads no store of its own (its connections' tiles follow the window's visual store through the kit's `Avatar`) and knows no plugin; the host makes the rows (`homeModel.ts`), owns the menu a row opens, and does what a choice means (`homePage.tsx`).
 //
-// WHAT IT COSTS (HM2), counted by `Home.test.tsx` and never by the clock: a page of 200 connections of one plugin is ONE render commit; a character typed in the field is at most TWO; and a store that changes one connection draws that
-// connection's row and no other, because a row is `memo`ised on plain data that is the same object for as long as the connection is the same (`homeModel.ts` keeps it so) and on handlers that the host keeps the same. A row is a function of its
-// props: the one thing in it that listens is the tile, which follows the window's visual store for its own connection's key (`Avatar`), so a change of one connection's look draws that tile and no other.
+// WHAT IT COSTS, counted by `Home.test.tsx` and never by the clock: a store that changes one connection draws that connection's row and no other, because a row is `memo`ised on plain data that is the same object for as long as the connection is the same
+// (`homeModel.ts` keeps it so) and on handlers that the host keeps the same. The one thing in it that listens is the tile, which follows the window's visual store for its own connection's key (`Avatar`).
 
 /** One plugin the page offers: what it is called, its glyph and colour, and a word when it cannot open to its page. */
 export type HomeEntry = {
@@ -92,14 +84,15 @@ export type HomeConnectionRow = {
   readonly busy?: boolean | undefined;
   /** Its login was refused, or is not done yet: what the button beside the row says. It signs in, and opens nothing. */
   readonly signIn?: string | undefined;
-  /** The word of its environment, beside the name. A label: nothing asks or blocks because of it, so nothing here looks as if it did. */
-  readonly mark?: string | undefined;
-  /** The word of its environment may not be of the system that is there now: it is drawn quietly, and `detail` says why. */
-  readonly doubted?: boolean | undefined;
+  /** Its environment. A label: nothing asks or blocks because of it. */
+  readonly environment?: Environment | undefined;
   /** It cannot be opened now, and `word` says why. */
   readonly closed?: boolean | undefined;
   /** It can be taken off Home: its app does not list it. */
   readonly removable?: boolean | undefined;
+  readonly favourite?: boolean | undefined;
+  /** When a person opened it last, in words. */
+  readonly opened?: string | undefined;
 };
 
 /** A list of connections in the host's order. `waiting` and `unlisted` count those of which nobody knows the name: their app has not listed them yet, or does not. */
@@ -107,6 +100,8 @@ export type HomeShelf = {
   readonly rows: readonly HomeConnectionRow[];
   readonly waiting: number;
   readonly unlisted: number;
+  /** Its heading is closed. */
+  readonly closed?: boolean | undefined;
 };
 
 /** A folder. `count` is how many connections are in it, and absent where nobody knows. `note` says what is not known of its rule. */
@@ -122,6 +117,10 @@ export type HomeFolder = HomeShelf & {
   readonly icon: IconName;
   readonly count?: number | undefined;
   readonly note?: string | undefined;
+  /** A rule adds connections to it. */
+  readonly ruled?: boolean | undefined;
+  /** The person wrote a note on it. */
+  readonly noted?: boolean | undefined;
 };
 
 /** The connections of one plugin: those that are listed, and then those that are not and that the person marked. */
@@ -142,26 +141,28 @@ export type HomeProps = {
   /** The blocks of the page. One with nothing in it is not drawn. */
   readonly model: Pick<
     HomeModel,
-    'asks' | 'favourites' | 'folders' | 'recent' | 'groups' | 'notes'
+    'by' | 'asks' | 'favourites' | 'folders' | 'loose' | 'recent' | 'groups' | 'notes'
   >;
   /**
    * What the host knows of the connections: `loading` while it has not read them yet (the section says so, and is busy), `failed` when it could not (the section says so and offers a Retry); the rows, when there are any, stay.
-   * `ready` otherwise.
+   * `ready` otherwise, and `absent` in a window that has none, which then has no list.
    */
-  readonly connections: 'loading' | 'ready' | 'failed';
+  readonly connections: 'loading' | 'ready' | 'failed' | 'absent';
   /** The names of the plugins whose first list is still being read: the section says so beside what it has, and the page does not wait for them. */
   readonly reading?: string | undefined;
-  /** The window has no tab: the page says so under its title. Absent in a tab of its own. */
+  /** The window has no tab: the page says so above everything else. */
   readonly empty: boolean;
   /**
    * The menu a connection's row opens (the id `useMenu` gave the host's definition): each row is made a context trigger of it, keyed by its record, so a right click, the Menu key and Shift+F10 open it. Absent: the rows have none. The page
    * draws no menu and decides nothing of what is in it.
    */
   readonly menu?: string | undefined;
-  /** The menu of a folder, keyed by the folder. Absent: the folders have none. */
-  readonly folderMenu?: string | undefined;
-  /** What the page as a whole offers. */
-  readonly commands?: readonly PageHeaderMenuItem[] | undefined;
+  /** The menu of the page as a whole. Absent: it offers nothing. */
+  readonly pageMenu?: string | undefined;
+  /** The person chose what the connections are grouped by, or closed or opened a heading. */
+  readonly onLook: (look: HomeLook) => void;
+  /** The person asked for the note of a folder. */
+  readonly onNote?: ((folder: HomeFolder) => void) | undefined;
   /** What to say politely to a person who cannot see the page (the host's "Copied <name>"). Absent: nothing was said. */
   readonly announcement?: HomeAnnouncement | undefined;
   /** A plugin was chosen: its id, and the click or key that chose it (the open model reads its modifiers). */
@@ -182,82 +183,34 @@ export type HomeProps = {
   readonly onReadAgain?: (() => void) | undefined;
   /** The person knows of a loss, by its number. */
   readonly onConfirm?: ((noted: number) => void) | undefined;
-  /** The host's sections that come after the page is drawn, or absent: what was left open and what resolved. They stand last in their column, so that nothing that is there leaves its place. */
-  readonly late?: ReactNode;
+  /** The host's parts that come after the page is drawn: what was left open and what resolved. They stand last, so that nothing that is there leaves its place. */
+  readonly late?: readonly HomePart[] | undefined;
   /** Signs in to a connection whose login was refused, its plugin and its key. Absent: no row offers it. */
   readonly onSignIn?: ((plugin: string, key: string) => void) | undefined;
   /** The button beside a connection whose start is under way. Absent: no row has it. */
   readonly onCancel?: ((plugin: string, key: string) => void) | undefined;
 };
 
-/** With more connections than this the page has a field to narrow the list of all of them by name: a short list is read, a long one is searched. */
-const FILTER_ABOVE = 6;
-
-const NO_WORDS: readonly string[] = [];
-/** What the menu of a row is opened for: the connection, and the folder that it stands in. The host's id of a folder has no line break. */
-const rowMenuKey = (id: string, folder: string | undefined): string =>
-  folder === undefined ? id : `${folder}\n${id}`;
-
-export function rowOfMenu(key: string): {
-  readonly id: string;
-  readonly folder?: string | undefined;
-} {
-  const cut = key.indexOf('\n');
-  return cut < 0 ? { id: key } : { folder: key.slice(0, cut), id: key.slice(cut + 1) };
-}
-
 /** What a row that is given no menu is made a trigger by: nothing. */
 const NO_TRIGGER = {};
 
-/**
- * The rows whose name matches every word of the query, or failing that the plugin's secondary text under it (so that a region finds the connections of that region), best match first and equal matches in the order they came in.
- * The matcher and the ranking are the command palette's, so a name is found here as it is found there; the name weighs six times what the text under it does. Only the state and the reason are never matched: they are not what
- * a connection is called.
- */
-function rank(rows: readonly HomeConnectionRow[], words: readonly string[]): HomeConnectionRow[] {
-  const ranked: Array<{ readonly row: HomeConnectionRow; readonly score: number }> = [];
-  for (const row of rows) {
-    const score = scoreCandidate(words, { title: row.name, context: row.detail ?? '' });
-    if (score !== undefined) {
-      ranked.push({ row, score });
-    }
-  }
-
-  // `sort` is stable: rows that match alike stay in the order the host gave them.
-  ranked.sort((a, b) => b.score - a.score);
-  return ranked.map(({ row }) => row);
-}
-
-/** The groups with only the rows a query keeps, the best match first; a group left with no row is gone. The rows are the objects the host gave, never copies. */
-function narrow(
-  groups: readonly HomeConnectionGroup[],
-  words: readonly string[],
-): HomeConnectionGroup[] {
-  return groups.flatMap((group): HomeConnectionGroup[] => {
-    const rows = rank(group.rows, words);
-    return rows.length === 0 ? [] : [{ ...group, rows, waiting: 0, unlisted: 0 }];
-  });
-}
-
 type PluginsProps = {
   readonly entries: readonly HomeEntry[];
-  readonly pageEntry: boolean;
   readonly onOpen: HomeProps['onOpenPlugin'];
 };
 
 /** The plugins that can be opened: one native button each, in a roving list (one Tab stop, the arrows, Home and End move the focus). The state word, when there is one, follows the name on its baseline. */
-const Plugins = memo(function Plugins({ entries, pageEntry, onOpen }: PluginsProps) {
+const Plugins = memo(function Plugins({ entries, onOpen }: PluginsProps) {
   return (
     <section aria-label="Plugins you can open">
       <SectionCard title="Plugins you can open">
         <RovingGroup label="Plugins you can open" kind="column" gap={2}>
-          {entries.map((entry, index) => (
+          {entries.map((entry) => (
             <button
               key={entry.id}
               type="button"
               className={styles.row}
               data-home-part="plugin"
-              data-page-entry={pageEntry && index === 0 ? '' : undefined}
               onClick={(event) => {
                 onOpen(entry.id, event);
               }}
@@ -285,13 +238,7 @@ type RowProps = {
   readonly onSignIn: HomeProps['onSignIn'];
   readonly onCancel: HomeProps['onCancel'];
   readonly menu: string | undefined;
-  /** The folder that it stands in, where its menu can take it out of that. */
-  readonly folder?: string | undefined;
   readonly onOpen: HomeProps['onOpenConnection'];
-  /** The focus comes to it when the page comes on screen. */
-  readonly entry?: boolean | undefined;
-  /** It stands among the connections of several apps: its app is said on its second line. */
-  readonly mixed?: boolean | undefined;
 };
 
 /**
@@ -304,18 +251,14 @@ type RowProps = {
  */
 const ConnectionRow = memo(function ConnectionRow({
   row,
-  entry,
   menu,
-  folder,
   onOpen,
   onSignIn,
   onCancel,
-  mixed,
 }: RowProps) {
   const busy = row.busy === true;
   const closed = row.closed === true;
-  const said = row.reason !== undefined && row.reason !== '' ? row.reason : (row.detail ?? '');
-  const secondary = mixed === true ? [row.app, said].filter((one) => one !== '').join(' · ') : said;
+  const secondary = [row.app, saidOf(row)].filter(Boolean).join(' · ');
   const nameLine = (
     /* A name that another connection has too: the host's label says which this is at its end, so it is cut in its middle, and said whole when pointed at. */
     <span
@@ -341,13 +284,9 @@ const ConnectionRow = memo(function ConnectionRow({
       aria-disabled={closed ? 'true' : undefined}
       data-home-part="connection"
       data-home-plugin={row.plugin}
-      data-page-entry={entry === true ? '' : undefined}
       {...(menu === undefined
         ? NO_TRIGGER
-        : {
-            ...menuTrigger(menu, rowMenuKey(row.id, folder), 'context'),
-            'data-ov-menu-label': `${row.name} actions`,
-          })}
+        : { ...menuTrigger(menu, row.id, 'context'), 'data-ov-menu-label': `${row.name} actions` })}
       onClick={(event) => {
         // A start under way is not started again: the row's state says so, in the host's words.
         if (!busy && !closed) {
@@ -357,35 +296,22 @@ const ConnectionRow = memo(function ConnectionRow({
     >
       <Avatar identity={row.identity} size={20} />
       <span className={styles.text}>
-        {row.mark === undefined ? (
+        {row.environment === undefined ? (
           nameLine
         ) : (
           <span className={styles.name}>
-            {nameLine}{' '}
-            <Chip
-              size="small"
-              tone={row.doubted === true ? 'muted' : undefined}
-              data-home-part="mark"
-            >
-              {row.mark}
-            </Chip>
+            {nameLine} <EnvironmentMark environment={row.environment} />
           </span>
-        )}
-        {secondary === '' ? null : (
-          <>
-            {' '}
-            <span className={styles.line} data-ov-clip="">
-              <Text variant="caption" tone="muted">
-                {secondary}
-              </Text>
-            </span>
-          </>
-        )}
+        )}{' '}
+        <span className={styles.line} data-ov-clip="">
+          <Text variant="caption" tone="muted">
+            {secondary}
+          </Text>
+        </span>
       </span>{' '}
-      {/* A connection that is not connected is as it should be: only what differs from that stands out. */}
-      <Status role={row.role} tone={row.role === 'stopped' && !closed ? 'muted' : undefined}>
-        {row.word}
-      </Status>
+      <span className={styles.whole}>
+        <StateOf row={row} />
+      </span>
     </button>
   );
   // A button cannot hold another, so it stands beside the row. The row stays the same element whether it has one or not, and keeps the focus.
@@ -415,118 +341,6 @@ const ConnectionRow = memo(function ConnectionRow({
   );
 });
 
-function Cancel({ name, onCancel }: { readonly name: string; readonly onCancel: () => void }) {
-  return useLongStart(true) ? (
-    <Button size="compact" description={name} onClick={onCancel}>
-      Cancel
-    </Button>
-  ) : null;
-}
-
-type RowsProps = Omit<RowProps, 'row'> & {
-  /** The list's accessible name: what the rows are. */
-  readonly label: string;
-  readonly rows: readonly HomeConnectionRow[];
-};
-
-/** A list of connection rows: one roving group, so one Tab stop whatever it holds. */
-function Rows({ label, rows, entry, ...row }: RowsProps) {
-  return (
-    <RovingGroup label={label} kind="column" gap={2}>
-      {rows.map((one, index) => (
-        <ConnectionRow key={one.id} row={one} entry={entry === true && index === 0} {...row} />
-      ))}
-    </RovingGroup>
-  );
-}
-
-const Muted = ({ children }: { readonly children: string }) => (
-  <Stack pad={12}>
-    <Text as="p" variant="caption" tone="muted">
-      {children}
-    </Text>
-  </Stack>
-);
-
-const counted = (count: number, what: string): string =>
-  `${String(count)} ${count === 1 ? 'connection is' : 'connections are'} ${what}`;
-
-/** How many rows of a folder are drawn before the person asks for the others. */
-const SHOWN = 200;
-
-/** The rows of a folder. A long one says how many more there are, and draws them when it is asked. */
-function Members({ label, rows, ...row }: RowsProps) {
-  const [all, setAll] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (all) {
-      // The button that had the focus is gone: the first row that it brought has it.
-      ref.current?.querySelectorAll<HTMLElement>('[data-home-part="connection"]')[SHOWN]?.focus();
-    }
-  }, [all]);
-  return (
-    <div ref={ref}>
-      <Rows label={label} rows={all ? rows : rows.slice(0, SHOWN)} {...row} />
-      {all || rows.length <= SHOWN ? null : (
-        <Stack pad={12} align="start">
-          <Button
-            size="compact"
-            description={label}
-            onClick={() => {
-              setAll(true);
-            }}
-          >{`${String(rows.length - SHOWN)} more`}</Button>
-        </Stack>
-      )}
-    </div>
-  );
-}
-
-/** The rows of a shelf, and a line for those that have no name yet. `folder`: the rows are of one, and it may be long. */
-function Shelf({
-  label,
-  shelf: { rows, waiting, unlisted },
-  note,
-  folder = false,
-  row,
-}: {
-  readonly label: string;
-  readonly shelf: HomeShelf;
-  readonly note?: string | undefined;
-  readonly folder?: boolean;
-  readonly row: Omit<RowProps, 'row'>;
-}) {
-  const lines = [
-    ...(waiting > 0 ? [counted(waiting, 'not read yet')] : []),
-    ...(unlisted > 0 ? [counted(unlisted, 'not listed now')] : []),
-    ...(note === undefined ? [] : [note]),
-  ];
-  return (
-    <>
-      {rows.length === 0 ? null : folder ? (
-        <Members label={label} rows={rows} {...row} />
-      ) : (
-        <Rows label={label} rows={rows} {...row} />
-      )}
-      {lines.map((line) => (
-        <Muted key={line}>{line}</Muted>
-      ))}
-      {rows.length === 0 && lines.length === 0 ? <Muted>No connections</Muted> : null}
-    </>
-  );
-}
-
-/** The hue of a mark in the heading of a card, for each colour that a folder can have. */
-export const FOLDER_TONES: Readonly<Record<DataColor, KindTileTone>> = {
-  blue: 'blue',
-  green: 'green',
-  amber: 'orange',
-  red: 'red',
-  purple: 'purple',
-  cyan: 'teal',
-  gray: 'neutral',
-};
-
 /** What was lost, and what the person's word does. */
 function askWords({ state, asOf }: SaidAsk): { readonly text: string; readonly answer: string } {
   if (state === 'recovered') {
@@ -549,226 +363,67 @@ function askWords({ state, asOf }: SaidAsk): { readonly text: string; readonly a
   };
 }
 
-type YoursProps = Pick<HomeProps, 'model' | 'unread' | 'onReadAgain' | 'onConfirm'> & {
-  readonly folderMenu: string | undefined;
-  readonly row: Omit<RowProps, 'row'>;
-};
+/** What needs an answer of the person, each with its one answer. */
+function Asks({
+  asks,
+  onConfirm,
+}: Pick<HomeProps['model'], 'asks'> & Pick<HomeProps, 'onConfirm'>) {
+  return (
+    <section aria-label="Needs an answer">
+      <SectionCard title="Needs an answer">
+        {asks.map((ask) => {
+          const { text, answer } = askWords(ask);
+          return (
+            <div key={ask.noted} className={styles.ask}>
+              <Text as="p">{text}</Text>
+              <Button
+                size="compact"
+                onClick={() => {
+                  onConfirm?.(ask.noted);
+                }}
+              >
+                {answer}
+              </Button>
+            </div>
+          );
+        })}
+      </SectionCard>
+    </section>
+  );
+}
 
-/** What the person made of their connections, and what they did last. */
-function Yours({
-  model: { asks, favourites, folders, recent, notes },
+/** What could not be read of what the person organized. */
+function Notes({
+  notes,
   unread,
   onReadAgain,
-  onConfirm,
-  folderMenu,
-  row,
-}: YoursProps) {
-  return (
-    <div className={styles.yours} data-home-part="yours">
-      {asks.length === 0 ? null : (
-        <section aria-label="Needs an answer">
-          <SectionCard title="Needs an answer">
-            {asks.map((ask) => {
-              const { text, answer } = askWords(ask);
-              return (
-                <div key={ask.noted} className={styles.ask}>
-                  <Text as="p">{text}</Text>
-                  <Button
-                    size="compact"
-                    onClick={() => {
-                      onConfirm?.(ask.noted);
-                    }}
-                  >
-                    {answer}
-                  </Button>
-                </div>
-              );
-            })}
-          </SectionCard>
-        </section>
-      )}
-      {favourites.rows.length + favourites.waiting + favourites.unlisted === 0 ? null : (
-        <section aria-label="Favorites">
-          <SectionCard title="Favorites">
-            <Shelf label="Favorite connections" shelf={favourites} row={{ ...row, mixed: true }} />
-          </SectionCard>
-        </section>
-      )}
-      {folders.length === 0 ? null : (
-        <section className={styles.folders} aria-label="Folders">
-          {folders.map((folder) => (
-            <SectionCard
-              key={folder.key}
-              title={folder.name}
-              count={folder.count}
-              mark={{
-                icon: folder.icon,
-                tone: folder.colour === undefined ? 'neutral' : FOLDER_TONES[folder.colour],
-              }}
-              actions={
-                folderMenu === undefined ? undefined : (
-                  <IconButton
-                    icon="ellipsis"
-                    label={`${folder.name} actions`}
-                    variant="ghost"
-                    size="row"
-                    data-home-part="folder-menu"
-                    {...menuTrigger(folderMenu, folder.key)}
-                  />
-                )
-              }
-              collapse={OPEN}
-              data-home-part="folder"
-            >
-              <Shelf
-                label={`Connections in ${folder.name}`}
-                shelf={folder}
-                note={folder.note}
-                folder
-                row={{
-                  ...row,
-                  mixed: true,
-                  folder: folder.keeper === undefined ? folder.key : undefined,
-                }}
-              />
-            </SectionCard>
-          ))}
-        </section>
-      )}
-      {recent.length === 0 ? null : (
-        <section aria-label="Recent">
-          <SectionCard title="Recent">
-            <Rows label="Recent connections" rows={recent} {...row} mixed />
-          </SectionCard>
-        </section>
-      )}
-      {notes.length === 0 && unread !== true ? null : (
-        <div className={styles.notes} data-home-part="notes">
-          {notes.map((note) => (
-            <Text key={note} as="p" variant="caption" tone="muted">
-              {note}
-            </Text>
-          ))}
-          {unread === true ? (
-            <Stack gap={8} align="start">
-              <Text as="p" variant="caption" tone="muted">
-                What you organized can&apos;t be read.
-              </Text>
-              <Button icon="rotate-cw" onClick={onReadAgain}>
-                Read again
-              </Button>
-            </Stack>
-          ) : null}
-        </div>
-      )}
+}: Pick<HomeProps['model'], 'notes'> & Pick<HomeProps, 'unread' | 'onReadAgain'>) {
+  return notes.length === 0 && unread !== true ? null : (
+    <div className={styles.notes} data-home-part="notes">
+      {notes.map((note) => (
+        <Text key={note} as="p" variant="caption" tone="muted">
+          {note}
+        </Text>
+      ))}
+      {unread === true ? (
+        <Stack gap={8} align="start">
+          <Text as="p" variant="caption" tone="muted">
+            What you organized can&apos;t be read.
+          </Text>
+          <Button icon="rotate-cw" onClick={onReadAgain}>
+            Read again
+          </Button>
+        </Stack>
+      ) : null}
     </div>
   );
 }
 
-const OPEN = { defaultOpen: true } as const;
+const FIELD = '[data-page-entry]';
 
-type ConnectionsProps = Pick<HomeProps, 'onRetry'> & {
-  readonly groups: readonly HomeConnectionGroup[];
-  readonly searchable: boolean;
-  readonly state: HomeProps['connections'];
-  /** The plugins at whose first list the host still is: it says so over the rows of the others. */
-  readonly reading: string | undefined;
-  readonly row: Omit<RowProps, 'row'>;
-};
-
-/**
- * Every connection, one block for each plugin with the plugin's name over it when the host says to name them, and the field that narrows them by name when there are many. The query is this component's: a character typed re-renders this
- * and nothing else of the page, and draws only the rows that come or go.
- */
-function Connections({ groups, searchable, state, reading, onRetry, row }: ConnectionsProps) {
-  const [query, setQuery] = useState('');
-  // The words of a query that cannot be typed (the field is gone) narrow nothing.
-  const words = searchable ? wordsOf(query) : NO_WORDS;
-  const narrowed = words.length > 0;
-  const shown = narrowed ? narrow(groups, words) : groups;
-  return (
-    <>
-      {searchable ? (
-        <div className={styles.find}>
-          <div className={styles.search}>
-            <SearchField
-              label="Search connections"
-              value={query}
-              onValueChange={setQuery}
-              data-home-part="search"
-              data-page-entry=""
-            />
-          </div>
-          {/* Kept in the page while the field is, so that what a query finds, or does not, is said when it changes. */}
-          <output className={styles.status}>
-            {narrowed && shown.length === 0 ? (
-              <Text as="p" variant="caption" tone="muted">
-                {`Nothing matches "${query.trim()}"`}
-              </Text>
-            ) : null}
-          </output>
-        </div>
-      ) : null}
-      {/* The section stands over its rows, or over what it says of reading them: never over nothing. */}
-      {state === 'ready' && reading === undefined && shown.length === 0 ? null : (
-        <section
-          className={styles.connections}
-          aria-label="Connections"
-          aria-busy={state === 'loading' ? 'true' : undefined}
-        >
-          <SectionCard title="Connections">
-            {state === 'loading' || reading !== undefined ? (
-              <Stack pad={12}>
-                <Text as="p" variant="caption" tone="muted">
-                  <Pending>
-                    {reading === undefined
-                      ? 'Reading connections…'
-                      : `Reading connections of ${reading}…`}
-                  </Pending>
-                </Text>
-              </Stack>
-            ) : null}
-            {state === 'failed' ? (
-              <Stack pad={12} gap={8} align="start">
-                <Text as="p" variant="caption" tone="muted">
-                  Connections could not be read.
-                </Text>
-                <Button
-                  icon="rotate-cw"
-                  onClick={() => {
-                    onRetry();
-                  }}
-                >
-                  Retry
-                </Button>
-              </Stack>
-            ) : null}
-            {shown.length === 0 ? null : (
-              <div className={styles.groups}>
-                {shown.map((group) => (
-                  <div key={group.plugin} className={styles.group}>
-                    {group.named ? (
-                      <div className={styles.named}>
-                        <Text as="h3" variant="caption" tone="muted">
-                          {group.label}
-                        </Text>
-                      </div>
-                    ) : null}
-                    <Shelf label={`${group.label} connections`} shelf={group} row={row} />
-                  </div>
-                ))}
-              </div>
-            )}
-          </SectionCard>
-        </section>
-      )}
-    </>
-  );
-}
-
-/** A printable character typed on a connection goes to the field, which is where it was meant to go: the focus moves there during the key's own event, so the browser enters the character in the field. Space is the row's own (it opens
- * it), a chord is somebody's shortcut, and a key that is not a character (an arrow, Enter, Tab) is the list's. */
-function typeIntoField(event: KeyboardEvent<HTMLDivElement>): void {
+/** A printable character typed on a connection or a heading goes to the field, and so does a Backspace, which is where they were meant to go: the focus moves there during the key's own event, so the browser enters the character in the field. Space is the row's
+ * own, a chord is somebody's shortcut, and a key that is not a character (an arrow, Enter, Tab) is the list's. */
+function typeIntoField(event: KeyboardEvent<HTMLElement>): void {
   if (
     event.defaultPrevented ||
     event.nativeEvent.isComposing ||
@@ -776,163 +431,161 @@ function typeIntoField(event: KeyboardEvent<HTMLDivElement>): void {
     event.metaKey ||
     event.altKey ||
     event.key === ' ' ||
-    [...event.key].length !== 1
+    !([...event.key].length === 1 || event.key === 'Backspace')
   ) {
     return;
   }
 
   if (
     event.target instanceof Element &&
-    event.target.closest('[data-home-part="connection"]') !== null
+    event.target.matches('[data-home-part="connection"], tr')
   ) {
-    event.currentTarget.querySelector<HTMLElement>('[data-home-part="search"]')?.focus();
+    event.currentTarget.querySelector<HTMLElement>(FIELD)?.focus();
   }
 }
 
-const ROW = '[data-home-part="connection"]';
-const FOLDER = '[data-home-part="folder"]';
-const FOLDER_MENU = '[data-home-part="folder-menu"]';
-
-/** Who has the focus after something of a folder that goes: the next of its kind, else the one before it, else what is at hand. */
-function heirsOf(target: HTMLElement): readonly HTMLElement[] | undefined {
-  const card = target.closest(FOLDER);
-  const isRow = target.matches(ROW);
-  if (card === null || !(isRow || target.matches(FOLDER_MENU))) {
-    return undefined;
-  }
-
-  const all = [
-    ...(isRow ? card : card.parentElement!).querySelectorAll<HTMLElement>(
-      isRow ? ROW : FOLDER_MENU,
-    ),
-  ];
-  const at = all.indexOf(target);
-  const menu = isRow ? [...card.querySelectorAll<HTMLElement>(FOLDER_MENU)] : [];
-  return [...all.slice(at + 1), ...all.slice(0, at).reverse(), ...menu];
-}
-
-/** A connection that leaves its folder, and a folder that is deleted, take the focus with them: it goes on beside them, and never to the top of the window. */
+/** What had the focus may leave the page with it, and nothing beside it took it: it goes to the field then, and never to the top of the window. The table keeps it in itself while it has a row. */
 function useKeptFocus(
   page: RefObject<HTMLElement | null>,
 ): (event: FocusEvent<HTMLElement>) => void {
-  const kept = useRef<
-    { readonly target: HTMLElement; readonly heirs: readonly HTMLElement[] } | undefined
-  >(undefined);
+  const kept = useRef<HTMLElement>(undefined);
   useLayoutEffect(() => {
-    const { target, heirs } = kept.current ?? {};
-    if (target?.isConnected === false) {
+    if (kept.current?.isConnected === false) {
       kept.current = undefined;
       if (document.activeElement === document.body) {
-        const next =
-          heirs?.find((heir) => heir.isConnected) ??
-          page.current?.querySelector<HTMLElement>('[data-page-entry]');
-        next?.focus();
+        page.current?.querySelector<HTMLElement>(FIELD)?.focus();
       }
     }
   });
   return (event) => {
-    const heirs = heirsOf(event.target);
-    kept.current = heirs === undefined ? undefined : { target: event.target, heirs };
+    kept.current = event.target;
   };
 }
 
 /**
- * The Home page: the title, a muted line when the window has no tab, and the blocks in their fixed order, in one column; from 760 px of the page's own width in two, what the person made and did beside every connection and the plugins. A person who has made nothing has
- * the connections and the plugins side by side.
+ * The Home page: the list of every connection, and beside it, where there is room, the parts that say what was done last and what waits. Its title is for assistive technology: the tab and the window say it to the eye.
  */
 export function Home({
   entries,
   model,
-  connections,
-  reading,
   empty,
   menu,
-  folderMenu,
-  commands,
   announcement,
   onOpenPlugin,
   onAddPlugin,
   onOpenConnection,
-  onRetry,
   onSignIn,
   onCancel,
   unread,
   onReadAgain,
   onConfirm,
-  late,
+  late = [],
+  ...list
 }: HomeProps) {
-  const { groups } = model;
-  const searchable = groups.reduce((sum, group) => sum + group.rows.length, 0) > FILTER_ABOVE;
-  const gridRef = useRef<HTMLDivElement>(null);
-  const keepFocus = useKeptFocus(gridRef);
-  // The focus comes to the first thing of the page that has a row, or to the field where there is one: the first of them in the document is the one.
-  const entry = !searchable && connections !== 'loading';
-  const row = { menu, onOpen: onOpenConnection, onSignIn, onCancel, entry };
-  const { asks, favourites, folders, recent, notes } = model;
-  const yours =
-    asks.length +
-      favourites.rows.length +
-      favourites.waiting +
-      favourites.unlisted +
-      folders.length +
-      recent.length +
-      notes.length >
-      0 || unread === true;
+  const page = useRef<HTMLDivElement>(null);
+  const keepFocus = useKeptFocus(page);
+  const { wide, gone } = useRoom(page);
+  const { asks, recent, notes } = model;
+  const row = { menu, onOpen: onOpenConnection, onSignIn, onCancel };
+  // One that comes late stands after those that are there: what a person is about to press keeps its place.
+  const parts = useStanding([
+    ...(asks.length === 0
+      ? []
+      : [
+          {
+            id: 'host/asks',
+            title: 'Needs an answer',
+            count: asks.length,
+            body: <Asks asks={asks} onConfirm={onConfirm} />,
+          },
+        ]),
+    ...(recent.length === 0
+      ? []
+      : [
+          {
+            id: 'host/recent',
+            title: 'Recent',
+            body: (
+              <section aria-label="Recent">
+                <SectionCard title="Recent">
+                  <RovingGroup label="Recent connections" kind="column" gap={2}>
+                    {recent.map((one) => (
+                      <ConnectionRow key={one.id} row={one} {...row} />
+                    ))}
+                  </RovingGroup>
+                </SectionCard>
+              </section>
+            ),
+          },
+        ]),
+    ...(entries.length === 0
+      ? []
+      : [
+          {
+            id: 'host/plugins',
+            title: 'Plugins you can open',
+            face: 'Plugins',
+            body: <Plugins entries={entries} onOpen={onOpenPlugin} />,
+          },
+        ]),
+    ...late,
+  ]);
+  const isListed = list.connections !== 'absent';
+  const aside = wide && isListed && parts.length > 0;
   return (
-    <ViewFrame
-      label="Home content"
-      data-ov-entry-pending={connections === 'loading' ? '' : undefined}
-      header={
-        <PageHeader
-          title="Home"
-          note={empty ? 'No tabs are open.' : undefined}
-          tile={{ icon: 'house' }}
-          commands={commands === undefined ? undefined : { menu: commands }}
-        />
-      }
+    <section
+      ref={page}
+      className={styles.home}
+      aria-label="Home"
+      data-home-part="page"
+      onKeyDown={typeIntoField}
+      onFocus={keepFocus}
     >
-      <div className={styles.home}>
-        {onAddPlugin === undefined ? null : <AddPlugin onBrowse={onAddPlugin} />}
-        <div ref={gridRef} className={styles.grid} onKeyDown={typeIntoField} onFocus={keepFocus}>
-          {yours ? (
-            <Yours
+      <h1 className={styles.said} tabIndex={-1}>
+        Home
+      </h1>
+      {empty ? (
+        <Text as="p" tone="muted">
+          No tabs are open.
+        </Text>
+      ) : null}
+      {onAddPlugin === undefined ? null : <AddPlugin onBrowse={onAddPlugin} />}
+      <div className={styles.grid} data-aside={aside ? '' : undefined}>
+        <div className={styles.main} data-home-part="main">
+          {isListed ? (
+            <HomeList
               model={model}
-              unread={unread}
-              onReadAgain={onReadAgain}
-              onConfirm={onConfirm}
-              folderMenu={folderMenu}
-              row={row}
+              gone={gone}
+              menu={menu}
+              parts={wide ? NO_PARTS : parts}
+              onOpenPlugin={onOpenPlugin}
+              onOpenConnection={onOpenConnection}
+              onSignIn={onSignIn}
+              onCancel={onCancel}
+              {...list}
             />
-          ) : null}
-          <div className={styles.all} data-home-part="side">
-            <Connections
-              groups={groups}
-              searchable={searchable}
-              state={connections}
-              reading={reading}
-              onRetry={onRetry}
-              row={row}
-            />
-            {entries.length > 0 || Boolean(late) ? (
-              <div className={styles.main} data-home-part="main">
-                {entries.length === 0 ? null : (
-                  <Plugins entries={entries} pageEntry={entry} onOpen={onOpenPlugin} />
-                )}
-                {late}
-              </div>
-            ) : null}
+          ) : (
+            <PartsColumn parts={parts} />
+          )}
+          <Notes notes={notes} unread={unread} onReadAgain={onReadAgain} />
+        </div>
+        {aside ? (
+          <div className={styles.side} data-home-part="side">
+            <PartsColumn parts={parts} />
           </div>
-        </div>
-        {/* The page's one live region: there from the first render and empty until something is told (one that appears with its text is not reliably announced). It carries `aria-live` and no role, so that a page that has a status of its own is found by that role; a sentence told twice in a row is two nodes. */}
-        <div
-          className={styles.said}
-          aria-live="polite"
-          aria-atomic="true"
-          data-home-part="announcement"
-        >
-          <span key={announcement?.serial}>{announcement?.text}</span>
-        </div>
+        ) : null}
       </div>
-    </ViewFrame>
+      {/* The page's one live region: there from the first render and empty until something is told (one that appears with its text is not reliably announced). It carries `aria-live` and no role, so that a page that has a status of its own is found by that role; a sentence told twice in a row is two nodes. */}
+      <div
+        className={styles.said}
+        aria-live="polite"
+        aria-atomic="true"
+        data-home-part="announcement"
+      >
+        <span key={announcement?.serial}>{announcement?.text}</span>
+      </div>
+    </section>
   );
 }
+
+const NO_PARTS: readonly HomePart[] = [];

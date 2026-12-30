@@ -304,6 +304,8 @@ function RowImpl<TRow>({
       aria-expanded={expanded}
       aria-selected={chosen !== undefined}
       {...menuTrigger(menu, menuKey, 'context')}
+      // The menu has one name, whichever way it is opened.
+      data-ov-menu-label={menuLabel}
     >
       {cells}
     </tr>

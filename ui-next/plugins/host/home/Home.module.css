@@ -1,87 +1,91 @@
-/* The Home page (HM1, HM2): panels of the plugins you can open, the connections used last and the connections of every plugin; a document the island scrolls. Host composition:
-   every rule sits in ov.shell, above the kit's parts. */
+/* The Home page: the list of every connection and, where it has room, a column of parts beside it. It fills the island, and each of the two scrolls by itself. Host composition: every rule sits in ov.shell, above the kit's parts. */
 @layer ov.shell {
-  /* The page is a container: its own width, never the window's, chooses between one column and two, so a page beside an inspector or in a split gets the narrow form (the mock's `container: home / inline-size`). */
   .home {
-    container-type: inline-size;
     display: flex;
+    flex: 1 1 auto;
     flex-direction: column;
     gap: var(--ov-spacing-12);
     box-sizing: border-box;
+    min-block-size: 0;
     min-inline-size: 0;
+    padding-inline: var(--ov-spacing-12);
   }
 
-  /* One column: what the person made and did, then every connection and the plugins, and what comes late under them. From 760 px of the page's own width, two: the first takes three parts and the second two (280 px at the least). */
   .grid {
     display: grid;
+    flex: 1 1 auto;
     grid-template-columns: minmax(0, 1fr);
-    align-items: start;
+    grid-template-rows: minmax(0, 1fr);
     gap: var(--ov-spacing-12);
+    min-block-size: 0;
     min-inline-size: 0;
   }
 
-  .yours,
-  .all,
-  .main,
-  .folders {
+  /* The least of the list is the one that the page asks for before it draws the column (`parts.tsx`). */
+  .grid[data-aside] {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+
+  .main {
+    display: flex;
+    flex-direction: column;
+    min-block-size: 0;
+    min-inline-size: 0;
+  }
+
+  .list {
+    flex: 1 1 0;
+    min-block-size: 0;
+    min-inline-size: 0;
+  }
+
+  .side {
     display: flex;
     flex-direction: column;
     gap: var(--ov-spacing-12);
+    min-block-size: 0;
+    min-inline-size: 0;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    padding-block-end: var(--ov-spacing-12);
+  }
+
+  .side > * {
+    flex: none;
+  }
+
+  /* The field sizes itself for a row (a basis and a floor on the inline axis), so it stands in one. */
+  .search {
+    display: flex;
+    flex: 0 1 280px;
+    min-inline-size: 180px;
+  }
+
+  /* What is said of a connection, and the button that answers it. The words give way, and a row with a button is as tall as the others. */
+  .details {
+    block-size: var(--ov-spacing-20);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-8);
     min-inline-size: 0;
   }
 
-  @container (min-width: 760px) {
-    /* A block keeps its place whatever else there is: the connections, under the field that narrows them, have the second column, and the plugins the first, under what the person made, with what comes late under them. The last row takes what the connections are taller by.
-       The box of the connections and the plugins goes away, so that the grid places both. */
-    .grid {
-      grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
-      grid-template-rows: auto auto 1fr;
-    }
-
-    .grid > .all {
-      display: contents;
-    }
-
-    .grid > .yours {
-      grid-column: 1;
-      grid-row: 1 / span 2;
-    }
-
-    .grid > .all > .find {
-      grid-column: 2;
-      grid-row: 1;
-    }
-
-    .grid > .all > .connections {
-      grid-column: 2;
-      grid-row: 2 / span 2;
-    }
-
-    .grid > .all > .main {
-      grid-column: 1;
-      grid-row: 3;
-    }
-
-    /* A row with nothing in it would leave its gap. */
-    .grid:not(:has(.find)) > .yours {
-      grid-row: 1;
-    }
-
-    .grid:not(:has(.find)) > .all > .connections {
-      grid-row: 1 / span 3;
-    }
-
-    .grid:not(:has(.find)) > .all > .main {
-      grid-row: 2;
-    }
-
-    .grid:not(:has(> .yours)) > .all > .main {
-      grid-row: 1 / span 3;
-    }
+  /* The word of an environment, on the middle of its row. */
+  .mark {
+    display: flex;
+    align-items: center;
   }
 
-  .connections {
-    min-inline-size: 0;
+  /* The state beside a name of Recent: the name gives way to it. */
+  .whole {
+    flex: none;
+  }
+
+  .star {
+    display: inline-flex;
+    flex: none;
+    color: var(--ov-fg-muted);
   }
 
   /* What was lost, and the person's word beside it. */
@@ -95,51 +99,10 @@
 
   .notes {
     display: flex;
+    flex: none;
     flex-direction: column;
     gap: var(--ov-spacing-4);
-    padding-inline: var(--ov-spacing-12);
-  }
-
-  /* The field and the line under it that says what a query found. */
-  .find {
-    display: flex;
-    flex-direction: column;
-    min-inline-size: 0;
-  }
-
-  /* The search field sizes itself for a row (a basis and a floor on the inline axis), so it stands in one. */
-  .search {
-    display: flex;
-    min-inline-size: 0;
-  }
-
-  /* The line is always in the page while the field is, and takes no room until it has something to say. */
-  .status {
-    margin: 0;
-  }
-
-  .status:not(:empty) {
-    margin-block-start: var(--ov-spacing-8);
-  }
-
-  /* A plugin's name stands on the rows' inset. */
-  .named {
-    padding: var(--ov-spacing-8) var(--ov-spacing-12) 0;
-  }
-
-  /* One block for each plugin that has a connection: its name, when the host says to name them, over its rows. */
-  .groups {
-    display: flex;
-    flex-direction: column;
-    gap: var(--ov-spacing-12);
-    min-inline-size: 0;
-  }
-
-  .group {
-    display: flex;
-    flex-direction: column;
-    gap: var(--ov-spacing-4);
-    min-inline-size: 0;
+    padding: 0 var(--ov-spacing-12) var(--ov-spacing-12);
   }
 
   /* A row is one native button and paints its own hover; its focus ring is drawn inside it, as the mock's row button draws it. The mock's row (`.listrow__main`): the row height at the least, the row padding above and below and 12 px
@@ -214,6 +177,19 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* The name of a connection in the list: a button that looks as the words do. */
+  .opens {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background-color: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: default;
   }
 
   /* A word for assistive technology that draws nothing: the mock's `.visually-hidden` (base.css 1592), as the kit's table keeps it. */

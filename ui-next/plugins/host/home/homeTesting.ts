@@ -126,7 +126,9 @@ type SaidFolderOf = Omit<SaidFolder, 'rows'> & { readonly of?: readonly Named[] 
 /** What the host says of these connections, all of them listed: the blocks by plugin and key, and what is said of a row. */
 export function saidOf(
   connections: readonly HostConnection[],
-  blocks: Partial<Pick<SaidHome, 'asks' | 'unread' | 'last'>> & {
+  blocks: Partial<Pick<SaidHome, 'asks' | 'by' | 'look' | 'unread' | 'last'>> & {
+    /** The headings that are closed. */
+    readonly closed?: readonly string[];
     readonly favourites?: readonly Named[];
     readonly recents?: readonly Named[];
     readonly folders?: readonly SaidFolderOf[];
@@ -145,15 +147,30 @@ export function saidOf(
       .map(([plugin, key]) => rows.findIndex((row) => row.plugin === plugin && row.key === key))
       .filter((index) => index >= 0);
   const plugins = [...new Set(rows.map((row) => row.plugin))].sort();
+  const closed = (heading: string) => ({ closed: blocks.closed?.includes(heading) === true });
+  const folders = (blocks.folders ?? []).map(({ of, ...folder }) => ({
+    ...folder,
+    ...closed(`folder:${folder.key}`),
+    rows: at(of),
+  }));
   return {
     rows,
     asks: blocks.asks ?? [],
-    favourites: { rows: at(blocks.favourites) },
-    folders: (blocks.folders ?? []).map(({ of, ...folder }) => ({ ...folder, rows: at(of) })),
+    favourites: { rows: at(blocks.favourites), ...closed('favorites') },
+    folders,
+    loose: {
+      rows: rows.flatMap((_, index) =>
+        folders.some((folder) => folder.rows.includes(index)) ? [] : [index],
+      ),
+      ...closed('loose'),
+    },
+    by: blocks.by ?? (folders.length > 0 ? 'folder' : rows.length > 6 ? 'app' : 'none'),
+    look: blocks.look,
     recents: { rows: at(blocks.recents) },
     apps: plugins.map((plugin) => ({
       plugin,
       name: plugin,
+      ...closed(`app:${plugin}`),
       rows: rows.flatMap((row, index) => (row.plugin === plugin ? [index] : [])),
       last: blocks.recents?.find(([of]) => of === plugin)?.[1],
     })),
@@ -167,6 +184,7 @@ export type FakeOrganization = OrganizationStore & {
   readonly opened: Mock<OrganizationStore['opened']>;
   readonly confirm: Mock<OrganizationStore['confirm']>;
   readonly putAway: Mock<OrganizationStore['putAway']>;
+  readonly setLook: Mock<OrganizationStore['setLook']>;
   readonly retry: Mock<OrganizationStore['retry']>;
 } & ReturnType<typeof cardCalls>;
 
@@ -186,6 +204,7 @@ export function organizationStore(
     opened: vi.fn<OrganizationStore['opened']>(async () => Promise.resolve()),
     confirm: vi.fn<OrganizationStore['confirm']>(async () => Promise.resolve()),
     putAway: vi.fn<OrganizationStore['putAway']>(async () => Promise.resolve()),
+    setLook: vi.fn<OrganizationStore['setLook']>(async () => Promise.resolve()),
     retry: vi.fn<OrganizationStore['retry']>(),
     say: (next, how = 'ready') => {
       state = { phase: how, home: next };

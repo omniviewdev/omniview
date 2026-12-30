@@ -39,6 +39,27 @@ const folderName = (name: string): string => clip(name, FOLDER);
 const what = (connections: readonly ConnectionNamed[]): string =>
   connections.length === 1 ? clip(connections[0].name, CONNECTION) : String(connections.length);
 
+/** What was changed of a folder besides its name, in the words of its sheet. */
+const PARTS: Readonly<Record<string, string>> = {
+  colour: 'Color',
+  icon: 'Icon',
+  owner: 'Owner',
+  note: 'Note',
+};
+const partsIn = (steps: readonly CardStep[]): string =>
+  [
+    ...new Set(
+      steps.flatMap((step) =>
+        step.do === 'putLink' || step.do === 'dropLink'
+          ? ['Links']
+          : (PARTS[step.field ?? ''] ?? []),
+      ),
+    ),
+  ].join(', ');
+
+/** How long a move waits for Home to say the one before it. */
+const TOLD_MS = 3000;
+
 /** What becomes of what was in a folder that is deleted. */
 export function staysWords(count: number): string | undefined {
   return count === 0
@@ -54,7 +75,7 @@ export function createFolders({
 }: {
   readonly organization: Pick<
     OrganizationStore,
-    'getSnapshot' | 'change' | 'undo' | 'folder' | 'followFolder'
+    'getSnapshot' | 'subscribe' | 'change' | 'undo' | 'folder' | 'followFolder'
   >;
   readonly notify: NoticesStore['notify'];
 }): Folders {
@@ -202,6 +223,66 @@ export function createFolders({
   const members = (folder: string, connections: readonly ConnectionNamed[]): CardStep[] =>
     connections.map((connection) => ({ do: 'addMember', group: folder, at: at(connection) }));
 
+  /** Waits until Home is of this revision, or is not told any more. */
+  const isTold = async (revision: number): Promise<void> =>
+    new Promise((resolve) => {
+      let stop: (() => void) | undefined;
+      const look = (): void => {
+        const { phase, home } = organization.getSnapshot();
+        if (phase !== 'ready' || (home?.revision ?? 0) >= revision) {
+          end();
+        }
+      };
+
+      const end = (): void => {
+        clearTimeout(timer);
+        stop?.();
+        resolve();
+      };
+
+      const timer = setTimeout(end, TOLD_MS);
+      stop = organization.subscribe(look);
+      look();
+    });
+
+  /** The last move that was asked for. */
+  let moved: Promise<unknown> = Promise.resolve();
+  const move = async (
+    { key, name }: FolderNamed,
+    by: -1 | 1,
+  ): Promise<{ readonly isDone: boolean; readonly revision: number }> => {
+    const folders = organization.getSnapshot().home?.folders ?? [];
+    const self = folders.find((folder) => folder.key === key);
+    const beside = folders.filter(
+      (folder) => folder.keeper === undefined && folder.parent === self?.parent,
+    );
+    const to = beside.findIndex((folder) => folder.key === key) + by;
+    const other = beside[to];
+    let revision = 0;
+    if (self === undefined || other === undefined) {
+      return { isDone: false, revision };
+    }
+
+    const isDone = await doing(`move ${folderName(name)}`, async () =>
+      make(
+        [{ do: 'move', group: key, beside: other.key, value: by < 0 ? 'before' : 'after' }],
+        orNothing(
+          (called) => `${called} was not moved.`,
+          { key, name },
+          (result) => {
+            ({ revision } = result);
+            done(
+              (called) => `Moved ${called}`,
+              { key, name },
+              `Position ${String(to + 1)} of ${String(beside.length)}`,
+            )(result);
+          },
+        ),
+      ),
+    );
+    return { isDone, revision };
+  };
+
   return {
     follow: organization.followFolder,
     card: organization.folder,
@@ -222,6 +303,7 @@ export function createFolders({
     save: async (folder, steps) => {
       const next = steps.find((step) => step.do === 'set' && step.field === 'name')?.value;
       const was = nowOf(folder);
+      const parts = partsIn(steps);
       return make(
         steps,
         orNothing(
@@ -233,6 +315,9 @@ export function createFolders({
                 ? `Renamed ${was} to ${folderName(next)}`
                 : `Changed ${name}`,
             folder,
+            typeof next === 'string' && parts !== ''
+              ? `Also changed: ${parts}`
+              : parts || undefined,
           ),
         ),
       );
@@ -296,17 +381,11 @@ export function createFolders({
           ),
         ),
       ),
-    move: async ({ key, name }, side, beside, where) =>
-      doing(`move ${folderName(name)}`, async () =>
-        make(
-          [{ do: 'move', group: key, beside, value: side }],
-          orNothing(
-            (called) => `${called} was not moved.`,
-            { key, name },
-            done((called) => `Moved ${called}`, { key, name }, where),
-          ),
-        ),
-      ),
+    move: async (folder, by) => {
+      const next = moved.then(async () => move(folder, by));
+      moved = next.then(async ({ revision }) => isTold(revision));
+      return (await next).isDone;
+    },
     undo: async (revision, of) => undoOf(revision, of)(),
     unsaved: (name, reason) => {
       tell({

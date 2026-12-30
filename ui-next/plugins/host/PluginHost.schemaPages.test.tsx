@@ -3757,6 +3757,7 @@ describe('a schema page', () => {
         opened,
         confirm: async () => Promise.resolve(),
         putAway: async () => Promise.resolve(),
+        setLook: async () => Promise.resolve(),
         ...cardCalls(),
       },
       states: async () =>

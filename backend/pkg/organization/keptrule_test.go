@@ -133,6 +133,6 @@ func BenchmarkHomeOfManyRules(b *testing.B) {
 	}
 	k := &known{apps: map[string]app{"acme": {listed: true, connections: connections}}, laid: map[string]laid{"acme": {Rows: of, ruled: true}}}
 	for b.Loop() {
-		homeOf(emptyDocument(), k, func(string) []Shown { return shown }, time.Now())
+		homeOf(emptyDocument(), k, nil, func(string) []Shown { return shown }, time.Now())
 	}
 }
