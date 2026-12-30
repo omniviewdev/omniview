@@ -1558,7 +1558,7 @@ async function mount(): Promise<void> {
     : undefined;
   // The window's one menu host, as the app's entry mounts it (ui-next/main.tsx): the terminal's context menu opens on it, and without it a trigger is inert.
   createRoot(root).render(
-    <ThemeProvider>
+    <ThemeProvider themeId="void">
       <MenuHost>
         <Profiler
           id="host"

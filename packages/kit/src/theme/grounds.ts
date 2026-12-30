@@ -62,6 +62,8 @@ const READABLE = 4.5;
 const CLEAR = 7;
 const GLASSY = 4.8;
 const MARK = 3;
+/** The share of a quiet fill on what is chosen in full. */
+const QUIET_CHOSEN = 16;
 /** A disabled word is told from the others and still made out: as strong as the system's own on every ground. */
 const DISABLED = 2.4;
 /** A card on a group. */
@@ -253,6 +255,16 @@ export function groundProperties(
     ['chosen-fill', 'transparent'],
     ['tile-edge', 'transparent'],
     ['--_chosen-edge', veil(onSelection, edgeShare ?? 100)],
+    // A quiet fill on it goes away from its ink, so that a key's cap reads there.
+    [
+      '--_chosen-quiet',
+      veil(
+        contrastRatio(onSelection, '#000000') > contrastRatio(onSelection, '#FFFFFF')
+          ? '#000000'
+          : '#FFFFFF',
+        QUIET_CHOSEN,
+      ),
+    ],
     ['icon-mark', '#FFFFFF'],
     ['border-subtle', high ? colors['border-subtle'] : veil(pole, SEPARATOR)],
     ['edge', high ? colors['border-control'] : 'transparent'],

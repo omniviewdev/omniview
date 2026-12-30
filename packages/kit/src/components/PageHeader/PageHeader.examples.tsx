@@ -606,7 +606,14 @@ export const LineOfDetail = () => {
           />
         }
       >
-        The section that is shown.
+        <div
+          role="tabpanel"
+          id="detail-in-a-line-panel"
+          aria-labelledby={`detail-in-a-line-tab-${selected}`}
+          tabIndex={0}
+        >
+          The section that is shown.
+        </div>
       </ViewFrame>
     </PageLineProvider>
   );

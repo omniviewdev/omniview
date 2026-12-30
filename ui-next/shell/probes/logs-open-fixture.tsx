@@ -177,7 +177,7 @@ const series: Array<[number, string]> = [];
 Reflect.set(window, '__series', series);
 
 createRoot(document.getElementById('root')!).render(
-  <ThemeProvider>
+  <ThemeProvider themeId="void">
     <div data-fixture="body">
       <BodyFrame>
         <LogSession label="source · app" feed={feed} session="open" title="app" />

@@ -334,7 +334,7 @@ const commits: Array<{ readonly phase: string; readonly actualDuration: number }
 Reflect.set(window, '__commits', commits);
 
 createRoot(document.getElementById('root')!).render(
-  <ThemeProvider>
+  <ThemeProvider themeId="void">
     <Profiler
       id="shell"
       onRender={(_id, phase, actualDuration) => {

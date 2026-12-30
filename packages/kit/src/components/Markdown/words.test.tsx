@@ -353,7 +353,7 @@ it('gives the parts of a long table the same widths, by the words of all of them
     expect(container.querySelectorAll('table').length).toBeGreaterThan(1);
   });
   for (const table of container.querySelectorAll('table')) {
-    expect(widthsOf(table)).toEqual(['36', '8', '']);
+    expect(widthsOf(table)).toEqual(['37', '9', '']);
   }
 });
 
@@ -378,8 +378,12 @@ it('counts each kind of character as wide as it is', () => {
     columns.add(`| ${cell} |`);
     return columns.widths()[0]!;
   };
-  const plain = widthOf('server.replicas');
-  for (const wider of ['`server.replicas`', '**server.replicas**', 'SERVER_REPLICAS']) {
+  const plain = widthOf('server.worker.replicas');
+  for (const wider of [
+    '`server.worker.replicas`',
+    '**server.worker.replicas**',
+    'SERVER_WORKER_REPLICAS',
+  ]) {
     expect(widthOf(wider), wider).toBeGreaterThan(plain);
   }
 

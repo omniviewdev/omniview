@@ -64,6 +64,10 @@ describe('the grounds of a theme', () => {
     const ground = of(theme);
     const at = (name: string) => ground.get(name) ?? '';
     expect(contrastRatio(at('selection-fg'), at('selection'))).toBeGreaterThanOrEqual(4.5);
+    const quiet = at('--_chosen-quiet');
+    expect(
+      contrastRatio(at('selection-fg'), mix(quiet, at('selection'), share(quiet))),
+    ).toBeGreaterThanOrEqual(4.5);
     const edge = at('--_chosen-edge');
     expect(
       contrastRatio(mix(edge, at('selection'), share(edge)), at('selection')),

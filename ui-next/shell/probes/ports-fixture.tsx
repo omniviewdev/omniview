@@ -402,7 +402,7 @@ if (control === 'events-forever') {
 if (root !== null) {
   // The window's one menu host and its one tooltip, as the app's entry mounts them (ui-next/main.tsx): the row's menu opens on the first and a tip is drawn by the second, and without them a trigger is inert and a tip is never said.
   createRoot(root).render(
-    <ThemeProvider>
+    <ThemeProvider themeId="void">
       <MenuHost>
         <Profiler
           id="host"

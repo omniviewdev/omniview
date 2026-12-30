@@ -14,11 +14,11 @@ const CODE_TAGS = /<\/?(?:code|kbd|samp)>/gi;
 const MARKS = /[*`[\]\\]/g;
 
 /** The width of a character of code, and of the edges of code, where 1 is 0.8 of a digit. */
-const CODE = 1.21;
+const CODE = 1.24;
 const EDGES = 1.3;
 /** How much wider bold words are. */
 const BOLD = 1.05;
-/** The characters of ordinary words and a few signs by their width, as measured in both engines. */
+/** The characters of ordinary words and a few signs by their width, as measured in both engines, in the face of the kit and in that of a Mac: the wider of the two. */
 const WIDTHS = new Map(
   (
     [
@@ -26,7 +26,7 @@ const WIDTHS = new Map(
       [1.5, 'CDGHNOQU'],
       [0.8, '"()[]{}/^_-\\frt'],
       [0.6, "!',.:;|Iijl"],
-      [1.2, 'aceghknopqsuvxyz1?*'],
+      [1.22, 'aceghknopqsuvxyz1?*'],
       [2, '—→©'],
       // It makes an emoji of the sign before it.
       [1.4, '\uFE0F'],

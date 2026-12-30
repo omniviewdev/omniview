@@ -92,7 +92,7 @@ function Fixture() {
 }
 
 createRoot(document.getElementById('root')!).render(
-  <ThemeProvider>
+  <ThemeProvider themeId="void">
     <Fixture />
   </ThemeProvider>,
 );

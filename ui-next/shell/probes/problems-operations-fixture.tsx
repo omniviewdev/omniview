@@ -889,7 +889,7 @@ const api = {
     host.setAttribute('data-fixture', 'kept');
     document.body.append(host);
     createRoot(host).render(
-      <ThemeProvider>
+      <ThemeProvider themeId="void">
         <Profiler
           id={`kept-${kind}`}
           onRender={(_id, phase, actualDuration) => {

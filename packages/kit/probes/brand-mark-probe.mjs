@@ -15,6 +15,7 @@
 //   drawn    the image is decoded (a natural width) and laid out
 //   size     the image is 16 px in a tile of 16 or 20 and 20 px in a tile of 24, in a box of the tile's own size
 //   page     no error on the page
+import { THEME_DEFINITIONS } from '../tokens/themes.ts';
 import { execSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -34,7 +35,7 @@ let OFF =
     : null;
 const SHOTS = process.env.SHOTS;
 const REPORT = process.env.REPORT;
-const THEME_COUNT = 9;
+const THEME_COUNT = THEME_DEFINITIONS.length;
 
 // The files each mark draws, by id: the one the kit draws in a light theme and the one in a dark theme (BrandMark/marks.ts, which this reads from the artwork directory and not from the source).
 const ARTWORK = path.resolve(import.meta.dirname, '../src/components/BrandMark/artwork');

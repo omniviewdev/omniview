@@ -60,6 +60,8 @@
   /* What fits is measured and drawn as one string over the halves, which keep their room. Without it the engine cuts the head, and leaves a hole where the next letter did not fit. */
   .root[data-ov-cut][data-ov-fit]::before {
     content: attr(data-ov-fit);
+    /* The name is read from its own text. */
+    content: attr(data-ov-fit) / '';
     position: absolute;
     inset-block-start: 0;
     inset-inline-start: 0;

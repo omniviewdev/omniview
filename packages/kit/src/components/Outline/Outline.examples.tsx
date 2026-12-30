@@ -12,7 +12,7 @@ export function BesideTheText() {
   const outline = useMarkdownOutline();
   return (
     <div className={styles.frame}>
-      <div className={styles.text}>
+      <div className={styles.text} role="group" aria-label="The text" tabIndex={0}>
         <Markdown label="Manual" outline={outline} source={MANUAL} />
       </div>
       <Outline outline={outline} />

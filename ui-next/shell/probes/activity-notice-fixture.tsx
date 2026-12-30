@@ -226,7 +226,7 @@ const panel = staticPanel({
 });
 
 createRoot(document.getElementById('root')!).render(
-  <ThemeProvider>
+  <ThemeProvider themeId="void">
     <StaticShell
       registration={registration}
       tabs={tabs}

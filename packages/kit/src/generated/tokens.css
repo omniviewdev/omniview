@@ -319,6 +319,7 @@
     --ov-chosen-fill: transparent;
     --ov-tile-edge: transparent;
     --_chosen-edge: #FFFFFFB3;
+    --_chosen-quiet: #00000029;
     --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #FFFFFF1A;
     --ov-edge: transparent;
@@ -536,6 +537,7 @@
     --ov-chosen-fill: transparent;
     --ov-tile-edge: transparent;
     --_chosen-edge: #FFFFFFA3;
+    --_chosen-quiet: #00000029;
     --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #0000001A;
     --ov-edge: transparent;
@@ -753,6 +755,7 @@
     --ov-chosen-fill: transparent;
     --ov-tile-edge: transparent;
     --_chosen-edge: #FFFFFFB0;
+    --_chosen-quiet: #00000029;
     --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #FFFFFF1A;
     --ov-edge: transparent;
@@ -970,6 +973,7 @@
     --ov-chosen-fill: transparent;
     --ov-tile-edge: transparent;
     --_chosen-edge: #FFFFFFB3;
+    --_chosen-quiet: #00000029;
     --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #FFFFFF1A;
     --ov-edge: transparent;
@@ -1187,6 +1191,7 @@
     --ov-chosen-fill: transparent;
     --ov-tile-edge: transparent;
     --_chosen-edge: #FFFFFFB3;
+    --_chosen-quiet: #00000029;
     --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #0000001A;
     --ov-edge: transparent;
@@ -1404,6 +1409,7 @@
     --ov-chosen-fill: transparent;
     --ov-tile-edge: transparent;
     --_chosen-edge: #FFFFFFAD;
+    --_chosen-quiet: #00000029;
     --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #FFFFFF1A;
     --ov-edge: transparent;
@@ -1621,6 +1627,7 @@
     --ov-chosen-fill: transparent;
     --ov-tile-edge: transparent;
     --_chosen-edge: #FFFFFFB0;
+    --_chosen-quiet: #00000029;
     --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #FFFFFF1A;
     --ov-edge: transparent;
@@ -1838,6 +1845,7 @@
     --ov-chosen-fill: transparent;
     --ov-tile-edge: transparent;
     --_chosen-edge: #FFFFFFAD;
+    --_chosen-quiet: #00000029;
     --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #FFFFFF1A;
     --ov-edge: transparent;
@@ -2055,6 +2063,7 @@
     --ov-chosen-fill: transparent;
     --ov-tile-edge: transparent;
     --_chosen-edge: #FFFFFFAD;
+    --_chosen-quiet: #00000029;
     --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #0000001A;
     --ov-edge: transparent;
@@ -2272,6 +2281,7 @@
     --ov-chosen-fill: transparent;
     --ov-tile-edge: transparent;
     --_chosen-edge: #FFFFFF69;
+    --_chosen-quiet: #00000029;
     --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #6F6F6F;
     --ov-edge: #FFFFFF;
@@ -2489,6 +2499,7 @@
     --ov-chosen-fill: transparent;
     --ov-tile-edge: transparent;
     --_chosen-edge: #0000007A;
+    --_chosen-quiet: #FFFFFF29;
     --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #767676;
     --ov-edge: #000000;
@@ -2655,6 +2666,7 @@
     --ov-fg-faint: var(--ov-selection-fg);
     --ov-link-text: var(--ov-selection-fg);
     --ov-tile-edge: var(--_chosen-edge);
+    --ov-fill-quiet: var(--_chosen-quiet);
     --ov-icon-mark: var(--ov-selection);
     --ov-fg-over-accent: var(--ov-selection);
     --ov-status-healthy-tint: var(--ov-selection);

@@ -467,7 +467,7 @@ const commits: Array<{ readonly phase: string; readonly actualDuration: number }
 Reflect.set(window, '__commits', commits);
 
 createRoot(document.getElementById('root')!).render(
-  <ThemeProvider>
+  <ThemeProvider themeId="void">
     <VisualSourceProvider source={visualSource}>
       <Profiler
         id="shell"
