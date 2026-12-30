@@ -82,7 +82,6 @@ function world(initial: readonly LeftOpenEntry[]) {
       <HomeContent
         plugins={PLUGINS}
         connections={undefined}
-        empty={false}
         onOpenPlugin={vi.fn()}
         problems={{ host, open: vi.fn(), showProblems: vi.fn(), leftOpen: { list, showActivity } }}
       />

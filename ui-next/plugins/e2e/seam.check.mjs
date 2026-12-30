@@ -1725,7 +1725,7 @@ async function checkHealthy(page, base, engine) {
   await open(page, base);
   await page.getByRole('region', { name: 'Plugins you can open' }).waitFor({ timeout: 30_000 });
   assert.equal(await page.getByRole('tab').count(), 0, `${engine}: nothing opened by itself`);
-  await page.getByText('No tabs are open.').waitFor();
+  await page.locator('[data-shell-part="home"]').waitFor();
   await openFirstPlugin(page);
   await page.getByRole('tab', { name: 'Items' }).waitFor({ timeout: 30_000 });
   await page.getByRole('treeitem', { name: 'Items', selected: true }).waitFor();
@@ -2197,7 +2197,7 @@ async function checkRail(page, base, engine) {
   await page.getByRole('tab', { name: /^Items/, selected: true }).waitFor();
   assert.equal(await page.getByRole('tab').count(), 1, `${engine}: the other app's tab is left`);
   await page.keyboard.press(chord);
-  await page.getByText('No tabs are open.').waitFor();
+  await page.locator('[data-shell-part="home"]').waitFor();
   assert.equal(await page.getByRole('tab').count(), 0, `${engine}: no tab is left`);
   await page.getByRole('heading', { level: 1, name: 'Home' }).waitFor();
   const home = page.getByRole('region', { name: 'Plugins you can open' });
@@ -2223,7 +2223,7 @@ async function checkRail(page, base, engine) {
   );
   // In a browser tab there is no window of the app's own to close: the close chord has no tab to close and does nothing.
   await page.keyboard.press(chord);
-  await page.getByText('No tabs are open.').waitFor();
+  await page.locator('[data-shell-part="home"]').waitFor();
 
   // A way forward: a plugin of the list opens in a tab.
   await home.getByRole('button', { name: 'Seam Fixture', exact: true }).click();
@@ -7641,7 +7641,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
         async () => {
           assert.deepEqual(await tabsOf(unread), [], `${engine}: ${NO_TAB_OPENS.press}`);
           assert.equal(
-            await unread.getByText('No tabs are open.', { exact: true }).count(),
+            await unread.locator('[data-shell-part="home"]').count(),
             1,
             `${engine}: ${NO_TAB_OPENS.press} (the window still says that no tab is open)`,
           );
@@ -7734,7 +7734,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
         async () => {
           assert.deepEqual(await tabsOf(failed), [], `${engine}: ${NO_TAB_OPENS.failedLink}`);
           assert.equal(
-            await failed.getByText('No tabs are open.', { exact: true }).count(),
+            await failed.locator('[data-shell-part="home"]').count(),
             1,
             `${engine}: ${NO_TAB_OPENS.failedLink} (the empty window is what shows)`,
           );
@@ -7804,7 +7804,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       `${engine}: a window with nothing saved shows Home`,
     );
     assert.equal(
-      await page.getByText('No tabs are open.', { exact: true }).count(),
+      await page.locator('[data-shell-part="home"]').count(),
       1,
       `${engine}: and says that no tab is open`,
     );
@@ -7882,7 +7882,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     // 2. RULE R4: the plugin has two connections and none was used in this window, so its entry names no connection to open and the page that opens is Home, where they are listed: never the plugin's page on one of them chosen for the person.
     await pluginButton.click();
     await strip(page).getByRole('tab', { name: 'Home', exact: true }).waitFor({ timeout: 15_000 });
-    await page.getByText('No tabs are open.', { exact: true }).waitFor({ state: 'detached' });
+    await page.locator('[data-shell-part="home"]').waitFor({ state: 'detached' });
     // A tab that must NOT open cannot be waited for: the Home tab is there, and the window is given a moment in which the plugin's own page would have opened beside it.
     await page.waitForTimeout(300);
     await asserting(
@@ -10110,7 +10110,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       );
     }
 
-    await page.getByText('No tabs are open.', { exact: true }).waitFor({ timeout: 10_000 });
+    await page.locator('[data-shell-part="home"]').waitFor({ timeout: 10_000 });
   };
   const homeRow = (name) =>
     page
@@ -11718,7 +11718,7 @@ async function checkSession(browser, getHost, restart, engine) {
     notes.length = 0;
     await write(text);
     await again.reload({ waitUntil: 'load' });
-    await again.getByText('No tabs are open.').waitFor({ timeout: 30_000 });
+    await again.locator('[data-shell-part="home"]').waitFor({ timeout: 30_000 });
     assert.equal(
       await strip(again).getByRole('tab').count(),
       0,
@@ -21168,7 +21168,7 @@ async function checkTerminalFindMenu(page, base, engine) {
       'Open link',
       'Rename session…',
       'Split terminal',
-      'Show a log beside',
+      'Show log beside',
       'New terminal here',
     ],
     `${engine}: the context menu offers Copy, Paste, Select all, Clear, Find, Open link, Rename session, Split terminal, Show a log beside and New terminal here, in that order (it offers ${JSON.stringify(offered)})`,

@@ -72,7 +72,6 @@ function mount(surface: Surface, options: Options = {}): Mounted {
       />
     ) : (
       <NoTabs
-        none
         plugins={plugins}
         connections={connections}
         onOpen={(id) => {
@@ -189,15 +188,6 @@ describe('one component for the tab and for the empty window', () => {
       host.organization.say(saidOf(STARTING, { recents: [['beta', 'b1']] }));
     });
     expect(parts()).toEqual(['Plugins you can open', 'Recent']);
-  });
-
-  it('says that no tab is open in the window, and not in the tab', () => {
-    mount('window', { menu: false });
-    expect(screen.getByText('No tabs are open.')).toBeInTheDocument();
-    cleanup();
-
-    mount('tab', { menu: false });
-    expect(screen.queryByText('No tabs are open.')).toBeNull();
   });
 });
 
@@ -408,7 +398,6 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
       <HomeContent
         plugins={pluginSource([acme, beta])}
         connections={hostConnections(connectionStore(STARTING))}
-        empty={false}
         onOpenPlugin={vi.fn()}
         problems={{ host, open: vi.fn(), showProblems: vi.fn() }}
       />,
@@ -666,7 +655,6 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
         <HomeContent
           plugins={pluginSource([acme, beta])}
           connections={{ store: host.store, actions: host.actions }}
-          empty={false}
           onOpenPlugin={vi.fn()}
         />,
       );

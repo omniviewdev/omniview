@@ -2709,7 +2709,7 @@ async function toolbar(browser, engine, viewportName, viewport, origin) {
     'Show timestamps in UTC',
     `Copy (${NO_LINES})`,
     `Export (${NO_LINES})`,
-    'Show a shell beside (No shell is open)',
+    'Show shell beside (No shell open)',
   ];
   if (JSON.stringify(others) !== JSON.stringify(wantedMenu))
     fail(

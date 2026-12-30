@@ -175,7 +175,6 @@ describe('what resolved, in the Problems tool', () => {
         <HomeContent
           plugins={PLUGINS}
           connections={undefined}
-          empty={false}
           onOpenPlugin={vi.fn()}
           problems={{ host, open, showProblems: vi.fn() }}
         />
@@ -250,7 +249,6 @@ describe('what resolved, in the Problems tool', () => {
         <HomeContent
           plugins={PLUGINS}
           connections={undefined}
-          empty={false}
           onOpenPlugin={vi.fn()}
           problems={{ host, open, showProblems: vi.fn() }}
         />
@@ -367,7 +365,6 @@ describe('what resolved, on Home', () => {
         <HomeContent
           plugins={PLUGINS}
           connections={undefined}
-          empty={false}
           onOpenPlugin={vi.fn()}
           problems={{ host, open, showProblems: showAll }}
         />
@@ -524,7 +521,6 @@ describe('what was not read, of many connections', () => {
         <HomeContent
           plugins={PLUGINS}
           connections={undefined}
-          empty={false}
           onOpenPlugin={vi.fn()}
           problems={{ host, open, showProblems: vi.fn() }}
         />

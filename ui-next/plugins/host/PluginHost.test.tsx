@@ -227,7 +227,7 @@ describe('a ready plugin', () => {
     mount([failed('missing', 'a-broken'), ready(acme(), 'b-acme')], { link: link('nobody') });
 
     expect(tabs()).toHaveLength(0);
-    expect(screen.getByText('No tabs are open.')).toBeInTheDocument();
+    expect(document.querySelector('[data-shell-part="home"]')).toBeInTheDocument();
     expect(screen.queryByText('alpha')).toBeNull();
   });
 
@@ -247,7 +247,7 @@ describe('a ready plugin', () => {
     expect(screen.queryByText('alpha')).toBeNull();
 
     set([{ ...failed('missing', 'a-slow') }, ready(acme(), 'b-acme')]);
-    expect(screen.getByText('No tabs are open.')).toBeInTheDocument();
+    expect(document.querySelector('[data-shell-part="home"]')).toBeInTheDocument();
     expect(tabs()).toHaveLength(0);
   });
 
@@ -274,12 +274,12 @@ describe('a ready plugin', () => {
   it('ends as the empty window when the link is cleared while it waited for a plugin that never came', () => {
     const { again } = mount([ready()], { inventory: 'loading', link: link('late', 'gadgets') });
     expect(tabs()).toHaveLength(0);
-    expect(screen.queryByText('No tabs are open.')).toBeNull();
+    expect(document.querySelector('[data-shell-part="home"]')).toBeNull();
 
     again({ inventory: 'ready', link: NO_ROUTE });
 
     expect(tabs()).toHaveLength(0);
-    expect(screen.getByText('No tabs are open.')).toBeInTheDocument();
+    expect(document.querySelector('[data-shell-part="home"]')).toBeInTheDocument();
   });
 
   it("opens a link whose plugin reaches the store after the commit the inventory arrives in: the screen hands the plugins over in an effect of its own, which runs after the host's", () => {
@@ -1154,7 +1154,7 @@ describe('the empty window', () => {
 
     expect(tabs()).toHaveLength(0);
     expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
-    expect(screen.getByText('No tabs are open.')).toBeInTheDocument();
+    expect(document.querySelector('[data-shell-part="home"]')).toBeInTheDocument();
     expect(plugins().getByRole('button', { name: /Acme/ })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Plugins' })).toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Acme navigation' })).toBeNull();
@@ -1210,14 +1210,14 @@ describe('the empty window', () => {
 
       expect(tabs()).toHaveLength(0);
       expect(onCloseWindow).not.toHaveBeenCalled();
-      expect(screen.getByText('No tabs are open.')).toBeInTheDocument();
+      expect(document.querySelector('[data-shell-part="home"]')).toBeInTheDocument();
     },
   );
 
   it('is loading, not empty, while a plugin is still on its way', () => {
     mount([ready(), loading()], { session: undefined });
 
-    expect(screen.queryByText('No tabs are open.')).toBeNull();
+    expect(document.querySelector('[data-shell-part="home"]')).toBeNull();
     expect(screen.getByRole('status', { name: 'Loading Slow plugin' })).toBeInTheDocument();
   });
 });

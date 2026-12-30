@@ -388,7 +388,6 @@ function HomeCase() {
         entries={ENTRIES}
         model={MODEL}
         connections="absent"
-        empty
         onOpenPlugin={nothing}
         onOpenConnection={nothing}
         onRetry={nothing}

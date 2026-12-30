@@ -1,4 +1,5 @@
 import {
+  Count,
   Avatar,
   Icon,
   menuTrigger,
@@ -432,7 +433,7 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
                     )}
                   >
                     <span className={styles.folder}>{folder.name}</span>
-                    <span className={styles.count}>{held.length}</span>
+                    <Count value={held.length} />
                     <span className={styles.tiles}>
                       {worst === undefined ? (
                         held.slice(0, 2).map((place) => <PlaceTile key={place.id} place={place} />)

@@ -19,7 +19,7 @@ func withWindowAppearance(fields map[string]settings.Setting) map[string]setting
 	fields["textSize"] = textSize
 	fields[themeMode] = settings.Setting{
 		ID: themeMode, Type: settings.Text, Label: "Theme mode", Default: choiceSystem,
-		Description: "Use one theme, or switch between a dark and a light theme with the system appearance. The look before the System themes is Fixed with Void, and Glass off.",
+		Description: "Use one theme, or switch between a dark and a light theme with the system appearance. For the look of earlier versions, choose Fixed, the Void theme and Glass off.",
 		Options: []settings.SettingOption{
 			{Value: "fixed", Label: "Fixed", Description: ""},
 			{Value: choiceSystem, Label: "Follow system", Description: ""},

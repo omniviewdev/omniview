@@ -343,7 +343,7 @@ describe('a window with no session', () => {
 
     expect(tabs()).toHaveLength(0);
     expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
-    expect(screen.getByText('No tabs are open.')).toBeInTheDocument();
+    expect(document.querySelector('[data-shell-part="home"]')).toBeInTheDocument();
     expect(
       within(screen.getByRole('region', { name: 'Plugins you can open' })).getByRole('button', {
         name: /Acme/,
@@ -357,14 +357,14 @@ describe('a window with no session', () => {
     mount([ready()]);
 
     expect(tabs()).toHaveLength(0);
-    expect(screen.getByText('No tabs are open.')).toBeInTheDocument();
+    expect(document.querySelector('[data-shell-part="home"]')).toBeInTheDocument();
   });
 
   it('is loading while a plugin is on its way, with the rail held and neither a sidebar nor a lane reserved: no tab is coming for one', () => {
     const { session } = closedOver();
     const { container } = mount([ready(), loading('b-slow', 'Slow plugin')], { session });
 
-    expect(screen.queryByText('No tabs are open.')).toBeNull();
+    expect(document.querySelector('[data-shell-part="home"]')).toBeNull();
     expect(screen.getByRole('status', { name: 'Loading Slow plugin' })).toBeInTheDocument();
     expect(container.querySelector('[data-shell-part="rail"]')).toHaveAttribute(
       'aria-hidden',
@@ -379,7 +379,7 @@ describe('a window with no session', () => {
     mount([ready()], { session });
 
     expect(tabs()).toHaveLength(0);
-    expect(screen.getByText('No tabs are open.')).toBeInTheDocument();
+    expect(document.querySelector('[data-shell-part="home"]')).toBeInTheDocument();
     expect(log).not.toHaveBeenCalled();
   });
 
@@ -391,7 +391,7 @@ describe('a window with no session', () => {
     });
 
     expect(tabs()).toHaveLength(0);
-    expect(screen.getByText('No tabs are open.')).toBeInTheDocument();
+    expect(document.querySelector('[data-shell-part="home"]')).toBeInTheDocument();
     expect(log).toHaveBeenCalledWith(expect.stringContaining('kept aside'), expect.anything());
     expect([...memory.kept.keys()]).toHaveLength(1);
   });

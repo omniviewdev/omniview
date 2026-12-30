@@ -151,8 +151,6 @@ export type HomeProps = {
   readonly connections: 'loading' | 'ready' | 'failed' | 'absent';
   /** The names of the plugins whose first list is still being read: the section says so beside what it has, and the page does not wait for them. */
   readonly reading?: string | undefined;
-  /** The window has no tab: the page says so above everything else. */
-  readonly empty: boolean;
   /**
    * The menu a connection's row opens (the id `useMenu` gave the host's definition): each row is made a context trigger of it, keyed by its record, so a right click, the Menu key and Shift+F10 open it. Absent: the rows have none. The page
    * draws no menu and decides nothing of what is in it.
@@ -469,7 +467,6 @@ function useKeptFocus(
 export function Home({
   entries,
   model,
-  empty,
   menu,
   announcement,
   onOpenPlugin,
@@ -533,6 +530,12 @@ export function Home({
   ]);
   const isListed = list.connections !== 'absent';
   const aside = wide && isListed && parts.length > 0;
+  // With no plugin and nothing of one there is nothing to search or to list: the way to the first plugin is the page.
+  const isFirst =
+    onAddPlugin !== undefined &&
+    (list.connections === 'ready' || !isListed) &&
+    unread !== true &&
+    parts.length + notes.length + model.groups.length + model.folders.length === 0;
   return (
     <section
       ref={page}
@@ -542,45 +545,46 @@ export function Home({
       onKeyDown={typeIntoField}
       onFocus={keepFocus}
     >
-      {isListed ? null : (
+      {isListed && !isFirst ? null : (
         <h1 className={styles.said} tabIndex={-1}>
           Home
         </h1>
       )}
-      {empty ? (
-        <Text as="p" tone="muted">
-          No tabs are open.
-        </Text>
-      ) : null}
-      {onAddPlugin === undefined ? null : <AddPlugin onBrowse={onAddPlugin} />}
-      <div className={styles.grid} data-aside={aside ? '' : undefined}>
-        <div className={styles.main} data-home-part="main">
-          {isListed ? (
-            // The line of its lane is where every list has it. The tab says the name.
-            <PageLineProvider said="Home">
-              <HomeList
-                model={model}
-                gone={gone}
-                menu={menu}
-                parts={wide ? NO_PARTS : parts}
-                onOpenPlugin={onOpenPlugin}
-                onOpenConnection={onOpenConnection}
-                onSignIn={onSignIn}
-                onCancel={onCancel}
-                {...list}
-              />
-            </PageLineProvider>
-          ) : (
-            <PartsColumn parts={parts} />
-          )}
-          <Notes notes={notes} unread={unread} onReadAgain={onReadAgain} />
+      {onAddPlugin === undefined ? null : (
+        <div className={isFirst ? styles.first : undefined}>
+          <AddPlugin onBrowse={onAddPlugin} />
         </div>
-        {aside ? (
-          <div className={styles.side} data-home-part="side">
-            <PartsColumn parts={parts} />
+      )}
+      {isFirst ? null : (
+        <div className={styles.grid} data-aside={aside ? '' : undefined}>
+          <div className={styles.main} data-home-part="main">
+            {isListed ? (
+              // The line of its lane is where every list has it. The tab says the name.
+              <PageLineProvider said="Home">
+                <HomeList
+                  model={model}
+                  gone={gone}
+                  menu={menu}
+                  parts={wide ? NO_PARTS : parts}
+                  onOpenPlugin={onOpenPlugin}
+                  onOpenConnection={onOpenConnection}
+                  onSignIn={onSignIn}
+                  onCancel={onCancel}
+                  {...list}
+                />
+              </PageLineProvider>
+            ) : (
+              <PartsColumn parts={parts} />
+            )}
+            <Notes notes={notes} unread={unread} onReadAgain={onReadAgain} />
           </div>
-        ) : null}
-      </div>
+          {aside ? (
+            <div className={styles.side} data-home-part="side">
+              <PartsColumn parts={parts} />
+            </div>
+          ) : null}
+        </div>
+      )}
       {/* The page's one live region: there from the first render and empty until something is told (one that appears with its text is not reliably announced). It carries `aria-live` and no role, so that a page that has a status of its own is found by that role; a sentence told twice in a row is two nodes. */}
       <div
         className={styles.said}

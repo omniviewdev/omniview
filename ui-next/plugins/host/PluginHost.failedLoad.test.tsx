@@ -315,7 +315,7 @@ describe('a reload whose load fails', () => {
 
   it('is listed in the empty window with a caption that says what happened, and its row opens the tab with the Retry', async () => {
     const { unloaded, user } = await mount(false);
-    expect(screen.getByText('No tabs are open.')).toBeInTheDocument();
+    expect(document.querySelector('[data-shell-part="home"]')).toBeInTheDocument();
 
     unloaded('acme', 'reloaded');
     unloaded('acme', 'failed');
