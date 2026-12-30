@@ -6,6 +6,7 @@ import type { Updates } from '../../../shell/updates/store';
 import { NO_PLUGIN_UPDATES } from '../../../shell/updates/types';
 import type { LoadFailure } from '../../loader/failure';
 import { AddPlugin } from './AddPlugin';
+import { Middle } from './Middle';
 
 // The two states a person can meet on a first start that lead somewhere: no plugin yet, and a plugin built for another Omniview. A chunk of their own: most windows show neither.
 
@@ -40,7 +41,7 @@ export default function FirstStart(props: FirstStartProps): ReactNode {
 function StatePage({ title, children }: { readonly title: string; readonly children: ReactNode }) {
   return (
     <ViewFrame label={`${title} content`} header={<PageHeader title={title} />}>
-      {children}
+      <Middle>{children}</Middle>
     </ViewFrame>
   );
 }

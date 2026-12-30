@@ -27,6 +27,7 @@ import {
 } from 'react';
 import type { ModifierEvent } from '../../../shell';
 import { AddPlugin } from '../pages/AddPlugin';
+import { Middle } from '../pages/Middle';
 import { CutName } from '../../../shell/CutName';
 import type { HomeModel } from './homeModel';
 import { asOfWords } from './asOf';
@@ -550,10 +551,12 @@ export function Home({
           Home
         </h1>
       )}
-      {onAddPlugin === undefined ? null : (
-        <div className={isFirst ? styles.first : undefined}>
+      {onAddPlugin === undefined ? null : isFirst ? (
+        <Middle>
           <AddPlugin onBrowse={onAddPlugin} />
-        </div>
+        </Middle>
+      ) : (
+        <AddPlugin onBrowse={onAddPlugin} />
       )}
       {isFirst ? null : (
         <div className={styles.grid} data-aside={aside ? '' : undefined}>

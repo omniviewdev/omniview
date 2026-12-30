@@ -38,13 +38,23 @@
     --_ov-link-underline: none;
   }
 
-  /* In high contrast an area has an edge. It takes no room, so that nothing in it moves. That of a page lies outside, and that of a group inside: what scrolls its groups would cut it. */
+  /* In high contrast an area has an edge. It takes no room, so that nothing in it moves. That of a page lies outside. That of a group lies inside, where nothing that scrolls the group cuts it, and over what the group holds: a table's heading fills its width. */
   [data-ov-area='content'] {
     box-shadow: 0 0 0 1px var(--ov-edge);
   }
 
   [data-ov-area='group'] {
-    box-shadow: inset 0 0 0 1px var(--ov-edge);
+    position: relative;
+  }
+
+  [data-ov-area='group']::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border: 1px solid var(--ov-edge);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the edge of the box has the box's own round, whichever step it took */
+    border-radius: inherit;
+    pointer-events: none;
   }
 
   /*
