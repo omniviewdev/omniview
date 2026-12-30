@@ -113,7 +113,10 @@ describe('the values of the tokens', () => {
     assert.equal(valueOf('--ov-radius-popup'), '12px', 'a name that leaves is its role');
     assert.equal(valueOf('--ov-fs-13'), '13px');
     assert.deepEqual(valuesOf('--ov-row-height'), { comfortable: '24px', compact: '22px' });
-    assert.equal(valuesOf('--ov-surface-chrome').void, THEME_DEFINITIONS[0]!.colors['bg-window']);
+    assert.equal(
+      valuesOf('--ov-surface-chrome').void,
+      THEME_DEFINITIONS.find(({ id }) => id === 'void')!.colors['bg-window'],
+    );
     assert.equal(
       valuesOf('--ov-surface-chrome').light,
       THEME_DEFINITIONS.find(({ id }) => id === 'light')!.colors['bg-window'],
