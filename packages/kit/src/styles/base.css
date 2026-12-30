@@ -59,7 +59,7 @@
     background-image: radial-gradient(
       circle at var(--_foot) 0,
       transparent calc(var(--ov-radius-group) - 1.5px),
-      var(--ov-edge) calc(var(--ov-radius-group) - 1px) var(--ov-radius-group),
+      var(--ov-edge) calc(var(--ov-radius-group) - 1px) calc(var(--ov-radius-group) - 0.5px),
       var(--ov-fill) calc(var(--ov-radius-group) + 0.5px)
     );
     pointer-events: none;

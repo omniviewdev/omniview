@@ -121,13 +121,21 @@ export function useFrameSeats(named: boolean): {
   const [held, setHeld] = useState(false);
   // A header takes the seats in its own layout effect, which runs before this one: the frame is right before the first paint.
   useLayoutEffect(() => {
+    // Where no window asks for a line nothing is set, not even to what it is: React draws a frame a second time for that, at its next change.
+    if (own === null) {
+      return undefined;
+    }
+
     const read = () => {
-      setHeld(own?.hold.holder() !== undefined);
+      setHeld(own.hold.holder() !== undefined);
     };
     read();
-    return own?.hold.subscribe(read);
+    return own.hold.subscribe(read);
   }, [own]);
-  return { seats: useMemo(() => own && { ...own, named }, [own, named]), held };
+  return {
+    seats: useMemo(() => own && { ...own, named }, [own, named]),
+    held: own !== null && held,
+  };
 }
 
 /** What a frame draws itself in under a `PageLineProvider`, always: its seats are for the header it was given and for a header in its content that waits for them. A frame with no header offers none, and one in its content is where it would be without the frame. */

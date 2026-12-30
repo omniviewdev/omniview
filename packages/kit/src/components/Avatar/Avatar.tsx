@@ -1,7 +1,6 @@
 import { createElement, useState, type JSX } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { IdentityRef } from '../../shared/identityRef';
-import { tokenVar } from '../../theme/tokenVar';
 import { Icon, isIconName } from '../Icon';
 import type { TileVisual } from '../KindTile';
 import { isLocalSource } from '../KindTile/KindTile';
@@ -130,12 +129,6 @@ function Picture({
       }}
     />
   );
-}
-
-/** The colour that a connection's tile is filled with, for what is beside the tile and belongs to it. */
-export function useIdentityColor(identity: IdentityRef | undefined): string | undefined {
-  const tone = useStoredVisual(identity?.visual)?.tone ?? 'neutral';
-  return identity === undefined ? undefined : tokenVar(`--ov-identity-${tone}`);
 }
 
 /** The tile of an identity. */

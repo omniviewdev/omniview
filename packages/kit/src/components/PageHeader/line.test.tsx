@@ -7,7 +7,7 @@ import {
   screen,
   within,
 } from '@testing-library/react';
-import { useState, type ReactNode } from 'react';
+import { Profiler, useState, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DataView } from '../DataView';
@@ -434,6 +434,31 @@ describe('the seats of a frame', () => {
   });
 });
 
+describe('a frame in a window that asks for no line', () => {
+  it.each([
+    ['a DataView', list],
+    ['a ViewFrame', object],
+  ])('is drawn once for one change, and once at first: %s', (_name, frame) => {
+    const onRender = vi.fn();
+    const drawn = (props: Partial<PageHeaderProps>) => (
+      <MenuHost>
+        <Profiler id="frame" onRender={onRender}>
+          {frame(props)}
+        </Profiler>
+      </MenuHost>
+    );
+    const { rerender } = render(drawn({}));
+    expect(onRender.mock.calls.map(([, phase]) => phase as unknown)).toEqual(['mount']);
+
+    for (const subtitle of ['one', 'two', 'three']) {
+      onRender.mockClear();
+      rerender(drawn({ subtitle }));
+      expect(screen.getByText(subtitle)).toBeDefined();
+      expect(onRender.mock.calls.map(([, phase]) => phase as unknown)).toEqual(['update']);
+    }
+  });
+});
+
 describe('no command is lost', () => {
   /** What a person can reach: the buttons that act, and what the menu holds, by its words. */
   const reachable = (title: string): readonly string[] => {
@@ -453,49 +478,83 @@ describe('no command is lost', () => {
     return words.sort();
   };
 
-  // Every mix of what a page can offer. A menu entry can repeat a button or a secondary command, and a danger command can be gone.
-  const cases = Array.from({ length: 2 * 5 * 3 * 2 * 4 * 2 }, (_, at) => {
-    let rest = at;
-    const pick = (count: number): number => {
-      const chosen = rest % count;
-      rest = Math.floor(rest / count);
-      return chosen;
-    };
-    const primary = pick(2) === 1 ? command('create', 'Create') : undefined;
-    const secondary = ['One', 'Two', 'Three', 'Four']
-      .slice(0, pick(5))
-      .map((label, index) =>
-        command(
-          label.toLowerCase(),
-          label,
-          index === 1
-            ? { menu: [{ kind: 'action' as const, id: 'target', label: 'Target', onSelect: noop }] }
-            : {},
-        ),
-      );
-    const danger = [
-      undefined,
-      command('delete', 'Delete'),
-      command('delete', 'Delete', { gone: true }),
-    ][pick(3)];
-    const utility = pick(2) === 1 ? command('refresh', 'Refresh') : undefined;
-    const entries = [
-      [],
-      [command('copy', 'Copy name')],
-      [command('two', 'Two'), command('create', 'Create')],
-      [command('copy', 'Copy name'), { ...command('drop', 'Drop'), destructive: true }],
-    ][pick(4)];
-    const extendMenu =
-      pick(2) === 1
+  // What a page can offer. A menu entry can repeat a button or a secondary command, and a danger command can be gone.
+  const SECONDARY = ['One', 'Two', 'Three', 'Four'].map((label, index) =>
+    command(
+      label.toLowerCase(),
+      label,
+      index === 1
+        ? { menu: [{ kind: 'action' as const, id: 'target', label: 'Target', onSelect: noop }] }
+        : {},
+    ),
+  );
+  const DANGER = {
+    none: undefined,
+    there: command('delete', 'Delete'),
+    gone: command('delete', 'Delete', { gone: true }),
+  };
+  const ENTRIES = {
+    none: [],
+    own: [command('copy', 'Copy name')],
+    repeated: [command('two', 'Two'), command('create', 'Create')],
+    destroying: [command('copy', 'Copy name'), { ...command('drop', 'Drop'), destructive: true }],
+  };
+  type Mix = readonly [
+    primary: boolean,
+    secondary: number,
+    danger: keyof typeof DANGER,
+    utility: boolean,
+    entries: keyof typeof ENTRIES,
+    added: boolean,
+  ];
+  const YES_NO = [true, false];
+  /** Each kind of command at least once in each of its states, the two that repeat another with that other there and without it, and each kind alone. All 480 are drawn at night (`probes/line-mixes-probe.mjs`). */
+  const mixes: readonly Mix[] =
+    process.env.EVERY_MIX === undefined
+      ? [
+          [true, 4, 'there', true, 'destroying', true],
+          [true, 3, 'there', false, 'repeated', true],
+          [true, 2, 'gone', true, 'own', false],
+          [false, 1, 'none', false, 'repeated', false],
+          [false, 0, 'none', false, 'none', false],
+          // Each kind alone: what is drawn at all hangs on every one of them.
+          [true, 0, 'none', false, 'none', false],
+          [false, 1, 'none', false, 'none', false],
+          [false, 0, 'there', false, 'none', false],
+          [false, 0, 'none', true, 'none', false],
+          [false, 0, 'none', false, 'own', false],
+          [false, 0, 'none', false, 'none', true],
+        ]
+      : YES_NO.flatMap((primary) =>
+          [0, 1, 2, 3, 4].flatMap((secondary) =>
+            (['none', 'there', 'gone'] as const).flatMap((danger) =>
+              YES_NO.flatMap((utility) =>
+                (['none', 'own', 'repeated', 'destroying'] as const).flatMap((entries) =>
+                  YES_NO.map((added): Mix => [primary, secondary, danger, utility, entries, added]),
+                ),
+              ),
+            ),
+          ),
+        );
+  const cases = mixes.map(
+    ([primary, secondary, danger, utility, entries, added]): Partial<PageHeaderProps> => ({
+      commands: {
+        primary: primary ? command('create', 'Create') : undefined,
+        secondary: SECONDARY.slice(0, secondary),
+        danger: DANGER[danger],
+        utility: utility ? command('refresh', 'Refresh') : undefined,
+        menu: ENTRIES[entries],
+      },
+      extendMenu: added
         ? {
             present: true,
             items: () => [{ kind: 'action' as const, id: 'plus', label: 'Added', onSelect: noop }],
           }
-        : undefined;
-    return { commands: { primary, secondary, danger, utility, menu: entries }, extendMenu };
-  });
+        : undefined,
+    }),
+  );
 
-  it.each(FRAMES)('in %s, for every mix of commands', (_name, page, title) => {
+  it.each(FRAMES)('in %s', (_name, page, title) => {
     const different = cases.flatMap((props) => {
       const whole = render(<MenuHost>{page(props)}</MenuHost>);
       const before = reachable(title);

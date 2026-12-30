@@ -128,7 +128,7 @@
     pointer-events: none;
   }
 
-  /* The tab on screen is a part of the sheet (`data-ov-joins`). It stays in sight, whole, where the strip is scrolled past it. Its line has the color of the connection that its page is of, and follows its corners. */
+  /* The tab on screen is a part of the sheet (`data-ov-joins`). It stays in sight, whole, where the strip is scrolled past it. */
   .strip [data-shell-part='tab'][data-active],
   .strip [data-shell-part='tab'][data-active]:hover {
     position: sticky;
@@ -136,8 +136,7 @@
     inset-inline: var(--ov-radius-group);
     /* The shape is the area's, not the strip's. */
     border-radius: revert-layer;
-    background: linear-gradient(var(--_line, transparent), var(--_line, transparent)) top / 100% 2px
-      no-repeat border-box var(--ov-fill);
+    background-color: var(--ov-fill);
     box-shadow: none;
   }
 
