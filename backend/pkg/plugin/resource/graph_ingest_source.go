@@ -313,15 +313,21 @@ func (s *ingestSource) alive() bool {
 	}
 }
 
-// stop ends the source, with the reason its units are reset for, and waits until it has reset them. The keys it fed are forgotten, unless what it was planned from changed: the caller then
-// says what becomes of them.
-func (s *ingestSource) stop(reason graphhistory.ResetReason) {
+// end tells the source to end, with the reason its units are reset for, and does not wait: it writes no frame after the one it may be writing but the resets.
+// It tells no window: the source does as it ends.
+func (s *ingestSource) end(reason graphhistory.ResetReason) {
 	s.mu.Lock()
 	if s.stopReason == "" {
 		s.stopReason = reason
 	}
 	s.mu.Unlock()
 	s.cancel()
+}
+
+// stop ends the source, with the reason its units are reset for, and waits until it has reset them. The keys it fed are forgotten, unless what it was planned from changed: the caller then
+// says what becomes of them.
+func (s *ingestSource) stop(reason graphhistory.ResetReason) {
+	s.end(reason)
 	s.changed()
 	<-s.done
 	if reason != graphhistory.ResetBindingChanged {
@@ -760,6 +766,9 @@ func (l *ingestListing) begin(unit string) error {
 	s.observed.writing = append(s.observed.writing, unit)
 	s.watching.Unlock()
 	if s.typ.recorded() {
+		if err := s.ctx.Err(); err != nil {
+			return err
+		}
 		if err := s.sinkError(s.conn.ingest.sink.BeginSnapshot(s.population(unit))); err != nil {
 			return err
 		}
@@ -794,6 +803,9 @@ func (l *ingestListing) flush(unit string) error {
 	}
 	l.pending[unit], l.keyed[unit] = nil, nil
 	if s.typ.recorded() {
+		if err := s.ctx.Err(); err != nil {
+			return err
+		}
 		if err := s.sinkError(s.conn.ingest.sink.SnapshotPart(s.population(unit), part)); err != nil {
 			return err
 		}
@@ -813,6 +825,9 @@ func (l *ingestListing) end(whole bool) error {
 			return err
 		}
 		if s.typ.recorded() {
+			if err := s.ctx.Err(); err != nil {
+				return err
+			}
 			if err := s.sinkError(s.conn.ingest.sink.EndSnapshot(s.population(unit), complete)); err != nil {
 				return err
 			}
@@ -1255,6 +1270,9 @@ func (s *ingestSource) changes(ctx context.Context, snapshot *sourceReadSnapshot
 			s.observeAgain(unit)
 		}
 		if s.typ.recorded() {
+			if err = s.ctx.Err(); err != nil {
+				return err
+			}
 			if err = s.sinkError(s.conn.ingest.sink.Update(s.population(unit), update.upserts, update.removes)); err != nil {
 				return err
 			}

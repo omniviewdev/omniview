@@ -330,12 +330,14 @@ func (g *GraphIngest) FindingsChanged(pluginID, connection string) {
 	}
 }
 
-// SettingsChanged says that the person's settings changed: the history is given the promptness the person chose and the size it may hold of each
-// environment, and every connection decides again what it records.
+// SettingsChanged says that the person's settings changed: the sources of a connection that is not recorded any more are ended, the history is given
+// the promptness the person chose and the size it may hold of each environment, and every connection decides again what it records.
 func (g *GraphIngest) SettingsChanged() {
 	if g == nil {
 		return
 	}
+	// First, before anything that can wait: what the person turned off is not recorded from here on.
+	g.endUnrecorded()
 	if g.keyFeed() != nil {
 		g.applyLinkSwitch()
 	}
@@ -346,6 +348,22 @@ func (g *GraphIngest) SettingsChanged() {
 	g.stateChanged()
 	if wake := g.settingsChanged.Load(); wake != nil {
 		(*wake)()
+	}
+}
+
+// endUnrecorded tells every source that records a connection whose recording is off to end, and does not wait for it: a decision of the connection
+// may be waiting for its plugin, for as long as the plugin takes, and the sources must not write all that time. The next decision waits for them.
+func (g *GraphIngest) endUnrecorded() {
+	recording := g.settings.Recording()
+	for _, held := range g.held() {
+		if recording(held.key.pluginID, held.key.connection) {
+			continue
+		}
+		for _, source := range held.running() {
+			if source.typ.recorded() {
+				source.end(graphhistory.ResetStopped)
+			}
+		}
 	}
 }
 

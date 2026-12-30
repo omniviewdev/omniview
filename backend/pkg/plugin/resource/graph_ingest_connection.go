@@ -35,7 +35,7 @@ type ingestConnection struct {
 
 	// refreshMu orders concurrent refresh requests through selection and hand-off. It is never taken by the planner or a source.
 	refreshMu sync.Mutex
-	// mu guards the fields below. A source registration may take the ingest's registry lock or the record of details' lock, never the reverse.
+	// mu guards the fields below. A source registration may take the ingest's registry lock, the record of details' lock or the settings', never the reverse.
 	mu       sync.Mutex
 	revision string
 	// outdated says that a session read a catalog of another revision than the one the connection planned from, and that no plan
@@ -287,6 +287,10 @@ func (c *ingestConnection) reconcile() <-chan time.Time {
 	if err != nil {
 		return c.retryLater("graph history could not plan a connection", err)
 	}
+	// The plugin may have taken long to answer. Nothing of a connection that is not recorded any more is named to the history or noted: the switch asked for the next decision.
+	if recording && !g.settings.Enabled(c.key.pluginID, c.key.connection) {
+		return nil
+	}
 	run := plan.running(recording, indexing)
 	var environments map[string]graphhistory.Environment
 	if recording {
@@ -481,7 +485,7 @@ func (c *ingestConnection) environmentSpec(identities []resourcev2.EnvironmentId
 // sync starts a source for each type of the plan that has none, and ends the sources of types that left the plan or
 // whose plan changed. A type that is replaced is ended before its successor begins, so that a unit has one writer. A type whose history
 // is being cleared has none: its source ends, and what it wrote is reset as stopped, and none begins until the clearing has ended and
-// the connection decides again.
+// the connection decides again. No source that records begins once the recording of the connection is off, whenever the plan was made.
 func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhistory.Environment) {
 	defer c.ingest.stateChangedOf(c.key)
 	c.mu.Lock()
@@ -558,9 +562,9 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 			return
 		}
 		c.mu.Lock()
-		// A source is registered only while its history is not being cleared, and a clearing stops the sources it finds registered: a
-		// choice to clear that comes between the two is found by one or the other.
-		if c.ingest.clearing(environments[typ]) {
+		// A source is registered only while its history is not being cleared, and one that records only while the connection is recorded.
+		// A clearing and the switch end the sources they find registered: a choice that comes between the two is found by one or the other.
+		if c.ingest.clearing(environments[typ]) || t.recorded() && !c.ingest.settings.Enabled(c.key.pluginID, c.key.connection) {
 			c.mu.Unlock()
 			continue
 		}
