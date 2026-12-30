@@ -84,13 +84,14 @@ describe('roles and names', () => {
     expect(screen.queryByRole('tab')).toBeNull();
   });
 
-  it('controls the one page region, which is labelled by the selected tab', () => {
+  // WebKit reports every tab whose panel holds the focus as selected.
+  it('controls the one page region with the selected tab alone, which labels it', () => {
     mount({ active: 2 });
     const panel = screen.getByRole('tabpanel', { name: 'Gamma' });
 
-    for (const element of screen.getAllByRole('tab')) {
-      expect(element).toHaveAttribute('aria-controls', panel.id);
-    }
+    expect(
+      screen.getAllByRole('tab').map((element) => element.getAttribute('aria-controls')),
+    ).toEqual([null, null, panel.id]);
 
     expect(panel).toHaveAttribute('aria-labelledby', tab('Gamma').id);
   });

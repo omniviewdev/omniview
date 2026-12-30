@@ -608,6 +608,7 @@ export type TokenName =
   | '--ov-identity-green'
   | '--ov-identity-red'
   | '--ov-shadow-color'
+  | '--ov-accent-fill'
   | '--ov-fill'
   | '--ov-fill-quiet'
   | '--ov-fill-raised'
@@ -619,6 +620,7 @@ export type TokenName =
   | '--ov-selection-fg'
   | '--ov-selection-quiet'
   | '--ov-chosen-fill'
+  | '--ov-tile-edge'
   | '--ov-icon-mark'
   | '--ov-edge'
   | '--ov-scrim'
@@ -848,6 +850,7 @@ export const TOKEN_NAMES = [
   '--ov-identity-green',
   '--ov-identity-red',
   '--ov-shadow-color',
+  '--ov-accent-fill',
   '--ov-fill',
   '--ov-fill-quiet',
   '--ov-fill-raised',
@@ -859,6 +862,7 @@ export const TOKEN_NAMES = [
   '--ov-selection-fg',
   '--ov-selection-quiet',
   '--ov-chosen-fill',
+  '--ov-tile-edge',
   '--ov-icon-mark',
   '--ov-edge',
   '--ov-scrim',

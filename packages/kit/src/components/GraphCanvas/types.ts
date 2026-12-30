@@ -295,6 +295,8 @@ export type GraphCanvasReady = {
   readonly state: 'ready';
   /** Embedded flows use compact controls and kind-tinted cards. Hover and selection omit relationship words on the paths. The caller shows the selected relationship beside the drawing; the list keeps the full labels. */
   readonly presentation?: 'panel' | undefined;
+  /** What the wheel does over the drawing. `zoom` (the default) is for a graph that is the page. `page` is for one that stands in a page: the wheel scrolls the page past it, and a pinch or the wheel with Command or Control zooms. */
+  readonly wheel?: 'zoom' | 'page' | undefined;
   readonly nodes: readonly CanvasNode[];
   readonly edges: readonly CanvasEdge[];
   /** The kinds the nodes name, by key. */

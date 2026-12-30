@@ -128,7 +128,7 @@ function SessionTab({
         aria-selected={selected}
         data-ov-menu-label={`Actions for ${item.name}`}
         {...menuTrigger(menu, id, 'context')}
-        aria-controls={controls}
+        aria-controls={selected ? controls : undefined}
         aria-keyshortcuts="F2 Delete"
         aria-label={mark === undefined ? sessionName(item) : `${sessionName(item)}, ${mark.label}`}
         tabIndex={stop ? 0 : -1}

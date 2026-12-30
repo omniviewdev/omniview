@@ -1,12 +1,12 @@
 {
   "id": "host/css-tokens@1",
   "native": "--ov-* custom properties",
-  "revision": 2,
+  "revision": 4,
   "kind": [
     "css"
   ],
   "direction": "provided",
-  "digest": "sha256:acfb98293d904a969d7576fe902ec23960a8fc77e8eb0313a67d0cbd527a3859",
+  "digest": "sha256:3ffd7253f705d4694fb7fe1dd956b38c89716f03a99d6f0bbc9e4d1978e9ad86",
   "items": [
     {
       "key": "layer:ov.plugin",
@@ -15,6 +15,10 @@
     {
       "key": "token:--ov-accent",
       "since": 0
+    },
+    {
+      "key": "token:--ov-accent-fill",
+      "since": 3
     },
     {
       "key": "token:--ov-ansi-black",
@@ -919,6 +923,10 @@
     {
       "key": "token:--ov-text-scale",
       "since": 0
+    },
+    {
+      "key": "token:--ov-tile-edge",
+      "since": 4
     },
     {
       "key": "token:--ov-tint-amber",

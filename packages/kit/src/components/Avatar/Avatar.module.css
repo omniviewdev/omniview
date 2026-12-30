@@ -30,6 +30,7 @@
     height: 100%;
     overflow: hidden;
     border-radius: var(--ov-radius-tile);
+    outline: 1px solid var(--ov-tile-edge);
     background-color: var(--_fill);
     color: var(--ov-identity-ink);
     font-family: var(--ov-font-ui);

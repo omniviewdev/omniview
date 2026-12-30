@@ -206,6 +206,7 @@ function areaRules(): string {
     ]),
     rule('floating', [
       [name('fill'), 'var(--_float)'],
+      [name('accent'), 'var(--_float-accent)'],
       ['--_group', 'var(--_float-group)'],
       ...corners('floating'),
       [name('row-alternate'), 'transparent'],
@@ -235,8 +236,10 @@ function areaRules(): string {
       [
         [name('chosen-fill'), `var(${name('selection')})`],
         ...CHOSEN_INKS.map((ink): [string, string] => [name(ink), chosen]),
+        [name('accent-fill'), chosen],
         [name('fg-faint'), chosen],
         [name('link-text'), chosen],
+        [name('tile-edge'), 'var(--_chosen-edge)'],
         [name('icon-mark'), `var(${name('selection')})`],
         ...CHOSEN_GROUNDS.map((ground): [string, string] => [
           name(ground),

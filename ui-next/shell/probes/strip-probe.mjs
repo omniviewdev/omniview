@@ -568,7 +568,7 @@ const SNAPSHOT = () => {
     stops: tabs.filter((el) => el.tabIndex === 0).length,
     panelLabelledBy: panel?.getAttribute('aria-labelledby') ?? null,
     selectedId: tabs.find((el) => el.getAttribute('aria-selected') === 'true')?.id ?? null,
-    controls: [...new Set(tabs.map((el) => el.getAttribute('aria-controls')))],
+    controls: tabs.flatMap((el) => el.getAttribute('aria-controls') ?? []),
     panelId: panel?.id ?? null,
   };
 };

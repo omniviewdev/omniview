@@ -10141,9 +10141,9 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       10_000,
     );
     for (let press = 0; press < 30 && !trail.at(-1).startsWith('button: Open'); press += 1) {
-      // The controls of the rows are one stop: from the first of a run, its name, the arrow goes on to the others.
+      // The rows of a table are one stop, the chosen row, and the arrow goes on from it to its controls.
       const isRun = await page.evaluate(
-        () => document.activeElement?.hasAttribute('data-run') === true,
+        () => document.activeElement?.matches('tr, [data-run]') === true,
       );
       await page.keyboard.press(isRun ? 'ArrowRight' : nextControl);
       trail.push(await focused());
@@ -10496,8 +10496,8 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       `${engine}: the second alert is the one row, with the plugin for its source and no target`,
     );
 
-    // 5. THE KEYBOARD. The tool tabs are one Tab stop with the arrows (the strip's contract): an arrow moves the focus along the strip, Enter chooses the tool, and the control key walks on to the tool's table (a Tab stop of its own) and to the open button of its first
-    // row (a Tab stop: a row is not), where Enter opens the row's subject, the page of its plugin. First the Operations tool, then the Problems tool, each reached from the other.
+    // 5. THE KEYBOARD. The tool tabs are one Tab stop with the arrows (the strip's contract): an arrow moves the focus along the strip, Enter chooses the tool, and the control key walks on to the tool's table (a Tab stop of its own) to its first row (the one Tab stop of the rows) and with the arrow to the open button of that
+    // row, where Enter opens the row's subject, the page of its plugin. First the Operations tool, then the Problems tool, each reached from the other.
     await toolTab('problems').focus();
     const operationsTrail = await keysTo('operations', 'ArrowRight');
     assert.deepEqual(
@@ -12570,8 +12570,8 @@ async function settingsSheet(c) {
     );
     assert.equal(
       Math.round((await dialog.locator('[data-ov-part="header"]').boundingBox()).height),
-      41,
-      `${engine}: ${how}: its header is 41 px`,
+      40,
+      `${engine}: ${how}: its header is 40 px`,
     );
     assert.equal(
       await dialog
@@ -12804,7 +12804,7 @@ async function settingsSheet(c) {
 }
 
 /**
- * Part of s, the Settings window: what the native window of kind `settings` draws, in a browser page (`/?screen=settings-window`), with no shell and no dialog and a 41 px caption that moves the window and holds Close; it follows
+ * Part of s, the Settings window: what the native window of kind `settings` draws, in a browser page (`/?screen=settings-window`), with no shell and no dialog and a 40 px caption that moves the window and holds Close where the system draws no buttons (not on a Mac); it follows
  * the host's request (`OpenSettings` shows it, on the page it names; `HideSettings` hides it; shown again it asks the host what it holds now) and hides itself, by asking the host, on Escape, the close chord and Close.
  */
 async function settingsWindow(c) {
@@ -12813,6 +12813,11 @@ async function settingsWindow(c) {
   await c.call(WINDOW_SERVICE, 'HideSettings');
   const page = await c.page(1280, 800);
   const mac = await page.evaluate(() => navigator.platform.includes('Mac'));
+  /** The same window where the system draws no buttons: its Close is there on every system that this runs on. */
+  const plain = await c.page(1280, 800);
+  await plain.addInitScript(() => {
+    Object.defineProperty(navigator, 'platform', { get: () => 'Linux x86_64' });
+  });
   const mod = mac ? 'Meta' : 'Control';
   let asked = 0;
   page.on('request', (request) => {
@@ -12889,16 +12894,16 @@ async function settingsWindow(c) {
       shell: 0,
       dialogs: 0,
       caption: {
-        height: 41,
+        height: 40,
         title: 'Settings',
-        close: 'Close',
+        close: mac ? undefined : 'Close',
         drag: 'drag',
-        closeDrag: 'no-drag',
+        closeDrag: mac ? '' : 'no-drag',
       },
       current: 'terminal',
       rows: settingsRowsOf(snapshot, 'terminal'),
     },
-    `${engine}: the window draws the page the host named with the host's rows, and nothing of the shell: no shell, no dialog, a 41 px caption that moves the window, with a Close that does not`,
+    `${engine}: the window draws the page the host named with the host's rows, and nothing of the shell: no shell, no dialog, a 40 px caption that moves the window, with a Close that does not where the system draws none`,
   );
   const first = await state();
   assert.deepEqual(
@@ -12952,7 +12957,18 @@ async function settingsWindow(c) {
     { how: 'the close chord', press: async () => page.keyboard.press(`${mod}+KeyW`) },
     {
       how: 'Close',
-      press: async () => page.getByRole('button', { name: 'Close', exact: true }).click(),
+      press: async () => {
+        await plain.goto(`${base}/?screen=settings-window`, { waitUntil: 'load' });
+        const close = plain.locator('[data-window-part="caption"] button');
+        assert.equal(
+          await close.evaluate((element) =>
+            getComputedStyle(element).getPropertyValue('--wails-draggable').trim(),
+          ),
+          'no-drag',
+          `${engine}: Close does not move the window`,
+        );
+        await close.and(plain.getByRole('button', { name: 'Close', exact: true })).click();
+      },
     },
   ];
   for (const { how, press } of closers) {
@@ -13226,7 +13242,8 @@ async function settingsTruth(c) {
     `${engine}: the host keeps the shell it had: the draft was never sent`,
   );
   assert.equal(
-    ((await lane.textContent()) ?? '').trim(),
+    // A row draws its lane only while it has something to say.
+    (await lane.allTextContents()).join('').trim(),
     '',
     `${engine}: and the draft's row says nothing of a change elsewhere: the setting that changed is another`,
   );
@@ -27073,7 +27090,7 @@ async function checkExtensions(browser, engine, binary, work) {
     await open(page, host.base, `#/${OWNER}/things?connection=${NORTH_KEY}`);
     await page.getByRole('link', { name: 'gamma', exact: true }).waitFor({ timeout: 30_000 });
     assert.deepEqual(
-      await page.getByRole('table').getByRole('link').allTextContents(),
+      await page.getByRole('grid').getByRole('link').allTextContents(),
       ['alpha', 'beta', 'gamma'],
       `${engine}: the owner's list shows its three things`,
     );
@@ -28349,7 +28366,7 @@ async function checkExtensions(browser, engine, binary, work) {
     const ROW_OWN = ['Open in new tab', '—', 'Copy name', 'Copy'];
     const ROW_SHOWN = [...ROW_OWN, '—', 'Describe', 'Open'];
     const ROW_BETA = [...ROW_OWN, '—', 'Show edges'];
-    const thing = (name) => page.getByRole('table').getByRole('link', { name, exact: true });
+    const thing = (name) => page.getByRole('grid').getByRole('link', { name, exact: true });
     const rowOpener = (name, how) => async () => {
       if (how === 'keyboard') {
         await thing(name).focus();
@@ -28992,7 +29009,7 @@ async function checkExtensions(browser, engine, binary, work) {
     await install(pair.archives.first, 'the first archive again, for its commands');
     await issue(PEER, 'the install for its commands');
     await open(page, host.base, `#/${OWNER}/tasks?connection=${SOUTH_KEY}`);
-    const task = (name) => page.getByRole('table').getByText(name, { exact: true });
+    const task = (name) => page.getByRole('grid').getByText(name, { exact: true });
     await task('deploy').waitFor({ timeout: 30_000 });
     const COMMANDS = ['Probe backend', 'Purge cache', 'Refuse'];
     const TASK_ROW_MENU = ['Copy name', 'Copy', '—', ...COMMANDS];

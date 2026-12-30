@@ -129,6 +129,53 @@ type Following = {
   readonly stop: (() => void) | undefined;
 };
 
+/**
+ * Calls `read` when one of `elements` has changed size, before the frame is painted, until the answer is called. `read` may draw, which may resize what is watched: an element that is watched as that happens is one the
+ * browser cannot tell in that frame (the page error "ResizeObserver loop"). So a size is told once a frame, and what is watched, also what a draw begins to watch, is watched from the next frame on.
+ */
+export function watchSizes(
+  elements: readonly Element[],
+  read: () => void,
+): (() => void) | undefined {
+  if (typeof ResizeObserver === 'undefined') {
+    return undefined;
+  }
+
+  const sizes = new Map<Element, string>();
+  const sizeOf = (element: Element) => {
+    const { width, height } = element.getBoundingClientRect();
+    return `${String(width)} ${String(height)}`;
+  };
+  let frame = 0;
+  const watcher = new ResizeObserver(() => {
+    // Its first call says what is known already.
+    const changed = elements.filter((element) => sizes.get(element) !== sizeOf(element));
+    if (changed.length === 0) {
+      return;
+    }
+
+    watcher.disconnect();
+    watch();
+    read();
+  });
+  const watch = () => {
+    for (const element of elements) {
+      sizes.set(element, sizeOf(element));
+    }
+
+    frame = requestAnimationFrame(() => {
+      for (const element of elements) {
+        watcher.observe(element);
+      }
+    });
+  };
+  watch();
+  return () => {
+    cancelAnimationFrame(frame);
+    watcher.disconnect();
+  };
+}
+
 /** Tells `report` the `clientWidth` and `clientHeight` of `element` now and whenever they change, until the answer is called: what a virtualiser asks of its scroll element. */
 export function followSize(
   element: HTMLElement,

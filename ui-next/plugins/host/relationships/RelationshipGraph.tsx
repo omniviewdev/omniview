@@ -243,6 +243,7 @@ export function RelationshipGraph({
           {...drawing}
           state="ready"
           layout="flow"
+          wheel="page"
           label={GRAPH.label(
             data.centre.resource.reference.address.id,
             drawing.nodes.length,

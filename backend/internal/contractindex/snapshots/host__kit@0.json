@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 90,
+  "revision": 91,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:089b7b37b4ab5935fc4d8be849a9ed1cf9788b6e261ffaeb24722ed2a5c16884",
+  "digest": "sha256:09eed048e2ea1b802aa15231a860be026d85de8223fda94b87313d4a2147469a",
   "items": [
     {
       "key": "export:AccessChip",
@@ -8008,6 +8008,10 @@
     {
       "key": "member:GraphCanvasReady.viewport",
       "since": 0
+    },
+    {
+      "key": "member:GraphCanvasReady.wheel",
+      "since": 91
     },
     {
       "key": "member:GraphChip.icon",
