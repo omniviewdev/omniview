@@ -14,7 +14,7 @@ export type PluginIconSize = 16 | 20 | 24 | 28;
 
 /**
  * The colour of the fallback glyph: the icon role (`neutral`), one of the brand hues of the design, or the colour of the surface the icon stands on (`inherit`), for a control that
- * recolours its glyph by state, as the rail does for the entry that is open. The plugin's own image carries its own colours and takes none of these.
+ * recolours its glyph by state, as the rail does for the entry that is open. A hue shows from 24 px up. The plugin's own image carries its own colours and takes none of these.
  */
 export type PluginIconTone = KindTileTone | 'inherit';
 

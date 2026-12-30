@@ -56,8 +56,8 @@ describe('which rows are measured', () => {
   });
 });
 
-// A fake face: 7 px a character at 13 px, 6 px at 12 px, 8 px for the mono face.
-const fakeWidths: Record<string, number> = { text: 7, small: 6, mono: 8 };
+// A fake face: 7 px a character at 13 px, 6 px at 12 px.
+const fakeWidths: Record<string, number> = { text: 7, small: 6 };
 function counting() {
   const calls: Array<{ text: string; font: string }> = [];
   const measure: TextMeasurer = (text, font) => {
@@ -257,20 +257,20 @@ describe('the canvas measurer', () => {
 
   it('measures with the face of each run and rounds up to whole pixels', () => {
     const { context } = fakeContext();
-    const measure = createTextMeasurer(
-      { text: '13px a', small: '12px a', mono: '13px m' },
-      context,
-    );
+    const measure = createTextMeasurer({ text: '13px a', small: '12px a' }, context);
     expect(measure('abcde', 'text')).toBe(Math.ceil(5 * 7.4));
-    expect(measure('abcde', 'mono')).toBe(Math.ceil(5 * 7.4));
+    expect(measure('abcde', 'small')).toBe(Math.ceil(5 * 7.4));
+  });
+
+  it('measures every digit as a zero: a canvas cannot be told of figures of one width', () => {
+    const { context, measured } = fakeContext();
+    createTextMeasurer({ text: '13px a', small: '12px a' }, context)('10.1.17.4', 'text');
+    expect(measured).toEqual(['13px a|00.0.00.0']);
   });
 
   it('remembers what it measured', () => {
     const { context, measured } = fakeContext();
-    const measure = createTextMeasurer(
-      { text: '13px a', small: '12px a', mono: '13px m' },
-      context,
-    );
+    const measure = createTextMeasurer({ text: '13px a', small: '12px a' }, context);
     measure('running', 'text');
     measure('running', 'text');
     measure('running', 'small');
@@ -314,9 +314,9 @@ const itemColumns: Array<SampledColumn<Item>> = [
 
 /**
  * A face that is not a fake: each character has its own advance (narrow i l . - :, wide m w W M @, the rest between), a few pairs kern
- * tighter, and a run is wider than its glyphs by nothing. `faces` counts the faces' scale: the small face is 12/13 of the text face, the mono one fixed.
+ * tighter, and a run is wider than its glyphs by nothing. `faces` counts the faces' scale: the small face is 12/13 of the text face.
  */
-const SCALE: Record<FitFont, number> = { text: 1, small: 12 / 13, mono: 1 };
+const SCALE: Record<FitFont, number> = { text: 1, small: 12 / 13 };
 function advanceOf(character: string): number {
   if ("il.-:/,;' |!".includes(character)) {
     return 3.4;
@@ -355,11 +355,7 @@ function faceContext() {
   return { context, calls };
 }
 
-const faces: Record<FitFont, string> = {
-  text: String(SCALE.text),
-  small: String(SCALE.small),
-  mono: String(SCALE.mono),
-};
+const faces: Record<FitFont, string> = { text: String(SCALE.text), small: String(SCALE.small) };
 
 /** `measureSample` as it was before pruning: every distinct string of the sample is measured, the widest is kept. */
 function measureEverything<TRow>(
@@ -505,7 +501,7 @@ describe('the pass over the rows after its loop was rewritten', () => {
         text: ({ n }) =>
           n % 3 === 0
             ? 'a'.repeat(1 + (n % 9))
-            : [{ text: 'b'.repeat(1 + (n % 7)) }, { text: 'c'.repeat(n % 5), font: 'mono' }],
+            : [{ text: 'b'.repeat(1 + (n % 7)) }, { text: 'c'.repeat(n % 5), font: 'small' }],
         tail: ({ n }) => n % 4,
       },
     ];
@@ -664,10 +660,7 @@ describe('warming the canvas', () => {
         return { width: 0 };
       },
     };
-    warmTextMeasurer({ text: '13px a', small: '12px a', mono: '13px m' }, context);
-    expect(measured).toHaveLength(3);
-    expect(new Set(measured.map((entry) => entry.split('|')[0]))).toEqual(
-      new Set(['13px a', '12px a', '13px m']),
-    );
+    warmTextMeasurer({ text: '13px a', small: '12px a' }, context);
+    expect(measured.map((entry) => entry.split('|')[0])).toEqual(['13px a', '12px a']);
   });
 });

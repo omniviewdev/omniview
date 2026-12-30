@@ -210,12 +210,9 @@ describe('a name that is gone, and a name with no target', () => {
   });
 
   it('is text with no target, and needs no provider for it', () => {
-    const { container } = render(<ResourceRef kind="Gadget" name="bolt" mono />);
+    const { container } = render(<ResourceRef kind="Gadget" name="bolt" />);
     expect(screen.queryByRole('link')).toBeNull();
     expect(refOf(container).hasAttribute('data-ov-state')).toBe(false);
-    expect(container.querySelector('[data-ov-part="name"]')?.getAttribute('data-ov-mono')).toBe(
-      'true',
-    );
   });
 });
 

@@ -166,13 +166,6 @@ describe('BarList', () => {
     ).toEqual(['app-private-1b', 'app-private-1a', 'data-private-1a']);
   });
 
-  it('sets its labels in the code face when they are identifiers', () => {
-    const { rerender } = render(<BarList label="Address pressure" rows={ROWS} />);
-    expect(screen.getByRole('list').hasAttribute('data-ov-mono')).toBe(false);
-    rerender(<BarList label="Address pressure" rows={ROWS} mono />);
-    expect(screen.getByRole('list').getAttribute('data-ov-mono')).toBe('true');
-  });
-
   it('makes a row with a destination one link: its label, bar and figure, one Tab stop that opens the destination', () => {
     const onOpen = vi.fn();
     const handler = {

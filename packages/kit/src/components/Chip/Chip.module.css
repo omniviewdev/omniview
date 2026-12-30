@@ -86,12 +86,6 @@
     line-height: calc(var(--ov-lh-16) - 2px);
   }
 
-  /* An identifier or a path: the code face for the words, at the chip's size, without ligatures. The line they stand on keeps the context's face. */
-  .root[data-ov-mono='true'] > :not(svg, [data-ov-part='count-box']) {
-    font-family: var(--ov-font-code);
-    font-variant-ligatures: none;
-  }
-
   /* A toggle: the control height, the control edge and the pointer. */
   .root[data-ov-shape='action'] {
     --_border: var(--ov-edge);

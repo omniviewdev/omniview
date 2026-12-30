@@ -287,7 +287,8 @@ const PART = objectOf(
 
 /** One shape for each kind of the vocabulary. The record says every kind, so a kind added to the kit's types and left out here does not compile. */
 const SHAPES = {
-  text: shape(['text'], { text: TEXT, mono: BOOLEAN, tip: TIP }),
+  // `mono` is what plugins built before 0.39 send for `code` and for every number and address: it is admitted, and nothing draws it.
+  text: shape(['text'], { text: TEXT, code: BOOLEAN, mono: BOOLEAN, tip: TIP }),
   status: shape(['label', 'role'], { label: WORD, role: ROLE, queued: BOOLEAN, tip: TIP }, (cell) =>
     cell.queued !== undefined && cell.role !== 'progress' ? 'field' : undefined,
   ),

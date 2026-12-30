@@ -7,7 +7,7 @@
 
   /* The paths as a nest of lists that share the tracks of one grid: the name takes what is left, and a tree with facts has one `auto` track for each column, as wide as its widest cell, so that the cells of a column line up
      whatever the depth of their lines. Every list and line below is a subgrid of the whole width. The list draws no edge and no fill of its own: the pane it stands in owns them. 16 px of indent for each level of nesting; the
-     guide ends at the last child's branch, even when that child is expanded. The names are in the code face. */
+     guide ends at the last child's branch, even when that child is expanded. */
   .root {
     --_step: 16px;
     --_guide: var(--ov-border-control);
@@ -186,8 +186,6 @@
     gap: var(--ov-spacing-6);
     flex: 0 1 auto;
     min-inline-size: 0;
-    font-family: var(--ov-font-code);
-    font-variant-ligatures: none;
   }
 
   .label > svg {

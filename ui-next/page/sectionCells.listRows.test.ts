@@ -135,7 +135,7 @@ describe('the title of a list row that is only words', () => {
   it('stays a cell where it says something of its own: a tip, or the code face', () => {
     for (const title of [
       { kind: 'text', text: 'v1', tip: 'v1.2.3-build' },
-      { kind: 'text', text: 'a/b', mono: true },
+      { kind: 'text', text: 'a/b', code: true },
       { kind: 'ref', text: 'api' },
     ]) {
       expect(typeof titleOf(title)).toBe('object');

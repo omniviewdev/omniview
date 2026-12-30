@@ -1959,7 +1959,6 @@ function sidebarOf(
       ? { group: group?.node.id ?? '', leaves: leaves.map((leaf) => leaf.node.id) }
       : undefined,
     current,
-    accent: contribution.plugin.accent,
   };
 }
 

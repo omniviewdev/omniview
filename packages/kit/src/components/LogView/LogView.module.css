@@ -967,7 +967,7 @@
     line-height: var(--ov-lh-18);
     text-align: start;
     white-space: nowrap;
-    cursor: pointer;
+    cursor: default;
   }
 
   .more:hover {

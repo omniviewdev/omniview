@@ -151,9 +151,8 @@ function Explanation({ ask, id }: { readonly ask: ExplainEdge; readonly id: stri
             ]
               .filter((part) => part !== '')
               .join(' '),
-            mono: true,
           },
-          { id: 'rule', label: DISCLOSURE.rule, value: via.rule, mono: true },
+          { id: 'rule', label: DISCLOSURE.rule, value: via.rule },
         );
       }
 

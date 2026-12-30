@@ -59,7 +59,7 @@
     --_fg: var(--ov-fg-disabled);
   }
 
-  /* The field itself has no face: the group has it. 6 characters of the code face (10 where its placeholder is longer, so that it is read whole), in tabular figures, centred, without the browser's spin buttons. */
+  /* The field itself has no face: the group has it. 6 figures wide (10 where its placeholder is longer, so that it is read whole), in tabular figures, centred, without the browser's spin buttons. */
   .field {
     flex: 0 1 6ch;
     box-sizing: border-box;
@@ -70,11 +70,10 @@
     border: 0;
     background: transparent;
     color: var(--_fg);
-    font-family: var(--ov-font-code);
+    font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);
     font-size: var(--ov-fs-13);
     font-synthesis: none;
-    font-variant-ligatures: none;
     font-variant-numeric: tabular-nums;
     font-weight: 400;
     letter-spacing: normal;

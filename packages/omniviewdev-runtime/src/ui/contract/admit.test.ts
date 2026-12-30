@@ -504,8 +504,8 @@ describe('admit', () => {
   });
 
   // What a leaf opens and how a row is dressed (KL5, a minor addition to version 1, on the terms the contract's own comment gives): the skeleton is read before the bundle runs, so an entry that names another page than its id, parameters to open it with or a connection,
-  // and a row with a badge and a colour, are held to their rules here, in the words `sidebarTargets.ts` says them in; a host that predates the members refuses an entry that is no page's id by the sentence it always had.
-  it('admits the entries of a skeleton that open a page with parameters or a connection, and rows with a badge and a colour; refuses the page an entry names when the plugin has none, and a member that is not valid, each by the sentence that names it', () => {
+  // and a row with a badge, are held to their rules here, in the words `sidebarTargets.ts` says them in; a host that predates the members refuses an entry that is no page's id by the sentence it always had.
+  it('admits the entries of a skeleton that open a page with parameters or a connection, and rows with a badge; refuses the page an entry names when the plugin has none, and a member that is not valid, each by the sentence that names it', () => {
     const recent = {
       id: 'recent',
       label: 'Recent',
@@ -513,7 +513,6 @@ describe('admit', () => {
       page: 'widgets',
       params: { filter: 'recent' },
       status: { role: 'attention', label: 'Needs sign-in' },
-      tone: 'amber',
     };
     const nodes = [
       { id: 'widgets', label: 'Widgets', icon: 'box' },
@@ -527,14 +526,9 @@ describe('admit', () => {
     ).toEqual(['the sidebar entry "recent" opens no page "landing"']);
     expect(
       problemsOf(
-        contribution({
-          sidebar: sidebar({ nodes: [{ ...recent, params: 'filter=recent', tone: 'magenta' }] }),
-        }),
+        contribution({ sidebar: sidebar({ nodes: [{ ...recent, params: 'filter=recent' }] }) }),
       ),
-    ).toEqual([
-      "sidebar.nodes[0].tone is not a colour of the kit's data palette: blue, green, amber, red, purple, cyan, gray",
-      'sidebar.nodes[0].params is not an object of text values',
-    ]);
+    ).toEqual(['sidebar.nodes[0].params is not an object of text values']);
   });
 
   it('admits a contribution written before the count had these shapes: a plain number on an entry, a hook that reads only the context every hook gets', () => {
@@ -767,7 +761,6 @@ describe('openable', () => {
         label: 'north',
         icon: 'server',
         connection: 'north-1',
-        tone: 'magenta' as unknown as SidebarNodeV1['tone'],
         status: { role: 'attention', label: 'Needs sign-in' },
       },
     ];

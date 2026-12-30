@@ -95,7 +95,7 @@ export const Stub = () => (
   </VisualSourceProvider>
 );
 
-/** An identifier in the code face, and a box narrower than the name: the start gives way with an ellipsis and the end stays whole, in a link as in text. */
+/** A box narrower than the name: the start gives way with an ellipsis and the end stays whole, in a link as in text. */
 export const Narrow = () => (
   <VisualSourceProvider source={source}>
     <LinkProvider handler={HANDLER}>
@@ -104,7 +104,6 @@ export const Narrow = () => (
           kind="Gadget"
           type="type:gadgets"
           name="bolt-for-the-reconciliation-team-7x5nx"
-          mono
           tail={8}
           target={{
             resource: withName(GADGET, 'gadgets', 'bolt-for-the-reconciliation-team-7x5nx'),

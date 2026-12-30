@@ -110,8 +110,8 @@ export type PageHeaderFact = {
   /** Names the fact whatever its text and target say: a linked fact keeps its link, and the focus on it, by this (without one, by its target). Unique among the facts, and never given to a fact that means something else: an open menu of facts follows it. */
   readonly id?: string | undefined;
   readonly text: string;
-  /** An identifier or another run in the code face. */
-  readonly mono?: boolean | undefined;
+  /** The text is compared letter by letter (a hash, an ARN): the code face. */
+  readonly code?: boolean | undefined;
   readonly icon?: IconName | undefined;
   /** Makes the text a link (the kit's `Link`), for a count that leads to what it counts. It is as high as the text. Such a fact is not one of the four: every one is drawn, and they come after the others. */
   readonly to?: LinkTarget | undefined;

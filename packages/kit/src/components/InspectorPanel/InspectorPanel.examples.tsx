@@ -30,12 +30,7 @@ export const Default = () => {
           { label: 'Kind', value: 'Deployment' },
           { label: 'Version', value: '1.8.2' },
           { label: 'Region', value: 'north-1' },
-          {
-            label: 'Identifier',
-            value: 'i-02048ad7d2f67a78c',
-            mono: true,
-            copyLabel: 'identifier',
-          },
+          { label: 'Identifier', value: 'i-02048ad7d2f67a78c', copyLabel: 'identifier' },
           { label: 'Owner' },
           { label: 'Labels', value: ['checkout', 'backend', 'stable'] },
           { label: 'Created', value: '2026-11-13 08:42' },
@@ -110,7 +105,6 @@ export const LongContent = () => (
         {
           label: 'Image',
           value: 'registry.example.io/orders/orders-api:1.8.2-with-a-long-tag-and-a-digest',
-          mono: true,
           copyLabel: 'image',
         },
         {

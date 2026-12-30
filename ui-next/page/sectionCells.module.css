@@ -4,7 +4,7 @@
     min-width: 0;
   }
 
-  /* An identifier, an address or a path: the code face. */
+  /* A command, an expression, a hash or an ARN: the code face, which a list has not. */
   .code {
     min-width: 0;
     font-family: var(--ov-font-code);

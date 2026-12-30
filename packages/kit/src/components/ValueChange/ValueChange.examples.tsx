@@ -23,8 +23,8 @@ export const InRows = () => (
   />
 );
 
-/** Identifiers in the code face. */
-export const Mono = () => <ValueChange mono from="sha-8b8dd1f" to="sha-fa1c6a2" />;
+/** Hashes, in the code face. */
+export const Code = () => <ValueChange code from="sha-8b8dd1f" to="sha-fa1c6a2" />;
 
 /** A narrow box: the old value gives way first. */
 export const Narrow = () => (

@@ -26,8 +26,6 @@ export type ResourceChipProps = {
    * it the chip is text, so a reference to something that has no page of its own goes nowhere and looks it.
    */
   readonly to?: LinkTarget | undefined;
-  /** The name is an identifier or a path: the code face. */
-  readonly mono?: boolean | undefined;
   /** How many trailing characters of the name stay whole when it is cut (`MiddleEllipsis`). */
   readonly tail?: number | undefined;
   /** Where a name longer than the room gives way: in the middle (default), so its end stays whole, which is right for an identifier; or at its end, for a phrase, whose end is not what tells it apart. */
@@ -57,7 +55,6 @@ export function ResourceChip({
   type,
   visual,
   to,
-  mono,
   tail,
   cut,
   tip: said,
@@ -87,7 +84,6 @@ export function ResourceChip({
           size="small"
           tone="neutral"
           icon={glyph}
-          mono={mono}
           cut={cut ?? 'middle'}
           tail={tail}
           tip={whole}

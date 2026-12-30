@@ -14,12 +14,12 @@ import type { StatusRole } from '../Status';
 // Amounts are in the base unit of an id of the signal vocabulary (`UnitId`): bytes, seconds, cores, a ratio of 0 to 1. The scaling to KiB, ms or millicores happens in `formatUnit` and nowhere else. An instant is epoch milliseconds.
 // A missing value is the `none` cell and never an empty string, a zero or a phrase; its `state` tells what is not told from what is not there. An optional member that does not apply is left out.
 
-/** Words: a name, an address, a version, a count of words. `tip` says what the cell cuts or abbreviates (the whole list behind `a, b +2`); without it the tip is the text. */
+/** Words: a name, an address, a version, a count of words. `tip` says what the cell cuts or abbreviates (the whole list behind `a, b +2`); without it the tip is the text. `mono`, which plugins built before 0.39 send, is admitted and draws nothing. */
 export type TextCell = {
   readonly kind: 'text';
   readonly text: string;
-  /** The text is an identifier, an address or a figure: the code face. */
-  readonly mono?: boolean;
+  /** The text is code, or is compared letter by letter: a command, an expression, a hash, an ARN. The code face, except in a list, which has none. A name, a number, an address, a port and a version are words. */
+  readonly code?: boolean;
   readonly tip?: string;
 };
 
@@ -65,7 +65,7 @@ export type NoneCell = {
   readonly reason?: string;
 };
 
-/** A figure in the code face: `unit` says how it reads (`percent`, `count`); none is a plain number. `precision` is the most fraction digits, 0 to 20. */
+/** A figure, its digits all of one width: `unit` says how it reads (`percent`, `count`); none is a plain number. `precision` is the most fraction digits, 0 to 20. */
 export type NumberCell = {
   readonly kind: 'number';
   readonly value: number;

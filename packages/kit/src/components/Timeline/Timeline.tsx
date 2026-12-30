@@ -528,7 +528,7 @@ const Lane = memo(function Lane({
       {hasMeta ? (
         <span className={styles.meta} aria-hidden={items || undefined}>
           {row.meta === undefined ? null : (
-            <Chip size="small" mono tip={row.meta} data-ov-part="meta">
+            <Chip size="small" tip={row.meta} data-ov-part="meta">
               {row.meta}
             </Chip>
           )}

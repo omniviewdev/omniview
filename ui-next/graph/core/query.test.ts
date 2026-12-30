@@ -1216,7 +1216,7 @@ describe('the facts of a failed statement', () => {
       { label: 'What failed', value: 'Running the statement' },
       { label: 'Why', value: 'The operation could not be completed.' },
       { label: 'Connection', value: 'North' },
-      { label: 'Request', value: 'req_41', mono: true },
+      { label: 'Request', value: 'req_41', code: true },
     ]);
   });
 

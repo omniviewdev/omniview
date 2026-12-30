@@ -249,7 +249,6 @@ const DRAWN: Readonly<Record<string, () => ReactElement>> = {
       nodes={[{ id: 'q', label: NAME, icon: 'server', identity: IDENTITY }]}
       open={undefined}
       current={undefined}
-      accent={undefined}
       onChoose={quiet}
     />
   ),

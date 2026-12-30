@@ -155,7 +155,7 @@
   }
 
   .releaseTags code {
-    font-family: var(--ov-font-code);
+    font-family: inherit;
     overflow-wrap: anywhere;
   }
 

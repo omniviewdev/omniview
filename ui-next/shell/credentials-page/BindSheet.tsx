@@ -271,9 +271,7 @@ export function BindSheet({
             label: BIND.field.connection,
             value: <ConnectionLabel connection={{ plugin, key: use.connection, name: use.name }} />,
           },
-          ...(use.slot === ''
-            ? []
-            : [{ label: BIND.field.slot, value: use.slotTitle, mono: use.slotTitle === use.slot }]),
+          ...(use.slot === '' ? [] : [{ label: BIND.field.slot, value: use.slotTitle }]),
           ...(mode.kind === 'clear' && current?.form === 'credential'
             ? [{ label: BIND.field.credential, value: current.label }]
             : []),

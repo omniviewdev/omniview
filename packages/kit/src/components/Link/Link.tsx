@@ -165,8 +165,6 @@ export type LinkProps = {
   /** Where it goes. A row that the host named by a handle opens from a person's press alone. */
   readonly to: LinkTarget | LinkedRowLinkTarget;
   readonly children: ReactNode;
-  /** The text is an identifier or a selector: the code face. */
-  readonly mono?: boolean | undefined;
   /** The accessible name, when the content does not say all of it (a chip whose kind is a word for a screen reader and whose tip says more): a tip that is the same words is then not read a second time as the description. */
   readonly label?: string | undefined;
 } & DataAttributes;
@@ -260,7 +258,7 @@ export function useShut(to: LinkTarget | LinkedRowLinkTarget | undefined): boole
  * @category Navigation
  * @icon external-link
  */
-export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactElement {
+export function Link({ to, children, label, ...rest }: LinkProps): ReactElement {
   const handler = useContext(LinkContext);
   const told = useRef<ToldBy>({ pointer: null, focus: null, pointerId: null, x: 0, y: 0 });
   // The link goes away with the pointer or the focus on it: it is unmounted, or hidden with its tab (`Activity` cleans the effects up and keeps the element). No leave and no blur comes, so what it has not ended ends now.
@@ -404,7 +402,6 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
       href={opening.href}
       data-ov-part="link"
       aria-label={label}
-      data-ov-mono={mono === true ? 'true' : undefined}
       onClick={onClick}
       onAuxClick={onAuxClick}
       onMouseDown={onMouseDown}

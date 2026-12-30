@@ -2102,14 +2102,13 @@ describe('the time a statement names itself', () => {
     const chip = screen.getByText(/^As of .*2026/u);
     expect(chip.getAttribute('data-ov-tip')).toBe('Set by statement');
     expect(chip.closest('button')).toBeNull();
-    expect(chip.closest('[data-ov-mono]')).toBeNull();
     noProse();
 
     write('AS OF now() MATCH (n) RETURN n');
     expect(screen.getByText('Now').getAttribute('data-ov-tip')).toBe('Set by statement');
 
     write('AS OF $at MATCH (n) RETURN n');
-    expect(screen.getByText('AS OF $at').closest('[data-ov-mono]')).not.toBeNull();
+    expect(screen.getByText('AS OF $at').getAttribute('data-ov-tip')).toBe('Set by statement');
 
     write('MATCH (n) RETURN n');
     expect(screen.getByRole('combobox', { name: 'Time to read' })).toBeDefined();

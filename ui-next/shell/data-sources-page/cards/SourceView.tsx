@@ -260,7 +260,7 @@ export function SourceView({ page, source, actions, takes = true, keeps = false 
             standing.role === 'progress' ? undefined : { role: standing.role, label: standing.word }
           }
           facts={[
-            ...(address === '' ? [] : [{ text: nameOf(address), mono: true }]),
+            ...(address === '' ? [] : [{ text: nameOf(address) }]),
             ...(health === undefined || health.lastGood === 0
               ? []
               : [{ text: `Read ${whenOf(health.lastGood)}`, icon: 'clock' as const }]),
@@ -484,7 +484,7 @@ export function SourceView({ page, source, actions, takes = true, keeps = false 
                 <KeyValue
                   labelWidth={96}
                   rows={[
-                    { label: 'Address', value: nameOf(address), mono: true },
+                    { label: 'Address', value: nameOf(address) },
                     { label: 'Sign-in', value: signIn ?? 'None' },
                     { label: 'Plugin', value: nameOf(keeper.provider.name) },
                   ]}

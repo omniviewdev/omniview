@@ -44,10 +44,15 @@ describe('CellView', () => {
     expect(span.getAttribute('data-ov-tip')).toBe('cart-api');
     expect(elements(plain)).toBe(1);
 
-    const code = draw({ kind: 'text', text: '10.0.0.14', mono: true, tip: 'primary address' })
+    const code = draw({ kind: 'text', text: '8b8dd1f', code: true, tip: 'the commit' })
       .firstElementChild as HTMLElement;
-    expect(code.className).toBe(styles.mono);
-    expect(code.getAttribute('data-ov-tip')).toBe('primary address');
+    expect(code.className).toBe(styles.code);
+    expect(code.getAttribute('data-ov-tip')).toBe('the commit');
+  });
+
+  it('draws the words of a plugin built before 0.39, whose cell asks for the old code face, as words', () => {
+    const old = { kind: 'text', text: '10.0.0.14', mono: true } as const;
+    expect(draw(old).firstElementChild?.className).toBe(styles.text);
   });
 
   it('keeps the end of a long text whole: more than 64 units are drawn in two halves, 64 are one span, and a text in the code face is cut at its end', () => {
@@ -62,9 +67,9 @@ describe('CellView', () => {
     expect(split.getAttribute('data-ov-full')).toBe(long);
     expect(split.getAttribute('data-ov-tip')).toBeNull();
 
-    const code = draw({ kind: 'text', text: long, mono: true }).firstElementChild as HTMLElement;
+    const code = draw({ kind: 'text', text: long, code: true }).firstElementChild as HTMLElement;
     expect(code.getAttribute('data-ov-shape')).toBeNull();
-    expect(code.className).toBe(styles.mono);
+    expect(code.className).toBe(styles.code);
   });
 
   it("draws a status with the status part: the role fixes the glyph, the word is its own, and the tip is the cell's", () => {
@@ -201,10 +206,10 @@ describe('CellView', () => {
     },
   );
 
-  it("draws a number in the code face with the unit's reading and the precision it was given, and an amount in the unit's scale", () => {
+  it("draws a number in figures of one width with the unit's reading and the precision it was given, and an amount in the unit's scale", () => {
     const count = draw({ kind: 'number', value: 1204 }).firstElementChild as HTMLElement;
     expect(count.textContent).toBe('1,204');
-    expect(count.className).toBe(styles.mono);
+    expect(count.className).toBe(styles.figure);
     expect(draw({ kind: 'number', value: 42.567, unit: 'percent', precision: 1 }).textContent).toBe(
       '42.6%',
     );
@@ -216,7 +221,7 @@ describe('CellView', () => {
     const size = draw({ kind: 'quantity', value: 1000 * 1024 ** 2, unit: 'bytes' })
       .firstElementChild as HTMLElement;
     expect(size.textContent).toBe('1,000 MiB');
-    expect(size.className).toBe(styles.text);
+    expect(size.className).toBe(styles.figure);
     expect(draw({ kind: 'quantity', value: 34_359_738_368, unit: 'bytes' }).textContent).toBe(
       '32 GiB',
     );
@@ -393,10 +398,10 @@ describe("CellView against a plugin's own cells", () => {
         </span>,
       ),
     );
-    expect(html(<CellView cell={{ kind: 'text', text: '10.0.0.1', mono: true }} />)).toBe(
+    expect(html(<CellView cell={{ kind: 'text', text: '8b8dd1f', code: true }} />)).toBe(
       html(
-        <span className={styles.mono} data-ov-tip="10.0.0.1">
-          10.0.0.1
+        <span className={styles.code} data-ov-tip="8b8dd1f">
+          8b8dd1f
         </span>,
       ),
     );

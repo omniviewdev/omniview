@@ -21,18 +21,17 @@ describe('a static chip with looks', () => {
     expect(chip.querySelector('span')?.textContent).toBe('RO');
   });
 
-  it('marks its size, its code face and its tone for the stylesheet', () => {
+  it('marks its size and its tone for the stylesheet', () => {
     const { container } = render(
-      <Chip size="small" mono tone="neutral">
+      <Chip size="small" tone="neutral">
         /var/lib
       </Chip>,
     );
     const chip = chipOf(container);
-    expect([
-      chip.getAttribute('data-ov-size'),
-      chip.getAttribute('data-ov-mono'),
-      chip.getAttribute('data-ov-tone'),
-    ]).toEqual(['small', 'true', 'neutral']);
+    expect([chip.getAttribute('data-ov-size'), chip.getAttribute('data-ov-tone')]).toEqual([
+      'small',
+      'neutral',
+    ]);
   });
 
   it('cuts in the middle when it is asked to, and keeps the tail it is given whole', () => {

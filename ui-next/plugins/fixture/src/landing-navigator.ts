@@ -1,4 +1,3 @@
-import type { DataColor, StatusRole } from '@omniviewdev/kit';
 import { useMemo, useSyncExternalStore } from 'react';
 import type {
   ConnectionV1,
@@ -43,17 +42,6 @@ const needsLook = (connection: ConnectionV1): boolean =>
 export const inFilter = (connection: ConnectionV1, filter: Filter): boolean =>
   filter === 'connected' ? connection.state === 'connected' : needsLook(connection);
 
-/** The colour of a connection's glyph, by the role the host gives its state: a colour never says it alone, the badge and the name beside it do. */
-const TONES: Readonly<Record<StatusRole, DataColor>> = {
-  healthy: 'green',
-  running: 'green',
-  progress: 'blue',
-  attention: 'amber',
-  error: 'red',
-  stopped: 'gray',
-  info: 'blue',
-};
-
 const FILTER_ICONS = { connected: 'plug', attention: 'bell' } as const;
 
 function leafOf(connection: ConnectionV1): SidebarNodeV1 {
@@ -63,7 +51,6 @@ function leafOf(connection: ConnectionV1): SidebarNodeV1 {
     icon: 'server',
     identity: connection.identity,
     ...(connection.state === 'connected' ? { connected: true } : {}),
-    tone: TONES[connection.role],
     connection: connection.key,
     ...(needsLook(connection) ? { status: { role: connection.role, label: connection.word } } : {}),
   };

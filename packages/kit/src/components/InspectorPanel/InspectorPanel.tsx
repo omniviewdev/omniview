@@ -21,8 +21,8 @@ export type InspectorPanelRow = {
   readonly label: string;
   /** Text, or a list of short texts (labels, groups) drawn as chips that wrap, one to an item. Absent, an empty string or an empty list: the missing value's dash, named "No <label in lower case>". */
   readonly value?: string | readonly string[] | undefined;
-  /** The text in the code face (an identifier). Not applied to a list. */
-  readonly mono?: boolean | undefined;
+  /** The text is compared letter by letter (a hash, an ARN): the code face. Not applied to a list. */
+  readonly code?: boolean | undefined;
   /** Puts a Copy button after a text value, named "Copy <copyLabel>" ("Copy connection ID"), as the Copy button of a `PageHeader` fact is. It calls the panel's `onCopy` with the value. Not applied to a list or to a missing value. */
   readonly copyLabel?: string | undefined;
 };
@@ -88,11 +88,11 @@ function factRows(
   rows: readonly InspectorPanelRow[],
   onCopy: InspectorPanelProps['onCopy'],
 ): readonly KeyValueRow[] {
-  return rows.map(({ label, value, mono, copyLabel }) => {
+  return rows.map(({ label, value, code, copyLabel }) => {
     if (typeof value === 'string' || value === undefined) {
       return {
         label,
-        mono,
+        code,
         value:
           copyLabel === undefined || onCopy === undefined || value === undefined || value === '' ? (
             value

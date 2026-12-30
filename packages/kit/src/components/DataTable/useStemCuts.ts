@@ -93,11 +93,9 @@ function widestOf<TRow>(
           const keyed = typeof row === 'object' && row !== null ? (row as WeakKey) : undefined;
           let found = keyed === undefined ? undefined : known.get(keyed);
           if (found?.name !== name || found.by !== by) {
-            // A run in another face is not summed from the name's.
+            // A small run is not summed from the name's size.
             const width =
-              run?.font === undefined || run.font === 'text'
-                ? widthOf(name, by)
-                : nameEms(name, run.font === 'mono') * by.size;
+              run?.font === 'small' ? nameEms(name, false) * by.size : widthOf(name, by);
             found = { name, by, width };
             if (keyed !== undefined) {
               known.set(keyed, found);

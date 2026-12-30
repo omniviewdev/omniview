@@ -81,6 +81,70 @@ const refuse = (entries) => [
 const spacingProperties = (kind) =>
   `/^(?:${kind}(?:-(?:block|inline)(?:-(?:start|end))?|-(?:top|right|bottom|left))?)$/`;
 
+const UI_FACE = '/^var\\(--ov-font-ui\\)$/';
+const CODE_FACE = '/^var\\(--ov-font-code\\)$/';
+const ALLOWED_VALUES = {
+  // The font shorthand would set size, weight and line height outside the lists below, and reset font-feature-settings.
+  font: ['inherit'],
+  'font-size': [`/^var\\(--ov-fs-(?:${alternatives(FONT_SIZES)})\\)$/`, 'inherit'],
+  'font-weight': ['400', '600', 'inherit'],
+  'line-height': [`/^var\\(--ov-lh-(?:${alternatives(LINE_HEIGHTS)})\\)$/`, 'inherit'],
+  'letter-spacing': ['normal'],
+  'font-family': [UI_FACE, 'inherit'],
+  '/^(?:gap|row-gap|column-gap)$/': [sides(`(?:${spacing}|${layout}|0)`)],
+  [spacingProperties('padding')]: [sides(`(?:${spacing}|${layout}|0)`)],
+  [spacingProperties('margin')]: [sides(`(?:${spacing}|${layout}|${bleed}|0|auto)`)],
+  '/^border(?:-(?:top|bottom)-(?:left|right)|-(?:start|end)-(?:start|end))?-radius$/': [
+    sides(`(?:${radius}|50%|0)`),
+    // The shape of an area that joins its sheet (`data-ov-joins`), where a part has given the element corners of its own.
+    'revert-layer',
+  ],
+  '/^(?:color|background-color|border-color|outline-color|fill|stroke|caret-color|accent-color)$/':
+    [`/^${colour}$/`],
+};
+
+// The code face is for what a person reads as code or compares letter by letter: a log, a terminal, an editor, a command, an expression, a hash. A name, a number, an address, a port and a version are in the
+// interface face. These are the stylesheets that draw code. The list only shrinks: a page says `code` on the part that shows the value.
+const CODE_FACE_FILES = [
+  '../../ui-next/consent/ActionConfirm.module.css',
+  '../../ui-next/page/probes/fixture.module.css',
+  '../../ui-next/page/sectionCells.module.css',
+  '../../ui-next/plugins/fixture/src/fixture.module.css',
+  '../../ui-next/plugins/host/actions/ActionDialogs.module.css',
+  '../../ui-next/plugins/host/actions/ActionPreview.module.css',
+  '../../ui-next/plugins/host/extensions/SlotOverlay.module.css',
+  '../../ui-next/plugins/host/resource-visuals-page/ResourceVisualsPage.module.css',
+  '../../ui-next/plugins/host/schemaPages/edit.module.css',
+  '../../ui-next/shell/activity/run/RunView.module.css',
+  '../../ui-next/shell/panel/terminal/PastePrompt.module.css',
+  '../../ui-next/shell/panel/terminal/TerminalBody.module.css',
+  '../../ui-next/shell/panel/terminal/accessible/AccessibleView.module.css',
+  '../../ui-next/shell/panel/terminal/gutter/GutterTip.module.css',
+  '../../ui-next/shell/plugins-page/Detail.module.css',
+  '../../ui-next/shell/plugins-page/SharedAccount.module.css',
+  '../../ui-next/shell/report/view/Report.module.css',
+  '../../ui-next/shell/settings/themes/CustomizeThemes.module.css',
+  '../../ui-next/shell/settings/view/AgentAccess.module.css',
+  '../../ui-next/shell/settings/view/SentLedger.module.css',
+  '../../ui-next/shell/settings/view/SettingRow.module.css',
+  '../../ui-next/shell/whats-new/whatsNew.module.css',
+  'src/components/CellView/CellView.module.css',
+  'src/components/CodeEditor/Editor.module.css',
+  'src/components/DiffView/DiffView.module.css',
+  'src/components/FieldPath/FieldPath.module.css',
+  'src/components/FormControl/control.module.css',
+  'src/components/KeyValue/KeyValue.module.css',
+  'src/components/LogView/LogView.module.css',
+  'src/components/Markdown/Markdown.module.css',
+  'src/components/ObjectTree/ObjectTree.module.css',
+  'src/components/PageHeader/PageHeader.module.css',
+  'src/components/SensitiveValue/SensitiveValue.module.css',
+  'src/components/ThemeGallery/ThemeGallery.module.css',
+  'src/components/ValueChange/ValueChange.module.css',
+  // An example shows a part with whatever a consumer would put in it.
+  'src/**/*.examples.module.css',
+];
+
 export default {
   // A var() of a custom property that is declared nowhere is an error; the generated stylesheet is the reference.
   referenceFiles: ['src/generated/tokens.css'],
@@ -118,27 +182,18 @@ export default {
               : 'Style your own element. Document-level rules belong to the host entry.',
       },
     ],
-    'declaration-property-value-allowed-list': {
-      // The font shorthand would set size, weight and line height outside the lists below, and reset font-feature-settings.
-      font: ['inherit'],
-      'font-size': [`/^var\\(--ov-fs-(?:${alternatives(FONT_SIZES)})\\)$/`, 'inherit'],
-      'font-weight': ['400', '600', 'inherit'],
-      'line-height': [`/^var\\(--ov-lh-(?:${alternatives(LINE_HEIGHTS)})\\)$/`, 'inherit'],
-      'letter-spacing': ['normal'],
-      'font-family': ['/^var\\(--ov-font-(?:ui|code)\\)$/', 'inherit'],
-      '/^(?:gap|row-gap|column-gap)$/': [sides(`(?:${spacing}|${layout}|0)`)],
-      [spacingProperties('padding')]: [sides(`(?:${spacing}|${layout}|0)`)],
-      [spacingProperties('margin')]: [sides(`(?:${spacing}|${layout}|${bleed}|0|auto)`)],
-      '/^border(?:-(?:top|bottom)-(?:left|right)|-(?:start|end)-(?:start|end))?-radius$/': [
-        sides(`(?:${radius}|50%|0)`),
-        // The shape of an area that joins its sheet (`data-ov-joins`), where a part has given the element corners of its own.
-        'revert-layer',
-      ],
-      '/^(?:color|background-color|border-color|outline-color|fill|stroke|caret-color|accent-color)$/':
-        [`/^${colour}$/`],
-    },
+    'declaration-property-value-allowed-list': ALLOWED_VALUES,
   },
   overrides: [
+    {
+      files: CODE_FACE_FILES,
+      rules: {
+        'declaration-property-value-allowed-list': {
+          ...ALLOWED_VALUES,
+          'font-family': [UI_FACE, CODE_FACE, 'inherit'],
+        },
+      },
+    },
     {
       // A host page places its content with layout parts: no negative margin, no subtracted size, no literal padding.
       files: ['../../ui-next/**/*.css'],

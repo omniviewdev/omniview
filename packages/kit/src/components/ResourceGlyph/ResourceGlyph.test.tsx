@@ -143,7 +143,6 @@ describe('ResourceGlyph', () => {
     );
     const badge = () => container.firstElementChild?.lastElementChild;
     expect(glyphs(container)).toEqual(['square-terminal', 'layers']);
-    expect(badge()?.getAttribute('data-ov-tone')).toBe('blue');
 
     host.set('res:widget', { src: '/_visuals/grafana.png', mode: 'image' });
     expect(badge()?.querySelector('img')?.getAttribute('src')).toBe('/_visuals/grafana.png');

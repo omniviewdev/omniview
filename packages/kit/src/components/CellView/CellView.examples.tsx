@@ -48,7 +48,8 @@ export const Words = () => (
   <Column
     cells={[
       { kind: 'text', text: 'checkout' },
-      { kind: 'text', text: '10.0.0.14', mono: true },
+      { kind: 'text', text: '10.0.0.14' },
+      { kind: 'text', text: 'sha256:8b8dd1f2c4a9', code: true },
       { kind: 'text', text: 'north, south +2', tip: 'north, south, east, west' },
       {
         kind: 'text',

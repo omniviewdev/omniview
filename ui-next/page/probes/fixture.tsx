@@ -141,14 +141,7 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Item>> = [
     text: (row) => [{ text: row.name }, { text: row.group, font: 'small' }],
     keepEnd: () => 4,
   },
-  {
-    id: 'ready',
-    header: 'Ready',
-    fit: 'fixed',
-    width: 59,
-    align: 'end',
-    cell: (row) => <span className={styles.mono}>{row.ready}</span>,
-  },
+  { id: 'ready', header: 'Ready', fit: 'fixed', width: 59, align: 'end', cell: (row) => row.ready },
   {
     id: 'status',
     header: 'Status',
@@ -169,7 +162,7 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Item>> = [
     fit: 'fixed',
     width: 72,
     align: 'end',
-    cell: (row) => <span className={styles.mono}>{row.restarts}</span>,
+    cell: (row) => row.restarts,
   },
   { id: 'age', header: 'Age', fit: 'fixed', width: 59, cell: (row) => row.age },
 ];
@@ -306,7 +299,6 @@ const registration = (layout: 'pane' | 'document'): ShellRegistration => ({
     ],
     open: ['group'],
     current: 'entry',
-    accent: 'blue',
   },
   scope: [
     { label: 'Connection', icon: 'server', text: 'north' },
@@ -493,7 +485,7 @@ const detail: Omit<PageHeaderProps, 'operation'> = {
   title: 'orders-api',
   state: { role: 'running', label: 'Running' },
   facts: [
-    { text: 'i-0a1b2c3d4e5f', mono: true, copy: { label: 'id', onCopy: noop } },
+    { text: 'i-0a1b2c3d4e5f', copy: { label: 'id', onCopy: noop } },
     { text: 'Deployment' },
     { text: 'checkout' },
     { text: '3d' },
@@ -516,7 +508,7 @@ const SHAPES: Readonly<Record<string, Omit<PageHeaderProps, 'operation'>>> = {
     ...detail,
     title: 'orders-api-checkout-reconciliation-export-nightly-eu-west-1b',
     facts: [
-      { text: 'i-0a1b2c3d4e5f6a7b8c9d0e1f2a3b', mono: true, copy: { label: 'id', onCopy: noop } },
+      { text: 'i-0a1b2c3d4e5f6a7b8c9d0e1f2a3b', copy: { label: 'id', onCopy: noop } },
       { text: 'Deployment-checkout-eu-west-1b' },
       { text: 'checkout-payments-blue-green-1' },
       { text: 'rolled-out-three-days-ago-argo' },

@@ -84,31 +84,32 @@
     color: inherit;
   }
 
-  .root[data-ov-tone='orange'] {
+  /* The hue of a plugin shows from 24 px up, as the tone of a kind does (`KindTile`). */
+  .root:is([data-ov-size='24'], [data-ov-size='28'])[data-ov-tone='orange'] {
     --_tone: var(--ov-brand-orange);
   }
 
-  .root[data-ov-tone='green'] {
+  .root:is([data-ov-size='24'], [data-ov-size='28'])[data-ov-tone='green'] {
     --_tone: var(--ov-brand-green);
   }
 
-  .root[data-ov-tone='blue'] {
+  .root:is([data-ov-size='24'], [data-ov-size='28'])[data-ov-tone='blue'] {
     --_tone: var(--ov-brand-blue);
   }
 
-  .root[data-ov-tone='purple'] {
+  .root:is([data-ov-size='24'], [data-ov-size='28'])[data-ov-tone='purple'] {
     --_tone: var(--ov-brand-purple);
   }
 
-  .root[data-ov-tone='pink'] {
+  .root:is([data-ov-size='24'], [data-ov-size='28'])[data-ov-tone='pink'] {
     --_tone: var(--ov-brand-pink);
   }
 
-  .root[data-ov-tone='red'] {
+  .root:is([data-ov-size='24'], [data-ov-size='28'])[data-ov-tone='red'] {
     --_tone: var(--ov-brand-red);
   }
 
-  .root[data-ov-tone='teal'] {
+  .root:is([data-ov-size='24'], [data-ov-size='28'])[data-ov-tone='teal'] {
     --_tone: var(--ov-brand-teal);
   }
 

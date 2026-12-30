@@ -17,7 +17,7 @@ import {
   visibleRows,
   type TreeMemory,
 } from '@omniviewdev/kit/tree';
-import type { ShellAccent, ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ShellSidebar } from './registration';
 import styles from './Tree.module.css';
 
@@ -34,7 +34,6 @@ type TreeProps = {
   /** The groups open at first, and the entry that is current: read once, when the tree mounts. A tree that was on screen before under its key (`memory`) starts where its user left it instead of from `open`. */
   readonly open: readonly string[] | undefined;
   readonly current: string | undefined;
-  readonly accent: ShellAccent | undefined;
   /**
    * What the window remembers of its trees, and the key of this one: the tree keeps its record there while it is on screen and recalls it when it mounts, so a sidebar that went away (its plugin stopped and was
    * loaded again, the rail showed another entry) comes back with its groups as they were left. Absent: the tree remembers nothing and always starts from `open` and `current`.
@@ -85,7 +84,7 @@ function kitNode(node: ShellTreeNode): KitNode {
     id: node.id,
     label: node.label,
     ...(node.identity === undefined
-      ? { visual: { visual: node.visual, fallback: node.icon }, tone: node.tone }
+      ? { visual: { visual: node.visual, fallback: node.icon } }
       : { identity: node.identity, connected: node.connected }),
     status: node.status,
     ...(node.children === undefined ? {} : { children: node.children.map(kitNode) }),
@@ -158,7 +157,6 @@ export function Tree({
   auxiliary,
   open,
   current,
-  accent,
   memory,
   memoryKey = label,
   onChoose,
@@ -288,7 +286,6 @@ export function Tree({
         typeahead={false}
         inset={inset}
         expandOnClick
-        accent={accent}
         onSelect={(id, node, click) => {
           // A group is opened by the tree; what a group says is never chosen.
           if (node.children === undefined) {

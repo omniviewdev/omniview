@@ -22,7 +22,7 @@ type ChipContent = {
   readonly tone?: ChipTone | undefined;
 } & DataAttributes;
 
-/** What only a static chip can look like: a size, a glyph, a cut in the middle, and, with the code face and a tip, what a button chip may show too. A chip with a Remove button has none of them. */
+/** What only a static chip can look like: a size, a glyph, a cut in the middle, and, with a tip, what a button chip may show too. A chip with a Remove button has none of them. */
 type StaticLooks = {
   /** `small`: exactly one line of 12/16 text high (16 px), with the border inside the line, so a cell of a 24 px table row holds it and the row does not grow. Default: 18 px. */
   readonly size?: 'small' | undefined;
@@ -30,8 +30,6 @@ type StaticLooks = {
   readonly icon?: IconName | undefined;
   /** The connection the chip names: its tile, in place of `icon`. */
   readonly identity?: IdentityRef | undefined;
-  /** The text is an identifier or a path: the code face. */
-  readonly mono?: boolean | undefined;
   /** Where a text that is longer than the room gives way: at its end (default), or in the middle, so its end stays whole (a generated name keeps the part that tells siblings apart). */
   readonly cut?: 'end' | 'middle' | undefined;
   /** With `cut="middle"`: how many trailing characters stay whole (`MiddleEllipsis`). Without it a third of the text stays, from 6 to 12 characters. */
@@ -44,16 +42,13 @@ type NoLooks = {
   readonly size?: undefined;
   readonly icon?: undefined;
   readonly identity?: undefined;
-  readonly mono?: undefined;
   readonly cut?: undefined;
   readonly tail?: undefined;
   readonly tip?: undefined;
 };
 
-/** What a chip that is a button may look like: its text in the code face (a token that stands for a clause of a statement), and a tip of its own that says what pressing it does. Nothing else of a static chip. */
-type ActionLooks = Omit<NoLooks, 'mono' | 'tip'> & {
-  /** The text is a token of code, not a word: the code face. */
-  readonly mono?: boolean | undefined;
+/** What a chip that is a button may have: a tip of its own that says what pressing it does. Nothing else of a static chip. */
+type ActionLooks = Omit<NoLooks, 'tip'> & {
   /** What pressing the chip does, in a name: the tooltip of the chip. The text of the chip is what it is. */
   readonly tip?: string | undefined;
 };
@@ -91,7 +86,7 @@ export const ChipLead = createContext<ReactNode>(undefined);
 
 /**
  * A small label with an optional count and a tone: static text 18 px high (16 px with `size="small"`), a toggle button 28 px high, or a chip with a Remove
- * button. A static chip may carry a glyph before its text, show its text in the code face, and give way in the middle of its text instead of at its end. Props are closed: no `className`, no `style`; `data-*` passes through. It never
+ * button. A static chip may carry a glyph before its text, and give way in the middle of its text instead of at its end. Props are closed: no `className`, no `style`; `data-*` passes through. It never
  * wraps, and its text gives way to the line with an ellipsis (the full text is the caller's to tip).
  * @category Chips & badges
  * @icon tag
@@ -103,7 +98,6 @@ export function Chip({
   size,
   icon,
   identity,
-  mono,
   cut,
   tail,
   tip,
@@ -132,7 +126,6 @@ export function Chip({
         className={styles.root}
         data-ov-shape="action"
         data-ov-tone={tone}
-        data-ov-mono={mono === true ? 'true' : undefined}
         aria-pressed={pressed}
         onClick={() => {
           onClick();
@@ -179,7 +172,6 @@ export function Chip({
       data-ov-shape="static"
       data-ov-tone={tone}
       data-ov-size={size}
-      data-ov-mono={mono === true ? 'true' : undefined}
     >
       {identity !== undefined ? (
         <Avatar identity={identity} size={size === 'small' ? 14 : 16} />

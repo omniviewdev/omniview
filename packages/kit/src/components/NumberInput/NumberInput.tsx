@@ -249,7 +249,6 @@ export function NumberInput({
         required={control.required}
         autoComplete="off"
         spellCheck={false}
-        data-ov-mono="true"
         aria-label={control.ariaLabel}
         aria-describedby={control.describedBy}
         aria-invalid={control.invalid ? 'true' : undefined}

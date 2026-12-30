@@ -93,11 +93,6 @@ describe('NumberInput', () => {
       expect(field().value).toBe('1e');
     });
 
-    it('is drawn in tabular figures in the code face, centred', () => {
-      render(number());
-      expect(field().getAttribute('data-ov-mono')).toBe('true');
-    });
-
     it('draws the unit only when it has one', () => {
       const { container, rerender } = render(number());
       expect(container.querySelector('[data-ov-part="unit"]')).toBeNull();

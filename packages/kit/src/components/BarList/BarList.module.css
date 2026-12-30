@@ -67,11 +67,6 @@
     white-space: nowrap;
   }
 
-  .root[data-ov-mono='true'] .label {
-    font-family: var(--ov-font-code);
-    font-variant-ligatures: none;
-  }
-
   /* The track: 8 px of the progress track, with the corners of a mark; the fill is the row's share of the scale (a data parameter, in percent). */
   .track {
     position: relative;

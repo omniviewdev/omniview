@@ -632,7 +632,7 @@ export function failureRows(
   state: GraphSnapshot,
   what: 'access' | 'graph',
   connection: string,
-): ReadonlyArray<{ readonly label: string; readonly value: string; readonly mono?: boolean }> {
+): ReadonlyArray<{ readonly label: string; readonly value: string; readonly code?: boolean }> {
   const problem =
     state.access.kind === 'failed' && what === 'access'
       ? state.access.problem
@@ -653,7 +653,7 @@ export function failureRows(
     ...(connection === '' ? [] : [{ label: FAILURE.connection, value: connection }]),
     ...(problem.requestId === undefined
       ? []
-      : [{ label: FAILURE.request, value: problem.requestId, mono: true }]),
+      : [{ label: FAILURE.request, value: problem.requestId, code: true }]),
   ];
 }
 

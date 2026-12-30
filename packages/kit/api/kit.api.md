@@ -185,7 +185,6 @@ export type BarListProps = {
     readonly label: string;
     readonly rows: readonly BarListRow[];
     readonly max?: number | undefined;
-    readonly mono?: boolean | undefined;
 } & DataAttributes;
 
 // @public (undocumented)
@@ -2912,7 +2911,7 @@ export type InspectorPanelProps = {
 export type InspectorPanelRow = {
     readonly label: string;
     readonly value?: string | readonly string[] | undefined;
-    readonly mono?: boolean | undefined;
+    readonly code?: boolean | undefined;
     readonly copyLabel?: string | undefined;
 };
 
@@ -2984,7 +2983,7 @@ export type KeyValueRow = {
     readonly id?: string | undefined;
     readonly label: string;
     readonly value?: ReactNode;
-    readonly mono?: boolean | undefined;
+    readonly code?: boolean | undefined;
     readonly wide?: boolean | undefined;
 };
 
@@ -3204,7 +3203,6 @@ export type LinkHandler = {
 export type LinkProps = {
     readonly to: LinkTarget | LinkedRowLinkTarget;
     readonly children: ReactNode;
-    readonly mono?: boolean | undefined;
     readonly label?: string | undefined;
 } & DataAttributes;
 
@@ -4307,7 +4305,7 @@ export type PageHeaderCrumb = {
 export type PageHeaderFact = {
     readonly id?: string | undefined;
     readonly text: string;
-    readonly mono?: boolean | undefined;
+    readonly code?: boolean | undefined;
     readonly icon?: IconName | undefined;
     readonly to?: LinkTarget | undefined;
     readonly identity?: IdentityRef | undefined;
@@ -4977,7 +4975,6 @@ export type ResourceChipProps = {
     readonly type?: string | undefined;
     readonly visual?: string | undefined;
     readonly to?: LinkTarget | undefined;
-    readonly mono?: boolean | undefined;
     readonly tail?: number | undefined;
     readonly cut?: 'end' | 'middle' | undefined;
     readonly tip?: string | undefined;
@@ -5033,14 +5030,12 @@ export type ResourceRefProps = {
     readonly state?: 'removed' | 'unavailable' | undefined;
     readonly name: string;
     readonly target?: LinkTarget | undefined;
-    readonly mono?: boolean | undefined;
     readonly tail?: number | undefined;
     readonly unavailable?: string | undefined;
 } | {
     readonly state: 'stub';
     readonly name?: undefined;
     readonly target?: undefined;
-    readonly mono?: undefined;
     readonly tail?: undefined;
     readonly unavailable?: undefined;
 });
@@ -5478,7 +5473,7 @@ export type SensitiveValueProps = {
     readonly unavailable?: string | undefined;
     readonly resetKey: string;
     readonly onShownChange?: ((shown: boolean) => void) | undefined;
-    readonly mono?: boolean | undefined;
+    readonly code?: boolean | undefined;
 } & DataAttributes;
 
 // @public
@@ -6160,7 +6155,7 @@ export type TextAreaWidth = 'short' | 'normal' | 'wide' | 'fill';
 export type TextCell = {
     readonly kind: 'text';
     readonly text: string;
-    readonly mono?: boolean;
+    readonly code?: boolean;
     readonly tip?: string;
 };
 
@@ -6847,7 +6842,6 @@ export type TreeNode = {
     readonly detail?: string | undefined;
     readonly count?: number | null | undefined;
     readonly countApproximate?: boolean | undefined;
-    readonly tone?: 'blue' | 'green' | 'amber' | 'red' | 'purple' | 'cyan' | 'gray' | undefined;
     readonly status?: {
         readonly role: StatusRole;
         readonly label: string;
@@ -6872,7 +6866,6 @@ export type TreeProps<Node extends TreeNode = TreeNode> = {
     readonly onAuxSelect?: ((id: string, node: Node, event: MouseEvent_2) => void) | undefined;
     readonly holdFocus?: ((node: Node, event: MouseEvent_2) => boolean) | undefined;
     readonly onIntent?: ((id: string, node: Node, phase: 'on' | 'off', how: 'pointer' | 'focus') => void) | undefined;
-    readonly accent?: 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal' | undefined;
     readonly onActivate?: ((id: string, node: Node) => void) | undefined;
     readonly matcher?: Matcher | undefined;
     readonly trailing?: ((node: Node) => ReactNode) | undefined;
@@ -7005,7 +6998,7 @@ export function ValueChange(input: ValueChangeProps): JSX.Element;
 export type ValueChangeProps = {
     readonly from?: string | undefined;
     readonly to: string;
-    readonly mono?: boolean | undefined;
+    readonly code?: boolean | undefined;
 } & DataAttributes;
 
 // @public
@@ -7016,7 +7009,6 @@ export type ValuePickerOption = {
     readonly value: string;
     readonly label: string;
     readonly description?: string | undefined;
-    readonly mono?: boolean | undefined;
     readonly disabledReason?: string | undefined;
     readonly identity?: IdentityRef | undefined;
 };

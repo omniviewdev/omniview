@@ -125,68 +125,6 @@
     color: var(--ov-icon);
   }
 
-  /* A glyph the visual store draws is a tile that paints itself; one that names no tone takes the colour the row gives its glyph. */
-  .glyph > [data-ov-tone='neutral'] {
-    color: inherit;
-  }
-
-  .root[data-ov-accent='orange'] .glyph {
-    color: var(--ov-brand-orange);
-  }
-
-  .root[data-ov-accent='green'] .glyph {
-    color: var(--ov-brand-green);
-  }
-
-  .root[data-ov-accent='blue'] .glyph {
-    color: var(--ov-brand-blue);
-  }
-
-  .root[data-ov-accent='purple'] .glyph {
-    color: var(--ov-brand-purple);
-  }
-
-  .root[data-ov-accent='pink'] .glyph {
-    color: var(--ov-brand-pink);
-  }
-
-  .root[data-ov-accent='red'] .glyph {
-    color: var(--ov-brand-red);
-  }
-
-  .root[data-ov-accent='teal'] .glyph {
-    color: var(--ov-brand-teal);
-  }
-
-  /* A row's own data hue overrides the tree's accent: same specificity, later. */
-  .row[data-ov-tone='blue'] .glyph {
-    color: var(--ov-data-blue);
-  }
-
-  .row[data-ov-tone='green'] .glyph {
-    color: var(--ov-data-green);
-  }
-
-  .row[data-ov-tone='amber'] .glyph {
-    color: var(--ov-data-amber);
-  }
-
-  .row[data-ov-tone='red'] .glyph {
-    color: var(--ov-data-red);
-  }
-
-  .row[data-ov-tone='purple'] .glyph {
-    color: var(--ov-data-purple);
-  }
-
-  .row[data-ov-tone='cyan'] .glyph {
-    color: var(--ov-data-cyan);
-  }
-
-  .row[data-ov-tone='gray'] .glyph {
-    color: var(--ov-data-gray);
-  }
-
   .label {
     flex: 0 1 auto;
     min-inline-size: 0;

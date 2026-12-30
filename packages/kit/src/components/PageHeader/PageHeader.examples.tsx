@@ -42,7 +42,7 @@ const path = [
 ] as const;
 
 const facts = [
-  { text: 'i-02048ad7d2f67a78c', mono: true, copy: { label: 'id', onCopy: noop } },
+  { text: 'i-02048ad7d2f67a78c', copy: { label: 'id', onCopy: noop } },
   { text: 'Deployment' },
   { text: 'checkout' },
   { text: '3d' },
@@ -90,7 +90,7 @@ export const DetailLong = () => (
     facts={[
       {
         text: 'i-02048ad7d2f67a78c-and-a-long-identifier',
-        mono: true,
+        code: true,
         copy: { label: 'id', onCopy: noop },
       },
       { text: 'A deployment with a descriptive kind' },
@@ -529,7 +529,7 @@ export const LinkedFacts = () => (
         title="Releases"
         facts={[
           { text: 'production', icon: 'server', copy: { label: 'cluster', onCopy: noop } },
-          { text: 'i-02048ad7d2f67a78c', mono: true, copy: { label: 'id', onCopy: noop } },
+          { text: 'i-02048ad7d2f67a78c', copy: { label: 'id', onCopy: noop } },
           { text: 'Live' },
           ...[
             '10 missing',

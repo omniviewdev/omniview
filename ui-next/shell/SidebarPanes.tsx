@@ -349,7 +349,6 @@ export function SidebarPanes({
         auxiliary={sidebar.auxiliary}
         open={first ? sidebar.open : undefined}
         current={current}
-        accent={sidebar.accent}
         inset={inset}
         memory={memory}
         memoryKey={key}

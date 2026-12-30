@@ -33,8 +33,6 @@ export type ResourceRefProps = {
          * is text, so a thing with no page looks it.
          */
         readonly target?: LinkTarget | undefined;
-        /** The name is an identifier or a path: the code face. */
-        readonly mono?: boolean | undefined;
         /** How many trailing characters of the name stay whole when it is cut (`MiddleEllipsis`). */
         readonly tail?: number | undefined;
         /** What the mark of an `unavailable` reference says (for example, that no page shows it): its accessible name and tip. Without it no mark is drawn. */
@@ -45,7 +43,6 @@ export type ResourceRefProps = {
         readonly state: 'stub';
         readonly name?: undefined;
         readonly target?: undefined;
-        readonly mono?: undefined;
         readonly tail?: undefined;
         readonly unavailable?: undefined;
       }
@@ -67,7 +64,6 @@ export function ResourceRef(props: ResourceRefProps) {
     fallback = 'box',
     state,
     target,
-    mono,
     tail,
     unavailable: says,
     ...rest
@@ -91,11 +87,7 @@ export function ResourceRef(props: ResourceRefProps) {
         {kind}
       </span>
       {name === undefined ? null : (
-        <span
-          className={styles.name}
-          data-ov-part="name"
-          data-ov-mono={mono === true ? 'true' : undefined}
-        >
+        <span className={styles.name} data-ov-part="name">
           <MiddleEllipsis tail={tail}>{name}</MiddleEllipsis>
         </span>
       )}

@@ -486,7 +486,7 @@
     border-radius: var(--ov-radius-control);
     background: transparent;
     color: var(--ov-icon);
-    cursor: pointer;
+    cursor: default;
     vertical-align: middle;
   }
 
@@ -708,7 +708,7 @@
     border-radius: var(--ov-radius-control);
     background: transparent;
     color: inherit;
-    cursor: pointer;
+    cursor: default;
     font: inherit;
   }
 

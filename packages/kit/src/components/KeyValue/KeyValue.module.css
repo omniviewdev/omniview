@@ -94,7 +94,7 @@
     overflow-wrap: anywhere;
   }
 
-  /* An identifier or a selector: the code face, 12/16, without ligatures. */
+  /* Code: 12/16, without ligatures. */
   .code {
     font-family: var(--ov-font-code);
     font-size: var(--ov-fs-12);

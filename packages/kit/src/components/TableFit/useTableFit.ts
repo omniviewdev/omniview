@@ -52,7 +52,6 @@ function faces(size: number, family: string, weight: string): Record<FitFont, st
     text: `${weight} ${size}px ${family}`,
     // The second line of a cell is 12 px beside a 13 px text: the same ratio at any text size.
     small: `${weight} ${(size * 12) / 13}px ${family}`,
-    mono: `${weight} ${size}px monospace`,
   };
 }
 

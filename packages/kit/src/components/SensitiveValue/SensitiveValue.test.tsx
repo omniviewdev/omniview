@@ -271,7 +271,7 @@ describe('SensitiveValue coverage again', () => {
   it('keeps the value while the key stays the same, whatever else changes', async () => {
     const { rerender } = render(covered());
     await press(`Reveal ${NAME}`);
-    rerender(covered({ size: 64, mono: true }));
+    rerender(covered({ size: 64, code: true }));
     await settle();
     expect(occurrences(everything())).toBe(1);
   });
@@ -906,9 +906,9 @@ describe('SensitiveValue review: gaps in what is pinned', () => {
 describe('SensitiveValue props', () => {
   it('draws the code face on request, and the face of the page otherwise', () => {
     const { rerender } = render(covered());
-    expect(root().hasAttribute('data-ov-mono')).toBe(false);
-    rerender(covered({ mono: true }));
-    expect(root().getAttribute('data-ov-mono')).toBe('true');
+    expect(root().hasAttribute('data-ov-code')).toBe(false);
+    rerender(covered({ code: true }));
+    expect(root().getAttribute('data-ov-code')).toBe('true');
   });
 
   it('passes data attributes through but owns the name, the children and the styling', () => {

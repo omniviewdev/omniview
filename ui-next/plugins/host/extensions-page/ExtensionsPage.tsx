@@ -8,6 +8,7 @@ import {
   Notice,
   PageHeader,
   Status,
+  StatusMark,
   Toggle,
   focusEntry,
   tip,
@@ -117,7 +118,7 @@ function NameCell({ row }: { readonly row: ExtensionsRow }) {
         <IdentityCell
           name={row.version === undefined ? row.name : `${row.name} ${row.version}`}
           detail={row.id}
-          lead={<KindTile icon="puzzle" tone="blue" size={16} />}
+          lead={<KindTile icon="puzzle" size={16} />}
         />
       );
     case 'point':
@@ -143,13 +144,11 @@ function NameCell({ row }: { readonly row: ExtensionsRow }) {
           name={row.title}
           detail={row.hint}
           lead={
-            <KindTile
-              icon={
-                row.key === 'refused' ? 'shield' : row.key === 'idle' ? 'power-off' : 'hourglass'
-              }
-              tone={row.key === 'refused' ? 'red' : 'neutral'}
-              size={16}
-            />
+            row.key === 'refused' ? (
+              <StatusMark role="error" />
+            ) : (
+              <KindTile icon={row.key === 'idle' ? 'power-off' : 'hourglass'} size={16} />
+            )
           }
         />
       );

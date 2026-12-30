@@ -79,7 +79,6 @@
     display: block;
     flex: 0 1 auto;
     min-width: 0;
-    font-family: var(--ov-font-code);
   }
 
   .source {

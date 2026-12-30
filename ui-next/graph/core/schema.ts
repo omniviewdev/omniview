@@ -563,11 +563,11 @@ export function schemaStatusOf(schema: SchemaState): readonly StatusSummaryItem[
 export const schemaFailureRows = (
   problem: Problem,
   connection: string,
-): ReadonlyArray<{ readonly label: string; readonly value: string; readonly mono?: boolean }> => [
+): ReadonlyArray<{ readonly label: string; readonly value: string; readonly code?: boolean }> => [
   { label: FAILURE.what, value: SCHEMA.failure },
   { label: FAILURE.why, value: problemLine(problem) },
   ...(connection === '' ? [] : [{ label: FAILURE.connection, value: connection }]),
   ...(problem.requestId === undefined
     ? []
-    : [{ label: FAILURE.request, value: problem.requestId, mono: true }]),
+    : [{ label: FAILURE.request, value: problem.requestId, code: true }]),
 ];

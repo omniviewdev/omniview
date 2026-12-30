@@ -91,7 +91,7 @@ function Facts({ row }: { readonly row: Row }) {
   }
 
   if (row.id !== '') {
-    facts.push({ label: 'Id', value: <MiddleEllipsis>{row.id}</MiddleEllipsis>, mono: true });
+    facts.push({ label: 'Id', value: <MiddleEllipsis>{row.id}</MiddleEllipsis>, code: true });
   }
 
   if (row.created !== undefined) {
@@ -147,7 +147,7 @@ function Lease({ row }: { readonly row: Row }) {
       value:
         row.issuerTitle === '' ? row.issuerName : `${row.issuerName} \u00b7 ${row.issuerTitle}`,
     },
-    { label: 'Candidate', value: issued.candidate, mono: true },
+    { label: 'Candidate', value: issued.candidate, code: true },
     { label: 'Longest lease', value: capWords(issued.maxLeaseSeconds) },
   ];
   return (

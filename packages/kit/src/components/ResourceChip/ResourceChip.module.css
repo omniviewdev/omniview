@@ -13,7 +13,7 @@
   /* A link: the colour of a link for the text, and the name underlined while the pointer is on it, as every other link is. The underline is set on the box, which is in flow, so it reaches the name and
      leaves the glyph alone. */
   a > .root {
-    color: var(--ov-link);
+    color: var(--ov-link-text);
   }
 
   a:hover > .root {

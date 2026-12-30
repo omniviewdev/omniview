@@ -272,7 +272,7 @@
 
   .standing {
     display: grid;
-    grid-template-columns: 20px 128px minmax(0, 1fr) auto;
+    grid-template-columns: 24px 128px minmax(0, 1fr) auto;
     align-items: center;
     column-gap: var(--ov-spacing-8);
     min-height: var(--ov-control-height);

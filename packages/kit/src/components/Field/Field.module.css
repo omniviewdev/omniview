@@ -181,7 +181,7 @@
     border-radius: var(--ov-radius-control);
     background-color: transparent;
     color: var(--ov-link);
-    cursor: pointer;
+    cursor: default;
     font: inherit;
   }
 

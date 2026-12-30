@@ -287,7 +287,7 @@
     font: inherit;
     text-align: start;
     white-space: nowrap;
-    cursor: pointer;
+    cursor: default;
   }
 
   .link:hover {

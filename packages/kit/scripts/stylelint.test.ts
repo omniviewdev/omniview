@@ -26,7 +26,7 @@ describe('the stylelint config accepts a stylesheet that uses the closed scales 
         font-size: var(--ov-fs-13);
         line-height: var(--ov-lh-16);
         font-weight: 600;
-        font-family: var(--ov-font-code);
+        font-family: var(--ov-font-ui);
         gap: var(--ov-spacing-8);
         padding: var(--ov-spacing-4) var(--ov-spacing-12);
         margin: 0 auto;
@@ -236,6 +236,16 @@ describe('the stylelint config makes its exceptions, each in one file only', () 
     expect(await lint(face, 'src/components/Probe/Probe.module.css')).toContain(
       'declaration-property-value-allowed-list',
     );
+  });
+
+  it('lets the stylesheets that draw code name the code face, and no other', async () => {
+    const css = '.a { font-family: var(--ov-font-code); }';
+    expect(await lint(css, 'src/components/LogView/LogView.module.css')).toEqual([]);
+    expect(await lint(css)).toEqual(['declaration-property-value-allowed-list']);
+    // The other scales hold there as everywhere.
+    expect(
+      await lint('.a { font-weight: 500; }', 'src/components/LogView/LogView.module.css'),
+    ).toEqual(['declaration-property-value-allowed-list']);
   });
 
   it('lets the generated stylesheet define tokens, not mix arbitrary colours', async () => {

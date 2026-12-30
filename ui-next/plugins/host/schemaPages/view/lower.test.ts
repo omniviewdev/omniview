@@ -78,7 +78,7 @@ describe('what a value of a view says', () => {
       'a number no cell holds exactly',
       9223372036854775807n,
       { cell: 'number' },
-      { kind: 'text', text: '9223372036854775807', mono: true },
+      { kind: 'text', text: '9223372036854775807' },
     ],
     ['a boolean in words', 'true', { cell: 'bool' }, { kind: 'bool', value: true }],
     [

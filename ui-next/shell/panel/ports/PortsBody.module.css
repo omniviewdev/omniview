@@ -169,10 +169,8 @@
     line-height: var(--ov-lh-16);
   }
 
-  .mono {
-    font-family: var(--ov-font-code);
-    font-size: var(--ov-fs-13);
-    line-height: var(--ov-lh-16);
+  .figures {
+    font-variant-numeric: tabular-nums;
   }
 
   /* The second line of the Resource cell: a fact the window states about the forward, in the muted 12 and 16 of the secondary line (the mock's `.secondary`). It makes its row two lines, 40 px. */

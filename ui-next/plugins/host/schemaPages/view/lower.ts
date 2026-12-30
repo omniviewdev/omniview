@@ -199,7 +199,7 @@ function drawn({ cell, unit, roles }: ValueSpec, value: Value): Cell | undefined
       // A number a cell cannot hold is said by its digits.
       return held(number)
         ? { kind: 'number', value: number, ...(unit === undefined ? {} : { unit }) }
-        : { kind: 'text', text: String(own(value, 'value')), mono: true };
+        : { kind: 'text', text: String(own(value, 'value')) };
     }
 
     case 'bool': {

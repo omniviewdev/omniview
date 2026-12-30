@@ -16,7 +16,7 @@ export const Default = () => (
       rows={[
         { label: 'Pending', value: '3' },
         { label: 'Last run', value: '12:04:31' },
-        { label: 'Target', value: 'registry.example.test', mono: true },
+        { label: 'Target', value: 'registry.example.test' },
       ]}
     />
   </Popover>
@@ -53,7 +53,7 @@ export const AlignedToTheEnd = () => (
         labelWidth={130}
         rows={[
           { label: 'Cluster', value: 'kind-kind' },
-          { label: 'API server', value: 'https://127.0.0.1:6443', mono: true },
+          { label: 'API server', value: 'https://127.0.0.1:6443' },
           { label: 'Contexts', value: '1' },
         ]}
       />

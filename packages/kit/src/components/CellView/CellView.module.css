@@ -1,7 +1,8 @@
 @layer ov.components {
   /* A run of words in a cell (a text, a reference, a figure): one line in the box the cell gives it, cut at its end with an ellipsis. The tip holds the whole. */
   .text,
-  .mono {
+  .figure,
+  .code {
     display: block;
     max-width: 100%;
     overflow: hidden;
@@ -11,8 +12,11 @@
     white-space: nowrap;
   }
 
-  /* An identifier, an address or a figure: the code face. */
-  .mono {
+  .figure {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .code {
     font-family: var(--ov-font-code);
   }
 

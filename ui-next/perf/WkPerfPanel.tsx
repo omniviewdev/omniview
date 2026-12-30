@@ -52,10 +52,10 @@ function traceRows(
   live: WkPerfLive | undefined,
 ): readonly KeyValueRow[] {
   const rows: KeyValueRow[] = [
-    { label: 'File', value: <MiddleEllipsis tail={24}>{trace}</MiddleEllipsis>, mono: true },
+    { label: 'File', value: <MiddleEllipsis tail={24}>{trace}</MiddleEllipsis> },
   ];
   if (listener !== '') {
-    rows.push({ label: 'Listener', value: addressOf(listener), mono: true });
+    rows.push({ label: 'Listener', value: addressOf(listener) });
   }
 
   if (live === undefined) {

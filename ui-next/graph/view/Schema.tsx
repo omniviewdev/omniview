@@ -316,7 +316,7 @@ function KindCard({
     <Recording>{CONNECTION.recording}</Recording>
   ) : undefined;
   const rows: InspectorPanelRow[] = [
-    { label: SCHEMA.kind.token, value: kind.token, mono: true, copyLabel: SCHEMA.kind.copyToken },
+    { label: SCHEMA.kind.token, value: kind.token, code: true, copyLabel: SCHEMA.kind.copyToken },
     ...(kind.referred || kind.state === 'starting'
       ? []
       : [{ label: SCHEMA.kind.count, value: SCHEMA.count(kind.count) }]),

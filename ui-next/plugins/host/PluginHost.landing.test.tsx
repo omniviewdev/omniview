@@ -771,7 +771,6 @@ function useNavigator(context: SidebarContextV1): readonly SidebarNodeV1[] | und
                 id: `connection-${connection.key}`,
                 label: connection.name,
                 icon: 'server',
-                tone: 'green',
                 connection: connection.key,
                 ...(connection.role === 'healthy'
                   ? {}

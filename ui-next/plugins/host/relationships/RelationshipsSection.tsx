@@ -195,10 +195,10 @@ function whyOf(link: RowLink): KeyValueRow[] {
   const { also } = link;
   return [
     { id: 'reason', label: LINKS.parts.reason, value: LINKS.reason },
-    { id: 'key', label: LINKS.parts.key, value: link.kind, mono: true },
+    { id: 'key', label: LINKS.parts.key, value: link.kind },
     ...(link.value === undefined
       ? []
-      : [{ id: 'value', label: LINKS.parts.value, value: link.value, mono: true }]),
+      : [{ id: 'value', label: LINKS.parts.value, value: link.value }]),
     ...(also === undefined
       ? []
       : [
@@ -206,10 +206,9 @@ function whyOf(link: RowLink): KeyValueRow[] {
             id: 'also',
             label: LINKS.parts.also,
             value: also.value === undefined ? also.kind : `${also.kind} · ${also.value}`,
-            mono: true,
           },
         ]),
-    { id: 'rule', label: LINKS.parts.rule, value: link.rule, mono: true },
+    { id: 'rule', label: LINKS.parts.rule, value: link.rule },
     { id: 'strength', label: LINKS.parts.strength, value: LINKS.strength[link.strength] },
     ...(link.since === undefined
       ? []

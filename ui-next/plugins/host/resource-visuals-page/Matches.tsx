@@ -62,7 +62,7 @@ function Look({
   return identity?.visual === key ? (
     <Avatar identity={identity} size={20} preview={tileOf(look)} />
   ) : (
-    <KindTile icon="box" size={20} visual={tileOf(look)} />
+    <KindTile icon="box" size={24} visual={tileOf(look)} />
   );
 }
 

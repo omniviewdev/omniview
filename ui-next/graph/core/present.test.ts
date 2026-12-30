@@ -716,7 +716,7 @@ describe('the facts of a failure', () => {
       { label: 'What failed', value: 'Reading the neighbourhood of w1, 2 steps' },
       { label: 'Why', value: 'The read took longer than 5 s.' },
       { label: 'Connection', value: 'North' },
-      { label: 'Request', value: 'req_8f3a91c2', mono: true },
+      { label: 'Request', value: 'req_8f3a91c2', code: true },
     ]);
   });
 

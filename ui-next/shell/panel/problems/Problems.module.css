@@ -35,7 +35,7 @@
     padding: 0;
     border: 0;
     background: none;
-    cursor: pointer;
+    cursor: default;
   }
 
   .facet[aria-pressed='true'] {

@@ -399,12 +399,7 @@ function InspectorFrame() {
             rows={[
               { label: 'Kind', value: 'Widget' },
               { label: 'Version', value: '1.8.2' },
-              {
-                label: 'Identifier',
-                value: 'w-02048ad7d2f67a78c',
-                mono: true,
-                copyLabel: 'identifier',
-              },
+              { label: 'Identifier', value: 'w-02048ad7d2f67a78c', copyLabel: 'identifier' },
               { label: 'Labels', value: ['checkout', 'backend', 'stable'] },
             ]}
             primary={

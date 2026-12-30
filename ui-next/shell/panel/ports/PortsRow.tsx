@@ -79,7 +79,7 @@ export const Row = memo(function Row({ row, copied, actions, menu }: RowProps) {
         </div>
       </td>
       <td className={styles.cell} data-column="mapping">
-        <span className={styles.mono} data-ports-part="mapping">
+        <span className={styles.figures} data-ports-part="mapping">
           {row.mapping}
         </span>
       </td>

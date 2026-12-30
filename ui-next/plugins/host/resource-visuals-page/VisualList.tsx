@@ -53,7 +53,7 @@ function Name({ item }: { readonly item: Item }) {
   const name = useSyncExternalStore(drafts.subscribe, () => drafts.nameOf(item.key));
   return (
     <span className={styles.name} data-off={isOn(item) ? undefined : ''}>
-      <KindTile icon="box" size={20} visual={drafted ?? item.shown} />
+      <KindTile icon="box" size={24} visual={drafted ?? item.shown} />
       <span className={styles.clip} data-ov-clip="">
         <Marked text={name === undefined || name === '' ? item.name : name} />
       </span>
@@ -105,7 +105,7 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
     // The name takes its width first, and this what is left.
     fit: 'flex',
     trail: 28,
-    text: (row) => [{ text: ruleOf(row), font: 'mono' }],
+    text: ruleOf,
     keepEnd: () => 7,
     cell: (row) =>
       row.kind === 'item' && row.item.what.length > 0 ? (

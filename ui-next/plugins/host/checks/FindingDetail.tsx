@@ -241,7 +241,7 @@ function Facts({
               ? []
               : [{ label: 'Check from', value: nameOfPlugin(now.by) }]),
             { label: 'Category', value: explanation?.check?.category },
-            { label: 'Object', value: `${address.type} ${address.id}`, mono: true },
+            { label: 'Object', value: `${address.type} ${address.id}` },
             ...(address.scope ?? []).map((one) => ({
               id: `scope:${one.dimension}`,
               label: 'Scope',
@@ -287,7 +287,6 @@ function Read({
               id: item.name,
               label: item.name,
               value: evidenceText(item.value, item.reason),
-              mono: true,
             }))}
           />
         </section>

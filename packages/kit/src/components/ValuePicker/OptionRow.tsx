@@ -15,8 +15,6 @@ type RowProps = {
   readonly size: number;
   readonly label: string;
   readonly description: string | undefined;
-  /** Whether the second line is in the code face. Default true. */
-  readonly mono?: boolean | undefined;
   /** What stands before the label: a glyph in a hue, or the identity's own image. */
   readonly visual?: FacetVisual | undefined;
   readonly identity?: IdentityRef | undefined;
@@ -41,7 +39,6 @@ export const OptionRow = memo(function OptionRow({
   size,
   label,
   description,
-  mono = true,
   visual,
   identity,
   reason,
@@ -86,11 +83,7 @@ export const OptionRow = memo(function OptionRow({
         {detail === undefined ? null : (
           <>
             {' '}
-            <span
-              className={styles.description}
-              data-ov-face={mono ? undefined : 'ui'}
-              data-ov-clip={clip ? '' : undefined}
-            >
+            <span className={styles.description} data-ov-clip={clip ? '' : undefined}>
               {detail}
             </span>
           </>

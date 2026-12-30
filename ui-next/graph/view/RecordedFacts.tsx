@@ -48,7 +48,6 @@ export function RecordedFacts({
             rows={recorded.attributes.map((fact) => ({
               id: fact.id,
               label: fact.label,
-              mono: fact.mono,
               value:
                 fact.items === undefined ? (
                   fact.value
