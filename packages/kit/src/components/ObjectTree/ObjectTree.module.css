@@ -263,7 +263,7 @@
     max-inline-size: 16ch;
     overflow: hidden;
     color: var(--ov-fg-muted);
-    font-size: var(--ov-fs-12);
+    font-size: var(--ov-fs-13);
     text-overflow: ellipsis;
     white-space: nowrap;
   }

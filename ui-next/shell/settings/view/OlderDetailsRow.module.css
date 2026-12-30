@@ -25,7 +25,7 @@
 
   .word {
     color: var(--ov-fg-faint);
-    font-size: var(--ov-fs-12);
+    font-size: var(--ov-fs-13);
     line-height: var(--ov-lh-16);
   }
 

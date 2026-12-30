@@ -87,7 +87,7 @@
     border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-small);
     background-color: var(--ov-fill-quiet);
-    color: var(--ov-fg-muted);
+    color: var(--ov-fg);
     font-size: var(--ov-fs-12);
     font-variant-numeric: tabular-nums;
     line-height: var(--ov-lh-16);

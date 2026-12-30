@@ -1,8 +1,8 @@
 @layer ov.components {
   /* The two lists of changes. One column that fills the room it is given: the list is the part that scrolls, and the footer is the last line. The
-     time column is 56 px at the base text size and grows with it, so a clock never wraps. */
+     time column is 61 px at the base text size and grows with it, so a clock never wraps. */
   .root {
-    --_time: calc(56px * var(--ov-text-scale));
+    --_time: calc(61px * var(--ov-text-scale));
 
     display: flex;
     box-sizing: border-box;
@@ -124,7 +124,7 @@
 
   .time {
     color: var(--ov-fg-muted);
-    font-size: var(--ov-fs-12);
+    font-size: var(--ov-fs-13);
     font-variant-numeric: tabular-nums;
     line-height: var(--ov-lh-16);
     text-align: end;

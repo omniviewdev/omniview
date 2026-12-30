@@ -5,8 +5,8 @@
   .root {
     --_label: 130px;
     --_meta: 160px;
-    --_value: initial;
-    --_elapsed: 56px;
+    --_value: calc(72px * var(--ov-text-scale));
+    --_elapsed: calc(56px * var(--ov-text-scale));
     --_plot: 2;
     --_direction: to right;
 
@@ -34,13 +34,13 @@
   }
 
   .root[data-ov-value='true'] {
-    grid-template-columns: var(--_label) minmax(0, 1fr) var(--_value, 72px);
+    grid-template-columns: var(--_label) minmax(0, 1fr) var(--_value);
   }
 
   .root[data-ov-meta='true'][data-ov-value='true'] {
     --_plot: 3;
 
-    grid-template-columns: var(--_label) var(--_meta) minmax(0, 1fr) var(--_value, 72px);
+    grid-template-columns: var(--_label) var(--_meta) minmax(0, 1fr) var(--_value);
   }
 
   .root[data-ov-duration='true'] {
@@ -52,18 +52,16 @@
   }
 
   .root[data-ov-value='true'][data-ov-duration='true'] {
-    grid-template-columns: var(--_label) minmax(0, 1fr) var(--_value, 72px) var(--_elapsed);
+    grid-template-columns: var(--_label) minmax(0, 1fr) var(--_value) var(--_elapsed);
   }
 
   .root[data-ov-meta='true'][data-ov-value='true'][data-ov-duration='true'] {
-    grid-template-columns: var(--_label) var(--_meta) minmax(0, 1fr) var(--_value, 72px) var(
-        --_elapsed
-      );
+    grid-template-columns: var(--_label) var(--_meta) minmax(0, 1fr) var(--_value) var(--_elapsed);
   }
 
   /* A fixed 20 px state tile, a gap and an end inset of 4 px each leave the original 72 px for the figure. */
   .root[data-ov-status='true'] {
-    --_value: 100px;
+    --_value: calc(28px + 72px * var(--ov-text-scale));
   }
 
   .root:dir(rtl) {
@@ -353,7 +351,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     color: var(--ov-fg-muted);
-    font-size: var(--ov-fs-12);
+    font-size: var(--ov-fs-13);
     font-variant-numeric: tabular-nums;
     line-height: var(--ov-lh-16);
     white-space: nowrap;

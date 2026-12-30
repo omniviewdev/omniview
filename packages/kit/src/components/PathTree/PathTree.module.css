@@ -203,7 +203,7 @@
     align-items: center;
     margin-inline-start: var(--ov-spacing-8);
     color: var(--ov-fg-muted);
-    font-size: var(--ov-fs-12);
+    font-size: var(--ov-fs-13);
   }
 
   /* A cell stands in the track of its column, set by its own place among the columns, and is as wide as the column. A cell that is narrower than its column stands at the start of it, or at its end when the column says so. */

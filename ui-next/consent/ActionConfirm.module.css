@@ -322,7 +322,7 @@
   .id {
     color: var(--ov-fg-muted);
     font-family: var(--ov-font-code);
-    font-size: var(--ov-fs-12);
+    font-size: var(--ov-fs-13);
     font-variant-ligatures: none;
     overflow-wrap: anywhere;
   }
