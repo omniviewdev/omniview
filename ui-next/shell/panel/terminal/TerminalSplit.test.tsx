@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { installPopover, teardown } from '../../notices/testing';
 import { BodyFrame } from '../testing';
 import { cleanup, render as renderAlone, screen as page, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -54,7 +55,7 @@ function mount(options: {
   return { user: userEvent.setup(), id: session.id };
 }
 
-afterEach(cleanup);
+afterEach(teardown);
 
 describe('Split terminal', () => {
   it('is a button of the toolbar, and asks the window to split this session for the length the deck says', async () => {
@@ -81,6 +82,18 @@ describe('Split terminal', () => {
     expect(button).toHaveAttribute('aria-disabled', 'true');
     expect(button).toHaveAccessibleDescription(/No room for another pane/);
     await r.user.click(button);
+    expect(onSplit).not.toHaveBeenCalled();
+  });
+
+  it('says why in More actions too, which is all that a pane with little room has of it', async () => {
+    installPopover();
+    const onSplit = vi.fn();
+    const r = mount({ room: { fits: false, extent: () => 150 }, onSplit });
+    await r.user.click(page.getByRole('button', { name: 'More actions' }));
+    const item = page.getByRole('menuitem', { name: 'Split terminal' });
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    expect(item).toHaveAccessibleDescription('No room for another pane');
+    await r.user.click(item);
     expect(onSplit).not.toHaveBeenCalled();
   });
 

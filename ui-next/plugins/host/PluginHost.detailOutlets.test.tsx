@@ -1436,6 +1436,21 @@ it('notifies an open menu of actual detail membership changes and retires the ol
   unsubscribe();
 });
 
+it('gives the focus to the selected tab when the tab that has it goes, also one that is not selected', async () => {
+  const { authority } = await mount();
+  act(() => {
+    tab('Peer panel (peer/inspect)').focus();
+  });
+  expect(tab('Overview')).toHaveAttribute('aria-selected', 'true');
+  act(() => {
+    authority.retireSource('peer');
+  });
+  expect(screen.queryByRole('tab', { name: 'Peer panel (peer/inspect)' })).toBeNull();
+  await waitFor(() => {
+    expect(tab('Overview')).toHaveFocus();
+  });
+});
+
 it("puts nothing of its own around the owner's tab, whose depth the frame's rules for a filling body count", async () => {
   await mount();
   const panel = () =>
