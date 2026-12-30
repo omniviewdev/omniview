@@ -38,6 +38,7 @@ import { StateOf } from './StateOf';
 import type { HomeConnectionRow, HomeProps } from './Home';
 import { placesOf, shownIn } from './selection';
 import {
+  asksEnvironment,
   firstOf,
   firstShown,
   FOLDER_TONES,
@@ -52,6 +53,7 @@ import {
 } from './homeRows';
 import { detailsWidth, environmentWidth, PartButtons, type HomePart } from './parts';
 import { onShowApp } from './showApp';
+import { isUnknown } from '../../../shell/doubt';
 import styles from './Home.module.css';
 
 // The list of Home: every connection as one line of a table, under the folders or the apps, and the lane above it with the field that finds one. What is typed is this component's, and so is which headings of what was found are open; everything else is the host's.
@@ -92,6 +94,9 @@ const MAC = platformOf(navigator) === 'mac';
 const BY: ReadonlyArray<{ readonly value: HomeBy; readonly label: string }> = [
   { value: 'folder', label: 'Group by folder' },
   { value: 'app', label: 'Group by app' },
+  { value: 'environment', label: 'Group by environment' },
+  { value: 'account', label: 'Group by account' },
+  { value: 'region', label: 'Group by region' },
   { value: 'none', label: 'No groups' },
 ];
 
@@ -205,7 +210,7 @@ export function HomeList({
 }: HomeListProps) {
   const [query, setQuery] = useState('');
   const table = useRef<DataTableHandle>(null);
-  const { groups, by } = model;
+  const { groups, by, offers, untold } = model;
   const total = useMemo(
     () => new Set(groups.flatMap(({ rows }) => rows.map(({ id }) => id))).size,
     [groups],
@@ -344,7 +349,7 @@ export function HomeList({
             {row.reason === undefined || row.reason === '' ? (
               <Text tone="muted">{saidOf(row)}</Text>
             ) : (
-              row.reason
+              saidOf(row)
             )}
           </span>
           {answerOf(row)}
@@ -515,6 +520,19 @@ export function HomeList({
     }
   };
 
+  /** The connections whose environment nobody can say, and those that nobody can name: a search by it does not find them. */
+  const unknown = useMemo(
+    () =>
+      groups.reduce(
+        (sum, { rows: some, waiting, unlisted }) =>
+          sum +
+          some.filter(({ id, environment }) => untold.has(id) || isUnknown(environment)).length +
+          waiting +
+          unlisted,
+        0,
+      ),
+    [groups, untold],
+  );
   const shown = found === undefined ? total : found.rows.length;
   const connected = groups.reduce(
     (sum, group) =>
@@ -530,7 +548,11 @@ export function HomeList({
           ? { kind: 'error', title: 'Connections could not be read.', onRetry }
           : found === undefined
             ? { kind: 'empty', title: 'No connections' }
-            : { kind: 'no-match', title: `Nothing matches "${query.trim()}"` };
+            : {
+                kind: 'empty',
+                title: `Nothing matches "${query.trim()}"`,
+                hint: unknownWords(unknown),
+              };
 
   const search = (event: KeyboardEvent<HTMLElement>): void => {
     if (event.key === 'ArrowDown' && rows.length > 0 && !event.nativeEvent.isComposing) {
@@ -603,7 +625,14 @@ export function HomeList({
               <Select
                 label="Group by"
                 value={by}
-                options={BY}
+                options={BY.filter(
+                  ({ value }) =>
+                    value === by ||
+                    value === 'folder' ||
+                    value === 'app' ||
+                    value === 'none' ||
+                    offers.includes(value),
+                )}
                 onValueChange={(next) => {
                   onLook({ by: BY.find(({ value }) => value === next)!.value });
                 }}
@@ -648,11 +677,16 @@ export function HomeList({
                         text: `${unseen > 0 ? `${String(unseen)} not shown · ` : ''}Reading connections of ${reading}…`,
                         busy: true,
                       }
-                    : unseen > 0
-                      ? { text: `${String(unseen)} not shown` }
-                      : connected > 0
-                        ? { text: `${String(connected)} connected` }
-                        : undefined,
+                    : found !== undefined &&
+                        found.rows.length > 0 &&
+                        unknown > 0 &&
+                        asksEnvironment(query, groups)
+                      ? { text: unknownWords(unknown) ?? '' }
+                      : unseen > 0
+                        ? { text: `${String(unseen)} not shown` }
+                        : connected > 0
+                          ? { text: `${String(connected)} connected` }
+                          : undefined,
         }}
         table={{
           rows,
@@ -705,6 +739,14 @@ export function HomeList({
     </div>
   );
 }
+
+/** What a search says of the connections whose environment nobody can say: that it found none of them does not mean that there is none. */
+const unknownWords = (count: number): string | undefined =>
+  count === 0
+    ? undefined
+    : count === 1
+      ? "The environment of 1 connection can't be read now."
+      : `The environments of ${count.toLocaleString('en-US')} connections can't be read now.`;
 
 const childrenOf = (row: HomeTableRow): readonly HomeTableRow[] | undefined =>
   isHeading(row) ? row.rows : undefined;

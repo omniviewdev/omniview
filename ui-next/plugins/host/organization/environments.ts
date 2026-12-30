@@ -18,15 +18,21 @@ type Followed = {
 /** The environment as a card and a row of Home say it of a connection. */
 export function environmentOf({
   word,
+  whole,
   production,
   doubt,
   unread,
-}: Pick<SaidRow, 'word' | 'production' | 'doubt' | 'unread'>): Environment | undefined {
+}: Pick<SaidRow, 'word' | 'whole' | 'production' | 'doubt' | 'unread'>): Environment | undefined {
   return word === undefined
     ? unread === true
       ? UNKNOWN
       : undefined
-    : { word, production, doubt: unread === true ? 'unread' : doubt };
+    : {
+        word,
+        ...(whole === undefined ? {} : { whole }),
+        production,
+        doubt: unread === true ? 'unread' : doubt,
+      };
 }
 
 /** What the card says. Until there is one, nobody can say whether it is marked. */

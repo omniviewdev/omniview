@@ -14,6 +14,7 @@ describe('wordsOf', () => {
 
   it('keeps at most eight words: the rest never narrow the search', () => {
     expect(wordsOf('a b c d e f g h i j')).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+    expect(wordsOf('a b c d e f g h i j', Infinity)).toHaveLength(10);
   });
 });
 
@@ -84,6 +85,24 @@ describe('matchWord', () => {
     const hit = matchWord('api', text);
     expect(hit?.score).toBe(76);
     expect(text.slice(hit?.runs[0]?.[0], hit?.runs[0]?.[1])).toBe('api');
+  });
+});
+
+describe('letters with a mark', () => {
+  const found = (query: string, text: string) =>
+    matchWord(wordsOf(query).join(''), text)?.runs.map(([start, end]) => text.slice(start, end));
+
+  it('are found without it, and the other way round, composed or not', () => {
+    expect(found('zurich', 'Zürich')).toEqual(['Zürich']);
+    expect(found('Zürich', 'zurich-api')).toEqual(['zurich']);
+    expect(found('caf\u00e9', 'my-cafe\u0301s')).toEqual(['cafe\u0301']);
+    expect(found('cafe\u0301', 'caf\u00e9')).toEqual(['caf\u00e9']);
+    expect(matchWord('zurich', 'Zürich')?.score).toBe(100);
+  });
+
+  it('are other letters where the mark is no accent', () => {
+    expect(found('か', 'がく')).toBeUndefined();
+    expect(found('ᄒ', '한국')).toBeUndefined();
   });
 });
 

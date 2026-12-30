@@ -34,6 +34,7 @@ function shelvesOf(model: HomeModel): ReadonlyArray<readonly [heading: string, s
     [LOOSE, model.loose],
     ...model.folders.map((folder) => [folderHeading(folder.key), folder] as const),
     ...model.groups.map((group) => [appHeading(group.plugin), group] as const),
+    ...model.sorted.map((one) => [one.id, one] as const),
   ];
 }
 

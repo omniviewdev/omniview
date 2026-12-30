@@ -38,7 +38,6 @@ export function followNeeds(
       }
 
       read = now;
-      putAway.dropHere(loadedIn(entries));
       const { asks, rows } = homeModelOf(
         entries,
         state,
@@ -71,10 +70,21 @@ export function followNeeds(
       timer ??= setTimeout(count);
     };
 
-    const stops = [plugins, store, organization, operations, putAway].map((one) =>
-      one?.subscribe(later),
-    );
-    later();
+    let before = plugins.getSnapshot();
+    // At once: one that starts again may have failed again when the lines are counted. A mark of one that was starting is over too: the person put away a failure that had passed.
+    const loaded = (): void => {
+      const now = plugins.getSnapshot();
+      const [was, is] = [loadedIn(before), loadedIn(now)];
+      before = now;
+      putAway.dropHere((of) => was(of) || is(of));
+      later();
+    };
+
+    const stops = [
+      plugins.subscribe(loaded),
+      ...[store, organization, operations, putAway].map((one) => one?.subscribe(later)),
+    ];
+    loaded();
     return () => {
       clearTimeout(timer);
       for (const stop of stops) {

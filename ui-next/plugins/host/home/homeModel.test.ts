@@ -82,6 +82,20 @@ describe('the rows', () => {
     expect(groups[0]?.rows[1]?.environment).toEqual({ word: 'Not known here', doubt: 'unread' });
   });
 
+  it('stand under what is not known until the host has told of them, and never under what nobody set', () => {
+    const connections = [connection('acme', 'a', 'a'), connection('acme', 'b', 'b')];
+    const { sorted, untold } = modelOf([acme], connections, {
+      ...saidOf([connections[0]]),
+      offers: ['environment'],
+      headings: [{ id: 'environment/unset', by: 'environment', rest: 'unset', rows: [0] }],
+    });
+    expect(sorted.map((one) => [one.name, names(one.rows)])).toEqual([
+      ['Not set', ['a']],
+      ['Not known', ['b']],
+    ]);
+    expect([...untold]).toEqual([homeIdOf('acme', 'b')]);
+  });
+
   it('are drawn before the window holds them, as the host knew them last, and cannot be opened', () => {
     const connections = [connection('acme', 'a', 'a')];
     const said = saidOf(connections, {

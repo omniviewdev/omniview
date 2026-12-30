@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { HostConnection } from '../../../shell/connections/types';
 import { createActivityFeed, type ActivityRecordLike } from '../../../shell/panel/activity';
 import { createOperations } from '../../../shell/panel/operations';
+import type { Operation, OperationsSnapshot } from '../../../shell/panel/operations/types';
 import { task, type TaskOptions } from '../../../shell/panel/operations/testing';
 import type { LoadFailure } from '../../loader/failure';
 import type { PluginEntry } from '../../loader/pluginStore';
@@ -240,6 +241,12 @@ describe('what this window alone keeps of what was put away', () => {
     expect(isOver('load:beta')).toBe(false);
     expect(isOver('failed:["acme","a"]')).toBe(false);
   });
+
+  it('is over for a plugin that starts again, so that its next failure is told', () => {
+    const again: LoadFailure = { kind: 'unloaded', cause: 'reloaded', message: '' };
+    const isOver = loadedIn([{ id: 'beta', name: 'Beta', phase: 'failed', failure: again }]);
+    expect(isOver('load:beta')).toBe(true);
+  });
 });
 
 describe('what is kept of what was put away', () => {
@@ -300,5 +307,25 @@ describe('the runs that wait for a person', () => {
       'Restart failed | prod-us |  | Open',
     ]);
     expect(read()).toBe(read());
+  });
+
+  it('are the batch alone for its members, but for one that went on after it', () => {
+    const read = (outlived: boolean) => {
+      const base = { source: { name: 'Alpha' }, state: 'failed', active: false } as const;
+      const rows = [
+        { ...base, id: 'all', batch: { kind: 'parent' } },
+        {
+          ...base,
+          id: 'one',
+          unread: true,
+          batch: { kind: 'child', parentId: 'all', ...(outlived ? { outlived } : {}) },
+        },
+      ] as unknown as readonly Operation[];
+      const snapshot = { rows } as unknown as OperationsSnapshot;
+      return waitingRuns({ getSnapshot: () => snapshot })();
+    };
+
+    expect(read(false)).toEqual([]);
+    expect(read(true).map(({ id }) => id)).toEqual(['one']);
   });
 });

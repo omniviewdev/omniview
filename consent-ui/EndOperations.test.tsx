@@ -263,6 +263,11 @@ describe('the question before an end', () => {
       { where: 'orders', environment: { word: 'Production', production: true, doubt: 'unread' } },
       { word: 'Production', production: true },
     ],
+    [
+      'of which the word is another after the cut',
+      { where: 'orders', environment: { word: 'cluster…', whole: 'cluster-production' } },
+      { word: 'cluster…', whole: 'cluster-sandbox' },
+    ],
   ])('says the environment of an operation %s', async (_name, operation, environment) => {
     ask({
       ...question,
@@ -282,6 +287,24 @@ describe('the question before an end', () => {
     );
     expect(plate).toHaveTextContent('Production?');
     expect(screen.queryByText('Cannot be read now')).toBeNull();
+  });
+
+  it('says a long word whole on the line of an operation too, for two that begin alike look the same where it is cut', async () => {
+    const [cluster, sandbox] = [
+      'customer-facing-cluster-production',
+      'customer-facing-cluster-sandbox',
+    ];
+    ask({
+      ...question,
+      operations: [cluster, sandbox].map((whole) => ({
+        ...question.operations[0],
+        environment: { word: 'customer-facing-cluster…', whole },
+      })),
+    });
+    const list = within(await screen.findByRole('alertdialog')).getByRole('list');
+    const plates = [...list.querySelectorAll('[data-shell-part="plate"]')];
+    expect(plates.map((plate) => plate.textContent)).toEqual([cluster, sandbox]);
+    expect(plates.every((plate) => plate.hasAttribute('data-whole'))).toBe(true);
   });
 
   it('says in words why the mark of the connection which ends may not hold', async () => {

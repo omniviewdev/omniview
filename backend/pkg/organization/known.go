@@ -63,6 +63,7 @@ type app struct {
 type called struct {
 	id, name string
 	at       time.Time
+	facts    Facts
 }
 
 type opened struct {
@@ -90,7 +91,7 @@ func (s *Service) learnListed(plugin string, listed []Listed) {
 			continue
 		}
 		there[id] = true
-		now = append(now, called{id: id, name: listed[i].Name, at: time.Time{}})
+		now = append(now, called{id: id, name: listed[i].Name, at: time.Time{}, facts: listed[i].Facts.sound()})
 	}
 	around := s.around.Load()
 	was, heard := around.apps[plugin]
@@ -105,7 +106,7 @@ func (s *Service) learnListed(plugin string, listed []Listed) {
 	var gone []called
 	for _, one := range s.shown(plugin, was) {
 		if !there[one.id] {
-			gone = append(gone, called{id: one.id, name: one.name, at: at})
+			gone = append(gone, called{id: one.id, name: one.name, at: at, facts: one.facts})
 		}
 	}
 	for _, one := range was.gone {

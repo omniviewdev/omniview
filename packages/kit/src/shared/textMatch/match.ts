@@ -37,6 +37,41 @@ export const MAX_WORDS = 8;
 
 const isSeparator = (character: string): boolean => SEPARATOR.test(character);
 
+const ASCII = /^[\0-\x7f]*$/;
+const ACCENTS = /[\u0300-\u036f]/g;
+
+/** A text as it is compared. `at` is where each character of it stands in the text that was given, absent where that is the same. */
+type Folded = { readonly text: string; readonly lower: string; readonly at?: readonly number[] };
+
+/** The text without its accents, composed or not: a person who types "zurich" means Zürich. So it is for every script that has these marks, Greek and Cyrillic among them. Those of other scripts, as the voiced sounds of Japanese, make another letter and stay. */
+function folded(text: string): Folded {
+  if (ASCII.test(text)) {
+    return { text, lower: text.toLowerCase() };
+  }
+
+  let plain = '';
+  const at: number[] = [];
+  for (let index = 0; index < text.length; index += 1) {
+    const unit = text.charAt(index);
+    const base = unit.normalize('NFD').replace(ACCENTS, '');
+    if (base !== '') {
+      plain += base.length === 1 ? base : unit;
+      at.push(index);
+    }
+  }
+
+  return { text: plain, lower: fold(plain), at };
+}
+
+/** A match as it is in the text that was given. A mark goes with its letter. */
+const placedIn = (hit: Match, { at }: Folded, length: number): Match =>
+  at === undefined
+    ? hit
+    : {
+        score: hit.score,
+        runs: hit.runs.map(([start, end]): Range => [at[start] ?? length, at[end] ?? length]),
+      };
+
 /**
  * The text in lower case, as long as the text. `toLowerCase` can make a character two (`İ`), and a range found in the lower-cased text would then point past the character it names in
  * the text the row draws; such a text is folded one code unit at a time and a unit that would grow is left as it is.
@@ -57,13 +92,14 @@ function fold(text: string): string {
   return out;
 }
 
-/** Lower-case words split on white space. Only the first eight narrow the search. */
-export function wordsOf(query: string): string[] {
+/** Lower-case words without accents, split on white space. Only the first `most` narrow the search. */
+export function wordsOf(query: string, most = MAX_WORDS): string[] {
   const words: string[] = [];
-  for (const word of query.trim().split(/\s+/)) {
+  for (const part of query.trim().split(/\s+/)) {
+    const word = folded(part).lower;
     if (word !== '') {
-      words.push(fold(word));
-      if (words.length === MAX_WORDS) {
+      words.push(word);
+      if (words.length === most) {
         break;
       }
     }
@@ -262,7 +298,9 @@ function matchFolded(word: string, text: string, lower: string, loose: boolean):
 
 /** One word against one text: its score and the ranges it matched, or `undefined`. Only a title may match loosely: keywords and context match whole text. */
 export function matchWord(word: string, text: string, loose = true): Match | undefined {
-  return matchFolded(word, text, fold(text), loose);
+  const of = folded(text);
+  const hit = matchFolded(word, of.text, of.lower, loose);
+  return hit === undefined ? undefined : placedIn(hit, of, text.length);
 }
 
 /**
@@ -306,15 +344,14 @@ export function scoreCandidate(words: readonly string[], fields: Fields): number
     return 0;
   }
 
-  const title = fields.title;
-  const titleLower = fold(title);
+  const { text: title, lower: titleLower } = folded(fields.title);
   const context = fields.matchContext ?? fields.context ?? '';
   const keywords = fields.keywords ?? '';
   const aliases = fields.aliases ?? '';
   // Made at most once, and only when a word reaches them.
-  let contextLower: string | undefined;
-  let keywordsLower: string | undefined;
-  let aliasesLower: string | undefined;
+  let foldedContext: Folded | undefined;
+  let foldedKeywords: Folded | undefined;
+  let foldedAliases: Folded | undefined;
   let total = 0;
   for (const word of words) {
     let best = 0;
@@ -324,21 +361,23 @@ export function scoreCandidate(words: readonly string[], fields: Fields): number
     }
 
     if (keywords !== '') {
-      keywordsLower ??= fold(keywords);
-      const inKeywords = matchFolded(word, keywords, keywordsLower, false);
+      foldedKeywords ??= folded(keywords);
+      const { text, lower } = foldedKeywords;
+      const inKeywords = matchFolded(word, text, lower, false);
       if (inKeywords !== undefined && inKeywords.score * 3 > best) {
         best = inKeywords.score * 3;
       }
     }
 
     if (aliases !== '') {
-      aliasesLower ??= fold(aliases);
-      const named = aliasScore(word, aliasesLower) * TITLE_WEIGHT;
+      foldedAliases ??= folded(aliases);
+      const { text, lower } = foldedAliases;
+      const named = aliasScore(word, lower) * TITLE_WEIGHT;
       if (named > best) {
         best = named;
       } else if (named === 0) {
         // Not the start of an alias: whatever else of it the word matches is a keyword's.
-        const inAliases = matchFolded(word, aliases, aliasesLower, false);
+        const inAliases = matchFolded(word, text, lower, false);
         if (inAliases !== undefined && inAliases.score * 3 > best) {
           best = inAliases.score * 3;
         }
@@ -346,8 +385,9 @@ export function scoreCandidate(words: readonly string[], fields: Fields): number
     }
 
     if (context !== '') {
-      contextLower ??= fold(context);
-      const inContext = matchFolded(word, context, contextLower, false);
+      foldedContext ??= folded(context);
+      const { text, lower } = foldedContext;
+      const inContext = matchFolded(word, text, lower, false);
       if (inContext !== undefined && inContext.score > best) {
         best = inContext.score;
       }
@@ -386,18 +426,21 @@ export function highlight(
 ): { readonly title: Range[]; readonly context: Range[] } {
   const inTitle: Range[] = [];
   const inContext: Range[] = [];
-  const titleLower = fold(title);
-  const contextLower = context === '' ? '' : fold(context);
+  const foldedTitle = folded(title);
+  const foldedContext = folded(context);
   for (const word of words) {
-    const hit = matchFolded(word, title, titleLower, loose);
+    const hit = matchFolded(word, foldedTitle.text, foldedTitle.lower, loose);
     if (hit !== undefined) {
-      inTitle.push(...hit.runs);
+      inTitle.push(...placedIn(hit, foldedTitle, title.length).runs);
       continue;
     }
 
-    const other = context === '' ? undefined : matchFolded(word, context, contextLower, false);
+    const other =
+      context === ''
+        ? undefined
+        : matchFolded(word, foldedContext.text, foldedContext.lower, false);
     if (other !== undefined) {
-      inContext.push(...other.runs);
+      inContext.push(...placedIn(other, foldedContext, context.length).runs);
     }
   }
 

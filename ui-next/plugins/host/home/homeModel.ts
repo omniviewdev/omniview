@@ -11,6 +11,7 @@ import type {
   HomeEntry,
   HomeFolder,
   HomeShelf,
+  HomeSorted,
 } from './Home';
 import { sameEnvironment } from '../../../shell/doubt';
 import { environmentOf } from '../organization/environments';
@@ -24,11 +25,13 @@ import type {
   HomePlace,
   SaidAsk,
   SaidFolder,
+  SaidHeading,
   SaidHome,
   SaidLast,
   SaidRow,
   SaidShelf,
   SaidUnread,
+  SortedBy,
 } from '../../../shell/organization/types';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { compareRail, fallbackGlyphOf, railOf, type RailEntry } from '../../../shell/pluginRail';
@@ -139,6 +142,11 @@ function rowOf(
     ...(environment === undefined ? {} : { environment }),
     ...(isFavourite ? { favourite: true } : {}),
     ...(said?.opened === undefined ? {} : { opened: capital(asOfWords(said.opened, now)) }),
+    ...(live?.sourceName === undefined ? {} : { source: live.sourceName }),
+    ...(said?.tags === undefined ? {} : { tags: said.tags.join('\n') }),
+    ...(said?.provider === undefined ? {} : { provider: said.provider }),
+    ...(said?.account === undefined ? {} : { account: said.account }),
+    ...(said?.region === undefined ? {} : { region: said.region }),
   };
   if (live === undefined) {
     const asOf = asOfWords(said?.asOf, now);
@@ -202,6 +210,11 @@ export type HomeModel = {
   readonly folders: readonly HomeFolder[];
   /** The connections that are in no folder. */
   readonly loose: HomeShelf;
+  /** The connections that the host has not told of: nobody knows whether they are marked. */
+  readonly untold: ReadonlySet<string>;
+  /** Every connection by its environment, its account and its region, and which of the three are offered. */
+  readonly sorted: readonly HomeSorted[];
+  readonly offers: readonly SortedBy[];
   /** The connections opened last, most recent first. */
   readonly recent: readonly HomeConnectionRow[];
   /** Every connection, a group for each plugin that has one. */
@@ -233,11 +246,21 @@ const NOTHING: SaidHome = {
   favourites: { rows: [] },
   folders: [],
   loose: { rows: [] },
+  headings: [],
+  offers: [],
   by: 'none',
   look: undefined,
   recents: { rows: [] },
   apps: [],
   unread: [],
+};
+
+/** What a heading is called that has no name of its own. */
+const RESTS: Readonly<Record<NonNullable<SaidHeading['rest']>, (by: SortedBy) => string>> = {
+  others: () => 'Other accounts',
+  unset: () => 'Not set',
+  unknown: () => 'Not known',
+  none: (by) => `No ${by}`,
 };
 
 /** What a plugin keeps, as a note says it: one, several and all. */
@@ -421,6 +444,25 @@ export function homeModelOf(
   const filed = new Set(
     said.folders.flatMap((folder) => folder.rows.flatMap((index) => all[index]?.id ?? [])),
   );
+  const untold = listed.flatMap((group) => group.rows.filter(({ id }) => !told.has(id)));
+  const sorted = said.headings.map(({ id, by, name, text, rest, ...one }): HomeSorted => ({
+    ...shelf(one),
+    id,
+    by,
+    name: name ?? RESTS[rest ?? 'unknown'](by),
+    ...(text === undefined ? {} : { text }),
+  }));
+  for (const by of untold.length === 0 ? [] : said.offers) {
+    // Those that only the window knows stand with those of which nothing is known.
+    const id = `${by}/unknown`;
+    const at = sorted.findIndex((one) => one.id === id);
+    if (at < 0) {
+      sorted.push({ id, by, name: RESTS.unknown(by), rows: untold, waiting: 0, unlisted: 0 });
+    } else {
+      sorted[at] = { ...sorted[at], rows: [...sorted[at].rows, ...untold] };
+    }
+  }
+
   const total = listed.reduce((sum, group) => sum + group.rows.length, 0);
   return {
     asks: said.asks,
@@ -432,6 +474,9 @@ export function homeModelOf(
       ...shelf(said.loose),
       rows: listed.flatMap((group) => group.rows.filter(({ id }) => !filed.has(id))),
     },
+    untold: new Set(untold.map(({ id }) => id)),
+    sorted,
+    offers: said.offers,
     folders: said.folders.map((folder): HomeFolder => ({
       ...shelf(folder),
       key: folder.key,
@@ -493,6 +538,7 @@ export function withFolds(model: HomeModel, { by, folds = [] }: HomeLook): HomeM
     loose: fold(LOOSE, model.loose),
     folders: model.folders.map((folder) => fold(folderHeading(folder.key), folder)),
     groups: model.groups.map((group) => fold(appHeading(group.plugin), group)),
+    sorted: model.sorted.map((one) => fold(one.id, one)),
   };
 }
 

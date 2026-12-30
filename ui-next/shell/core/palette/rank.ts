@@ -65,7 +65,7 @@ function scoreCandidate(words: readonly string[], candidate: Candidate): number 
   if (
     score === undefined ||
     candidate.aliasesYield !== true ||
-    candidate.title.toLowerCase() === words.join(' ')
+    scoreTextMatch(words, { title: candidate.title }) === scoreExactTextMatch(words.length)
   ) {
     return score;
   }

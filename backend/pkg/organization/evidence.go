@@ -39,9 +39,10 @@ type Listed struct {
 	// secrets of that profile: it is compared with the one before and stored nowhere.
 	Override, Secrets systemdigest.Digest
 	Version           string // of the plugin
+	Facts             Facts
 }
 
-// same says that a listing says nothing else of a connection than the one before.
+// same says that a listing says nothing else of a connection than the one before. Its facts are no evidence: another one does not say that another system is there.
 func (l *Listed) same(other *Listed) bool {
 	return l.Connection == other.Connection && l.Name == other.Name && l.Target == other.Target && l.Override == other.Override && l.Secrets == other.Secrets &&
 		slices.Equal(l.Former, other.Former) && slices.Equal(l.Keys, other.Keys)

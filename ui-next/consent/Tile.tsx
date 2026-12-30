@@ -15,7 +15,7 @@ export function Tiled({
   readonly tile: ConnectionTile | undefined;
   readonly environment: ConnectionEnvironment | undefined;
   readonly name: string;
-  /** On one line with others: why the word may not hold is in its tip. */
+  /** Beside others in a list: why the word may not hold is in its tip. */
   readonly brief?: boolean | undefined;
   readonly children: ReactNode;
 }): ReactNode {
@@ -24,7 +24,7 @@ export function Tiled({
   }
 
   const { mask, ...look } = tile ?? {};
-  const Word = brief ? Plate : PlateInWords;
+  const word = environment && { production: undefined, doubt: undefined, ...environment };
   return (
     <span className={styles.tiled}>
       {tile === undefined ? null : (
@@ -39,9 +39,7 @@ export function Tiled({
         {children}
         {/* A space of its own: the name and the word are read as two. */}
         {environment === undefined ? null : ' '}
-        <Word
-          environment={environment && { production: undefined, doubt: undefined, ...environment }}
-        />
+        {brief ? <Plate environment={word} isWhole /> : <PlateInWords environment={word} />}
       </span>
     </span>
   );

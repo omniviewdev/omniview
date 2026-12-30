@@ -139,7 +139,9 @@ type SaidFolderOf = Omit<SaidFolder, 'rows'> & { readonly of?: readonly Named[] 
 /** What the host says of these connections, all of them listed: the blocks by plugin and key, and what is said of a row. */
 export function saidOf(
   connections: readonly HostConnection[],
-  blocks: Partial<Pick<SaidHome, 'asks' | 'by' | 'keepers' | 'look' | 'unread' | 'last'>> & {
+  blocks: Partial<
+    Pick<SaidHome, 'asks' | 'by' | 'headings' | 'keepers' | 'offers' | 'look' | 'unread' | 'last'>
+  > & {
     /** The headings that are closed. */
     readonly closed?: readonly string[];
     readonly favourites?: readonly Named[];
@@ -177,6 +179,8 @@ export function saidOf(
       ),
       ...closed('loose'),
     },
+    headings: blocks.headings ?? [],
+    offers: blocks.offers ?? ['environment'],
     by: blocks.by ?? (folders.length > 0 ? 'folder' : rows.length > 6 ? 'app' : 'none'),
     look: blocks.look,
     recents: { rows: at(blocks.recents) },

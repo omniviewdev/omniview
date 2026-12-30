@@ -5370,7 +5370,7 @@ export type SearchShortcutProviderProps = {
 };
 
 // @public
-export function searchWords(query: string): string[];
+export function searchWords(query: string, most?: number): string[];
 
 // @public
 export function SecretInput(input: SecretInputProps): JSX.Element;
