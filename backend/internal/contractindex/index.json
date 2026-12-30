@@ -2630,13 +2630,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 86,
+      "revision": 87,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:4dda0aab0ff2fd8b14164731ebd65ba893940ff41db9f40ed187a89ca092888c",
+      "digest": "sha256:459f43102317c26cda63a1e0fd9f4d45d91351b3fff0cd083afc2328c93946a1",
       "items": [
         {
           "key": "export:AccessChip",
@@ -3305,6 +3305,14 @@
         {
           "key": "export:DividerProps",
           "since": 0
+        },
+        {
+          "key": "export:DocumentLayout",
+          "since": 87
+        },
+        {
+          "key": "export:DocumentLayoutProps",
+          "since": 87
         },
         {
           "key": "export:Donut",
