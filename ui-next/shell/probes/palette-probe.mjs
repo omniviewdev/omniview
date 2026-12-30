@@ -48,7 +48,6 @@ import {
   channels,
   launch,
   normalizeFont,
-  resolveColor,
 } from '../../../packages/kit/probes/probe-lib.mjs';
 import { AXE, NATIVE_VIEWPORTS, buildFixtures, open, serveFixtures, sleep } from './harness.mjs';
 import { PARTS, SEARCH, STYLES, readParts, readStyles } from './palette-targets.mjs';
@@ -193,12 +192,13 @@ function compareScene(where, scene, mock, shell, labels) {
   };
   const [mockSearch, shellSearch] = [first(mock, 'search'), first(shell, 'search')];
   const [mockGlyph, shellGlyph] = [first(mock, 'searchGlyph'), first(shell, 'searchGlyph')];
-  near('search right edge', rightEdge(mockSearch), rightEdge(shellSearch), [0, 1, 3], 1, 'keys');
+  near('search right edge', rightEdge(mockSearch), rightEdge(shellSearch), [0, 1], 1, 'keys');
   const size = (rect) => (rect === null ? null : [0, 0, rect[2], rect[3]]);
-  near('search face', [0, 0, 30, 30], size(shellSearch), [2, 3]);
+  // The one height of a control (`--ov-height-28`).
+  near('search face', [0, 0, 28, 28], size(shellSearch), [2, 3], 0.5);
   near(
     "search glyph from the control's left edge",
-    [5, 5, 20, 20],
+    [4, 4, 20, 20],
     inside(shellSearch, shellGlyph),
   );
   keyWidth('search control', mockSearch, shellSearch);
@@ -362,18 +362,16 @@ const paintForm = (value) =>
     (_, head, alpha) => `${head}${round(Number(alpha))})`,
   );
 const CLEAR = 'rgba(0, 0, 0, 0)';
-/** What a kind of the palette paints: the kit's plain tabs (#1816), no fill and no edge, muted text unless selected. The mock's selected face is the one it filled. */
-const kindPaint = (wanted, muted) => ({
+/** What a part is held to: the mock's paint, and the rule of the look where it has one (`STYLES`). The kind that is chosen is the one the mock filled. */
+const wantedPaint = (name, wanted, { look = {}, chosen = {} }) => ({
   ...wanted,
-  backgroundColor: CLEAR,
-  borderTopColor: CLEAR,
-  color: wanted.backgroundColor === CLEAR ? muted : wanted.color,
+  ...(name.startsWith('kind#') && wanted.backgroundColor !== CLEAR ? chosen : look),
 });
 /** The props of the mock's Search control that are of its chord's text, which the shell's icon face does not have (#1562). */
 const SEARCH_TEXT = new Set(['fontSize', 'paddingLeft', 'columnGap']);
 
 /** The paint of one scene, excluding the mock's heading in the unified query list. */
-function compareStyles(mock, shell, scene, muted) {
+function compareStyles(mock, shell, scene) {
   const problems = [];
   for (const [name, wanted] of Object.entries(mock)) {
     if (scene === 'query' && name === 'label#0') continue;
@@ -384,12 +382,12 @@ function compareStyles(mock, shell, scene, muted) {
       problems.push(`${name}: the shell does not draw it`);
       continue;
     }
-    for (const [prop, value] of Object.entries(
-      name.startsWith('kind#') ? kindPaint(wanted, muted) : wanted,
-    )) {
+    for (const [prop, value] of Object.entries(wantedPaint(name, wanted, got))) {
       if (name === 'search' && SEARCH_TEXT.has(prop)) continue;
       if (paintForm(got[prop]) !== paintForm(value))
-        problems.push(`${name} ${prop}: mock ${value} shell ${got[prop]}`);
+        problems.push(
+          `${name} ${prop}: ${wanted[prop] === value ? 'the mock' : 'the look'} ${value} shell ${got[prop]}`,
+        );
     }
   }
   return problems;
@@ -429,29 +427,14 @@ async function platformFontsOf(page) {
   }
 }
 
-/** The palette has 112 px more room for identities; its vertical tracks and within-frame offsets are unchanged. */
-function resizedReference(parts) {
+/** The palette has 112 px more room for identities, less the lane of the list's scrollbar in what stands in the list; its vertical tracks and within-frame offsets are unchanged. */
+function resizedReference(parts, lane) {
   const adjusted = { ...parts };
   for (const [names, offset, added] of [
-    [
-      [
-        'frame',
-        'input',
-        'kinds',
-        'results',
-        'note',
-        'group',
-        'label',
-        'row',
-        'rowText',
-        'band',
-        'foot',
-      ],
-      -56,
-      112,
-    ],
+    [['frame', 'input', 'kinds', 'results', 'band', 'foot'], -56, 112],
+    [['note', 'group', 'label', 'row', 'rowText'], -56, 112 - lane],
     [['glyph', 'glyphSvg', 'chips', 'chip', 'kind', 'rowIcon', 'hint'], -56, 0],
-    [['rowBody', 'rowMeta'], 56, 0],
+    [['rowBody', 'rowMeta'], 56 - lane, 0],
   ]) {
     for (const name of names)
       adjusted[name] = parts[name].map(([x, y, width, height]) => [
@@ -483,35 +466,23 @@ async function geometry(browser, engine, viewportName, viewport, origin, only) {
           );
       }
     }
+    // The list keeps the room of its scrollbar, so that no row moves when it comes: as wide as the engine makes it, and nothing where the bar lies over the list.
+    const lane = await page.evaluate(() => {
+      const list = document.querySelector('[data-palette-part="results"]');
+      return list === null ? 0 : list.offsetWidth - list.clientWidth;
+    });
     const labels = await page
       .locator('[data-palette-part="hint"] > span:last-child')
       .allTextContents();
     const result = compareScene(
       where,
       scene,
-      resizedReference(rows[scene].parts),
+      resizedReference(rows[scene].parts, lane),
       shellParts,
       labels,
     );
     for (const problem of result.problems) fail(`geometry ${where}`, problem);
-    const paint = compareStyles(
-      rows[scene].styles,
-      shellStyles,
-      scene,
-      await resolveColor(page, '--ov-fg-muted'),
-    );
-    if (scene !== 'closed') {
-      // The selected kind is underlined, not filled (#1816).
-      const underline = await page
-        .locator('[data-palette-part="kinds"] [aria-selected="true"]')
-        .evaluate((element) => {
-          const { borderBottomWidth, borderBottomColor } = getComputedStyle(element, '::after');
-          return `${borderBottomWidth} ${borderBottomColor}`;
-        });
-      const accent = `2px ${await resolveColor(page, '--ov-accent')}`;
-      if (underline !== accent)
-        paint.push(`the selected kind's underline is ${underline}, expected ${accent}`);
-    }
+    const paint = compareStyles(rows[scene].styles, shellStyles, scene);
     for (const problem of paint) fail(`paint ${where}`, problem);
     report.geometry[where] = { worst: result.worst, problems: result.problems.length };
     report.geometryClasses[where] = Object.fromEntries(

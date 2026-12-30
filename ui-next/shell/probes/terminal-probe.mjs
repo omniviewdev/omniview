@@ -1164,7 +1164,17 @@ async function geometry(ctx) {
       }
       return values;
     };
+    // The line under the row is the one that parts two things of one ground, as that is where the row stands.
+    const parting = () => {
+      const sample = document.createElement('i');
+      sample.style.color = 'var(--ov-border-subtle)';
+      document.querySelector('[data-shell-part="terminalRow"]').append(sample);
+      const { color } = getComputedStyle(sample);
+      sample.remove();
+      return color;
+    };
     return {
+      parting: parting(),
       screen: css('[data-shell-part="terminalScreen"]', [
         'background-color',
         'outline-width',
@@ -1243,9 +1253,9 @@ async function geometry(ctx) {
   check(
     'geometry.row',
     near(r.line?.[3], REF.rules.rowHeight) &&
-      style.line?.['border-bottom-color'] === REF.rules.rowBorder &&
+      style.line?.['border-bottom-color'] === style.parting &&
       style.line?.['background-color'] === REF.rules.rowBackground,
-    `${tag}: the row is ${style.line?.height} with a ${style.line?.['border-bottom-color']} border on ${style.line?.['background-color']}, the reference ${REF.rules.rowHeight} px, ${REF.rules.rowBorder} on ${REF.rules.rowBackground}`,
+    `${tag}: the row is ${style.line?.height} with a ${style.line?.['border-bottom-color']} border on ${style.line?.['background-color']}, wanted ${REF.rules.rowHeight} px, ${style.parting} on ${REF.rules.rowBackground}`,
   );
   check(
     'geometry.rows',

@@ -363,6 +363,12 @@ export function createCopySections({ check, note, report, runAxe }) {
       let found = ['no dialog'];
       if (asked) {
         await page.addScriptTag({ path: AXE });
+        // A dialog fades in: what is read half way is no color of it.
+        await page.evaluate(async () => {
+          const asked =
+            document.querySelector('dialog[open]')?.getAnimations({ subtree: true }) ?? [];
+          await Promise.allSettled(asked.map(({ finished }) => finished));
+        });
         found = await runAxe(page, '[data-shell-part="pastePrompt"]');
       }
 
