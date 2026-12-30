@@ -1423,7 +1423,7 @@ describe('PageHeader, the commands (design 12 PH2)', () => {
         header({
           commands: {
             menu: [
-              { id: 'labels', label: 'Edit labels', onSelect: noop },
+              { id: 'labels', label: 'Edit labels', icon: 'pencil', onSelect: noop },
               { id: 'send', label: 'Send to', icon: 'external-link', items: targetsOf(on) },
             ],
           },

@@ -101,7 +101,7 @@ function MenuButton({
           <BrandMark brand={entry.brand} icon={entry.icon ?? 'box'} size={16} />
         </span>
       ) : entry.visual === undefined ? (
-        entry.icon === undefined ? null : (
+        entry.icon === undefined || !row.glyph ? null : (
           <span className={styles.icon} data-ov-menu-icon="">
             <Icon name={entry.icon} />
           </span>
