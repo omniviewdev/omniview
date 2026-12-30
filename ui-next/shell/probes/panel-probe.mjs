@@ -1159,12 +1159,15 @@ async function facts(browser, engine, viewport, origin) {
   const drawn = { hidden, open: got };
   const { problems } = compareReading(pinned(['facts', engine], drawn), drawn);
   for (const problem of problems) fail(`facts ${where}`, problem);
-  // What holds whatever was pinned: a tab controls the body, the body is labelled by a tab, the separator controls the region, and the close control of a session is neither a stop nor announced.
+  // What holds whatever was pinned: the selected tab of a strip alone controls the body, the body is labelled by a tab, the separator controls the region, and the close control of a session is neither a stop nor announced.
   if (got.handle?.controlsPanel !== true)
     fail(`facts ${where}`, 'the splitter does not control the panel region');
   for (const [index, tab] of [...got.toolTabs, ...got.sessionTabs].entries())
-    if (tab.controlsDeck !== true)
-      fail(`facts ${where}`, `tab ${String(index + 1)} does not control the panel's body`);
+    if (tab.controlsDeck !== (tab['aria-selected'] === 'true'))
+      fail(
+        `facts ${where}`,
+        `tab ${String(index + 1)} controls the panel's body and is not selected, or the other way around`,
+      );
   for (const [index, tab] of got.sessionTabs.entries())
     if (tab.close?.['aria-hidden'] !== 'true' || tab.close?.tabindex !== '-1')
       fail(

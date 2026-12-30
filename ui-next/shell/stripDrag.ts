@@ -266,13 +266,14 @@ export function bindStripDrag(
     });
   }
 
-  // The pointer has travelled far enough. The ghost is a copy of the face, made before the face is marked, without the id its tab holds once. The page is the one the tab controls, where the strip can take a tab out.
+  // The pointer has travelled far enough. The ghost is a copy of the face, made before the face is marked, without the id its tab holds once. The page is the one the tab on screen controls, where the strip can take a tab out.
   function begin(pressed: Press): Drag {
     const page =
       onDragOut === undefined
         ? null
         : document.getElementById(
-            pressed.face.querySelector('[role="tab"]')?.getAttribute('aria-controls') ?? '',
+            scroller.querySelector('[role="tab"][aria-controls]')?.getAttribute('aria-controls') ??
+              '',
           );
     const zone = page === null ? undefined : outline(page);
     const ghost = pressed.face.cloneNode(true) as HTMLElement;

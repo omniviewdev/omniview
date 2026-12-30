@@ -134,7 +134,7 @@ function setup(pinned = 0, onDragOut?: (id: string) => DragOut | undefined) {
     const face = document.createElement('div');
     face.dataset.tabId = id;
     face.toggleAttribute('data-pinned', at < pinned);
-    face.innerHTML = `<button type="button" role="tab" id="tab-${id}" aria-controls="page" data-tab-id="${id}">${id}</button><button type="button" aria-hidden="true">close</button>`;
+    face.innerHTML = `<button type="button" role="tab" id="tab-${id}" ${at === 3 ? 'aria-controls="page"' : ''} data-tab-id="${id}">${id}</button><button type="button" aria-hidden="true">close</button>`;
     face.getBoundingClientRect = rect(at * 104, at * 104 + 100);
     scroller.append(face);
   });
@@ -496,6 +496,17 @@ describe('a drag out of the strip (ch16 S58)', () => {
     const gone = layer();
     fire(scroller, 'pointerup', 300, 70);
     expect(gone?.isConnected).toBe(false);
+  });
+
+  it('draws no outline with no tab on screen, whatever another strip of the window controls', () => {
+    const s = setup(0, way().onDragOut);
+    s.tab('d').removeAttribute('aria-controls');
+    const other = document.createElement('div');
+    other.innerHTML = '<button type="button" role="tab" aria-controls="page">Terminal</button>';
+    s.shell.append(other);
+    fire(s.tab('a'), 'pointerdown', 50);
+    travel(s.scroller, 300, 60);
+    expect(s.layer()?.children).toHaveLength(2);
   });
 
   it('draws no outline where the strip has nowhere to take the tab: it only cancels there', () => {
