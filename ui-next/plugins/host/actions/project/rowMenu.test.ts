@@ -120,14 +120,14 @@ it('offers "Preview <label>" beside an action that declares a dry run and takes 
   expect(menu.map((entry) => (entry.kind === 'action' ? entry.label : entry.kind))).toEqual([
     'Pause',
     'Restart',
-    'Preview Restart',
+    'Preview restart',
     'Scale…',
   ]);
   const entry = menu.find(
-    (candidate) => candidate.kind === 'action' && candidate.label === 'Preview Restart',
+    (candidate) => candidate.kind === 'action' && candidate.label === 'Preview restart',
   );
   if (entry?.kind !== 'action') {
-    throw new Error('Preview Restart is missing.');
+    throw new Error('Preview restart is missing.');
   }
 
   entry.onSelect();

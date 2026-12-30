@@ -15,3 +15,7 @@ export function actionFace(descriptor: ActionDescriptor): {
     destructive: effect === 'destructive' && !asks,
   };
 }
+
+/** What the entry that shows a dry run is called, in the one sentence case of the menus: an abbreviation keeps its capitals. */
+export const previewLabel = (label: string): string =>
+  `Preview ${/^[A-Z](?![A-Z])/.test(label) ? label[0].toLowerCase() + label.slice(1) : label}`;

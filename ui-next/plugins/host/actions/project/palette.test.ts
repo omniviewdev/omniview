@@ -110,7 +110,7 @@ describe('action palette projection', () => {
     );
     expect(rows.map((row) => [row.title, row.command?.id])).toEqual([
       ['Restart', RUN_PALETTE_ACTION],
-      ['Preview Restart', PREVIEW_PALETTE_ACTION],
+      ['Preview restart', PREVIEW_PALETTE_ACTION],
       ['Scale', RUN_PALETTE_ACTION],
       ['Pause', RUN_PALETTE_ACTION],
     ]);
@@ -194,7 +194,7 @@ describe('action palette projection', () => {
     };
     expect(rows).toEqual([
       expect.objectContaining({ title: 'Resize', ...named }),
-      expect.objectContaining({ title: 'Preview Resize', ...named }),
+      expect.objectContaining({ title: 'Preview resize', ...named }),
     ]);
   });
 

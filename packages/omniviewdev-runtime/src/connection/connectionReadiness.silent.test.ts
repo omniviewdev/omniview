@@ -155,12 +155,12 @@ describe('a connection whose server stops answering', () => {
     const { result } = await connectedPage();
 
     emit(lost(new Date(2026, 11, 7, 14, 5)));
-    expect(result.current.message).toBe('dead-east does not answer since 14:05.');
+    expect(result.current.message).toBe('dead-east does not answer since 2:05 PM.');
 
     transport.check.mockRejectedValue(connectionRefused);
     await act(() => result.current.retry());
     expect(result.current.message).toBe(
-      'dead-east does not answer since 14:05. Connection refused.',
+      'dead-east does not answer since 2:05 PM. Connection refused.',
     );
 
     transport.check.mockResolvedValue({
@@ -168,7 +168,7 @@ describe('a connection whose server stops answering', () => {
       error: 'dead-east does not answer.',
     });
     await act(() => result.current.retry());
-    expect(result.current.message).toBe('dead-east does not answer since 14:05.');
+    expect(result.current.message).toBe('dead-east does not answer since 2:05 PM.');
   });
 
   it('ends nothing of a page that was connected: the same connection goes on, with its sentence, and goes on again when the server answers', async () => {
@@ -178,7 +178,7 @@ describe('a connection whose server stops answering', () => {
     emit(lost(new Date(2026, 11, 7, 14, 5)));
     expect(result.current).toMatchObject({
       phase: 'connected',
-      message: 'dead-east does not answer since 14:05.',
+      message: 'dead-east does not answer since 2:05 PM.',
     });
     transport.check.mockRejectedValue(connectionRefused);
     await act(() => result.current.retry());
@@ -200,7 +200,7 @@ describe('a connection whose server stops answering', () => {
     transport.check.mockRejectedValue(connectionRefused);
 
     await expect(requireConnectionReady(options.pluginID, options.connectionID)).rejects.toThrow(
-      'dead-east does not answer since 14:05.',
+      'dead-east does not answer since 2:05 PM.',
     );
   });
 
@@ -290,7 +290,7 @@ describe('a connection whose server stops answering', () => {
 
     emit(lost(new Date(2026, 11, 6, 23, 50)));
 
-    expect(result.current.message).toBe('dead-east does not answer since Dec 6, 23:50.');
+    expect(result.current.message).toBe('dead-east does not answer since Sun 11:50 PM.');
   });
 
   it('forgets the time once the server answered', async () => {

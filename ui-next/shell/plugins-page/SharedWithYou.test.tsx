@@ -1,3 +1,4 @@
+import { timeText } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import { MenuHost } from '@omniviewdev/kit';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -281,7 +282,7 @@ describe('plugins shared with the person', () => {
     expect(notice()).toHaveTextContent('Shared with you through Design partners');
     expect(screen.queryByText('Not installed')).toBeNull();
     expect(notice()).toHaveTextContent(
-      'This build is offered until Mar 12, 2027. A copy you install keeps working after that.',
+      `This build is offered until ${timeText(Date.UTC(2027, 2, 12), 'date')}. A copy you install keeps working after that.`,
     );
     expect(screen.getByRole('region', { name: 'What to test' })).toHaveTextContent(
       'Try two regions.',

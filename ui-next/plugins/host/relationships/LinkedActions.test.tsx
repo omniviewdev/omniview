@@ -699,7 +699,7 @@ describe('a menu that is opened', () => {
       items: (target) => [item(target, 'Restart', { preview: 'dryRun' })],
     });
     await press(user);
-    await choose(user, 'Preview Restart');
+    await choose(user, 'Preview restart');
 
     expect(runAction.mock.calls[0][1]).toMatchObject({ preview: true });
   });

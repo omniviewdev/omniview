@@ -1,3 +1,4 @@
+import { previewLabel } from './face';
 import type { PaletteCandidate, PaletteScope } from '../../../../shell';
 import { kindOfPrefix } from '../../../../shell/core/palette';
 import { needsParameters } from '../../../../shell/core/actions/parameters';
@@ -162,7 +163,7 @@ export function projectPalette(
         id: `${id}:preview`,
         kind: 'command',
         noun: 'Action',
-        title: `Preview ${label}`,
+        title: previewLabel(label),
         context: contexts[level],
         keywords: description,
         ...named,
