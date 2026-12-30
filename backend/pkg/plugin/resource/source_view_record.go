@@ -42,7 +42,7 @@ func (h *sourceMemberHeader) headerOutput() (int, bool) {
 // The member is the session's own and is only read: what a reader takes is cut from a copy of its body, so no projection reaches the rows that the session holds, that another reader is
 // told, or that the host reads back from the session.
 func (item *queuedSourceViewEvent) viewRecord(owner, targetID string, member sourceMember, record resourcev2.Record) (viewdata.ViewRecord, error) {
-	key, addressKey, err := rowIdentity(item.generation, owner, targetID, item.target, record.Reference)
+	key, addressKey, err := item.member.rowIdentity(item.generation, owner, targetID, item.target, record.Reference)
 	if err != nil {
 		return viewdata.ViewRecord{}, err
 	}

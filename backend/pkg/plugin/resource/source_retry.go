@@ -214,6 +214,7 @@ func (s *sourceSession) quietLocked(quiet bool, answered time.Time) {
 		return
 	}
 	for _, v := range s.views {
+		v.stood()
 		v.announceLater()
 	}
 }

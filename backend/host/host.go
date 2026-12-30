@@ -1364,7 +1364,12 @@ func Run(cfg Config) {
 		Listed: func() map[string][]string { return resource.ListedConnections(resourceController) },
 	}))
 	organizationViews := resourceController.OrganizationArm(organizationviews.New(organized, resourceBoundary))
-	viewData := viewdata.NewService(authenticatedWindows, resourceViews, resourceViews, resourceController.SchemaArm(), resourceController.CountsArm(), readViews, graphViews, problemViews, organizationViews)
+	var folders resource.UnionFolders
+	if organized != nil {
+		folders = organized
+	}
+	unionViews := resource.NewUnionArm(resourceController, folders)
+	viewData := viewdata.NewService(authenticatedWindows, resourceViews, resourceViews, resourceController.SchemaArm(), resourceController.CountsArm(), readViews, graphViews, problemViews, organizationViews, unionViews)
 
 	// What a person gave a connection was given for the system it reached then.
 	resourceController.OnConnectionMoved(func(pluginID, connectionID string) error {

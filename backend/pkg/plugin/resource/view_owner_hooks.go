@@ -13,6 +13,8 @@ type viewOwnerHooks struct {
 	viewsOf  func(owner string) []func()
 	resync   func(owner string)
 	announce func(owner string)
+	// connections is told that how some connection stands may have changed. It waits for nothing.
+	connections func()
 }
 
 // viewOwners is the arms that joined, in the order they joined.
@@ -69,6 +71,17 @@ func (c *controller) resyncViewOwners(owner string) {
 	for _, hooks := range c.joinedViewOwners() {
 		if hooks.resync != nil {
 			hooks.resync(owner)
+		}
+	}
+}
+
+// connectionsChanged tells the arms that how some connection stands may have changed. It may be called under the locks of the controller: a hook only notes it.
+func (o *viewOwners) connectionsChanged() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for _, hooks := range o.hooks {
+		if hooks.connections != nil {
+			hooks.connections()
 		}
 	}
 }

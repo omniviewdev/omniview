@@ -141,6 +141,26 @@ func TestAnUnreadableTargetsFileHoldsTheConnections(t *testing.T) {
 	require.NoError(t, r.start())
 }
 
+// A list of several connections says that one moved until it hears that a person has answered.
+func TestTheListsAreToldThatAMoveIsAnswered(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	r := newReaching(t, ctrl, "one")
+	require.NoError(t, r.start())
+	r.untilKept()
+	r.says(t, "two", "two")
+	require.True(t, r.moved(t))
+	var saysMoved atomic.Bool
+	saysMoved.Store(true)
+	ctrl.joinViewOwners(viewOwnerHooks{connections: func() {
+		if ctrl.targets.mu.TryLock() {
+			saysMoved.Store(len(ctrl.targets.moves) != 0)
+			ctrl.targets.mu.Unlock()
+		}
+	}})
+	require.NoError(t, ctrl.AcceptConnectionTarget(aPersons(t), "plugin", "route", r.move(t)))
+	require.False(t, saysMoved.Load())
+}
+
 func aPersons(t *testing.T) context.Context {
 	return invocation.NewScope(invocation.KindWindow).Context(t.Context())
 }

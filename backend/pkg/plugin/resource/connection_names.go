@@ -345,6 +345,7 @@ func (c *controller) windowsToldConnected(pluginID, connectionID string) bool {
 }
 
 func (c *controller) connectionsChanged() {
+	c.viewOwners.connectionsChanged()
 	if changed := c.connectionsObserver.Load(); changed != nil {
 		(*changed)()
 	}

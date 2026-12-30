@@ -41,6 +41,7 @@ type queuedSourceViewEvent struct {
 	fields     sourceFieldMask
 	projection viewdata.Projection
 	lent       *lentRead
+	member     *unionMember
 	// Capture whether names are told with the binding under the session lock so sizing and delivery agree.
 	named      bool
 	bytes      int
@@ -142,6 +143,8 @@ type sourceView struct {
 	fields     sourceFieldMask
 	// lent is set for the view of a contributor, and does not change after publication: what the view tells is a copy as the owner lends it (lent_view.go).
 	lent *lentRead
+	// member is set for the view of one connection of a list of several (union_view.go), and does not change after publication.
+	member *unionMember
 	// loaded ends the pause that the view's first load puts on background reads (pageLoading). A view that no window opened has none.
 	loaded func()
 	// hidden is the clock of the reader's panel (visibleView): a panel that stays hidden for viewdata.HiddenPause has its view closed.
@@ -844,7 +847,9 @@ func (c *sourceCovers) of(body *resourcev2.Value) []string {
 // read has every text of it covered: what the host has not judged is not shown. A plugin that resolves no schema marks
 // nothing, so that names and shapes judge its values, as on the page of one object (ConcealedValues).
 func (item *queuedSourceViewEvent) coversOf(ctrl *controller, pluginID string) *sourceCovers {
-	if !item.projection.Conceal {
+	// A list of several connections is told no value of a type that holds credentials, whatever its page asks for. The schema says which those are; until it is read every text is one (UnionArm.judge).
+	withheld := item.member != nil && item.member.sensitive
+	if !item.projection.Conceal && !withheld {
 		return nil
 	}
 	places, _, known := ctrl.sensitivePlaces(pluginID, item.target.Route.Connection, item.target.Type)
@@ -1062,6 +1067,7 @@ func (v *sourceView) retirementPendingLocked() bool {
 // The session admitted the reader for a new authority. Keep its view and private pull cursor, but never reuse a label pinned to the old authority.
 // Repeat the new identity on later resets too: the original reset may have been replaced or lost while the window was away.
 func (v *sourceView) reopenLocked(target resourcev2.ReadTarget, mode string) {
+	v.member.moved()
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.closed {
@@ -1261,6 +1267,9 @@ func (v *sourceView) syncLocked(reason string) {
 		v.offerRowsLocked()
 		return
 	}
+	if !v.member.admits(v) {
+		return
+	}
 	// The rows the session holds are copied out only for a reader that the host admitted in this critical section (see admitsLocked). A session that holds no rows has none
 	// to give, and an empty snapshot still tells a reader that access was lost.
 	if len(v.session.members) != 0 && !v.session.admitsLocked(v.owner) {
@@ -1384,6 +1393,7 @@ func (v *sourceView) syncLocked(reason string) {
 	v.signal()
 }
 func (v *sourceView) statusLocked() {
+	v.member.tell(v)
 	v.mu.Lock()
 	if v.rootRead != nil && (v.session.status.State != sourceStateFollowing || v.session.status.Error != nil) {
 		v.cancelRootReadLocked()
@@ -1519,6 +1529,7 @@ func (v *sourceView) changesLocked(members []sourceMember, refs []resourcev2.Res
 			return
 		}
 	}
+	v.member.tell(v)
 	for {
 		told, overflow := v.queueChangesLocked(members, refs)
 		if overflow {
@@ -1536,7 +1547,7 @@ func (v *sourceView) changesLocked(members []sourceMember, refs []resourcev2.Res
 func (v *sourceView) removals(refs []resourcev2.ResourceReference) ([]viewdata.HostRecordRemoval, error) {
 	removes := make([]viewdata.HostRecordRemoval, len(refs))
 	for i, ref := range refs {
-		key, address, err := rowIdentity(v.session.pluginGeneration.generationID, v.owner, v.targetID, v.session.target, ref)
+		key, address, err := v.member.rowIdentity(v.session.pluginGeneration.generationID, v.owner, v.targetID, v.session.target, ref)
 		if err != nil {
 			return nil, err
 		}
@@ -1640,6 +1651,7 @@ func (v *sourceView) stop(unsubscribe bool) {
 		v.loaded()
 	}
 	v.session.coordinator.delivery.Cancel(v)
+	v.member.ended()
 }
 
 func (v *sourceView) finishCloseLocked() {
@@ -1784,7 +1796,7 @@ func (v *sourceView) emitLoop() {
 				break drain
 			}
 			revision, targetID := v.deliveryRevision, v.targetID
-			item.fields, item.projection, item.lent = v.fields, v.projection, v.lent
+			item.fields, item.projection, item.lent, item.member = v.fields, v.projection, v.lent, v.member
 			v.mu.Unlock()
 			func() {
 				// The event gives back what it holds (its members, its provenance and its transient charge) when the window has been told it, or it is let go.
