@@ -55,13 +55,20 @@ function measureOf(fallback: number): Measure {
 let observer: ResizeObserver | undefined;
 const followed = new Map<Element, Set<() => boolean>>();
 
-function readAll(): boolean {
-  let changed = false;
-  for (const reads of followed.values()) {
+/** Reads every measure; the elements of those that changed. */
+function readAll(): Element[] {
+  const changed: Element[] = [];
+  for (const [element, reads] of followed) {
+    let moved = false;
     for (const each of reads) {
-      changed = each() || changed;
+      moved = each() || moved;
+    }
+
+    if (moved) {
+      changed.push(element);
     }
   }
+
   return changed;
 }
 
@@ -70,10 +77,28 @@ function follow(element: Element, read: () => boolean): () => void {
   // Every measure is read, not only those of the elements that are named: layout is done and nothing is written between the reads, so
   // each costs a property, and a measure of an element that changes in the same step is told now, in this one render.
   // That render may bring a scrollbar, which takes room from what was just read: then all are read once more after it, before the paint.
+  // A render may resize the element that called for it: a sideways scrollbar takes height from a table as its columns are drawn. An element
+  // that is still observed then is one the browser cannot tell in this frame, which it says as a page error ("ResizeObserver loop"). So what
+  // changed is not observed while it is rendered, and is observed again in the next frame, where the observer's first call reads it once
+  // more, before that frame is painted.
   observer ??= new ResizeObserver(() => {
-    if (readAll()) {
-      queueMicrotask(readAll);
+    const changed = readAll();
+    if (changed.length === 0) {
+      return;
     }
+
+    for (const each of changed) {
+      observer?.unobserve(each);
+    }
+
+    queueMicrotask(readAll);
+    requestAnimationFrame(() => {
+      for (const each of changed) {
+        if (followed.has(each)) {
+          observer?.observe(each);
+        }
+      }
+    });
   });
   const reads = followed.get(element) ?? new Set();
   if (reads.size === 0) {
@@ -103,6 +128,27 @@ type Following = {
   readonly measure: Measure;
   readonly stop: (() => void) | undefined;
 };
+
+/** Tells `report` the `clientWidth` and `clientHeight` of `element` now and whenever they change, until the answer is called: what a virtualiser asks of its scroll element. */
+export function followSize(
+  element: HTMLElement,
+  report: (rect: { width: number; height: number }) => void,
+): () => void {
+  let width = -1;
+  let height = -1;
+  const read = () => {
+    if (element.clientWidth === width && element.clientHeight === height) {
+      return false;
+    }
+
+    width = element.clientWidth;
+    height = element.clientHeight;
+    report({ width, height });
+    return true;
+  };
+  read();
+  return typeof ResizeObserver === 'undefined' ? () => {} : follow(element, read);
+}
 
 /**
  * A measure of one element that follows it: read once before the first paint and again whenever the element's size changes, through the page's one

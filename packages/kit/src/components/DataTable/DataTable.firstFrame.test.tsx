@@ -130,3 +130,47 @@ describe('a table that gets a sideways scrollbar as it narrows', () => {
     expect(shades.style.getPropertyValue('--_view-height')).toBe('485px');
   });
 });
+
+// An element that is observed while a render resizes it is one the browser cannot tell in that frame: the page error
+// "ResizeObserver loop completed with undelivered notifications".
+describe('what a render of a new size may resize', () => {
+  it('is not observed while it is rendered, and is observed again in the next frame', async () => {
+    let width = 900;
+    const observers: ResizeObserverCallback[] = [];
+    const watched = new Set<Element>();
+    vi.stubGlobal('ResizeObserver', function stub(tell: ResizeObserverCallback) {
+      observers.push(tell);
+      return {
+        observe: (element: Element) => {
+          watched.add(element);
+        },
+        unobserve: (element: Element) => {
+          watched.delete(element);
+        },
+        disconnect: vi.fn(),
+      };
+    });
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((each) => frames.push(each));
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => width);
+    const { container } = render(
+      <DataTable label="T" rows={ROWS} getRowKey={(row) => row.name} columns={COLUMNS} />,
+    );
+    const region = container.querySelector('table')!.parentElement!;
+    expect(watched.has(region)).toBe(true);
+
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
+    width = 420;
+    for (const tell of observers) {
+      tell([], Object.create(null));
+    }
+
+    expect(watched.has(region)).toBe(false);
+    await Promise.resolve();
+    for (const each of frames) {
+      each(0);
+    }
+
+    expect(watched.has(region)).toBe(true);
+  });
+});
