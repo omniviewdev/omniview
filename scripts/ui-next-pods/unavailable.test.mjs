@@ -13,7 +13,10 @@ import {
   GROUP_VERSION,
   MANIFEST,
   REASON,
+  recordRequests,
   refusedRequests,
+  signalCall,
+  SIGNAL_CLOSE,
   VERSION,
 } from './unavailable.mjs';
 
@@ -86,6 +89,196 @@ test('negative control: the admission the host refused (what the page drew as "C
   assert.deepEqual(refusedRequests([failure(422, ADMISSION, asked)]), [
     `POST /wails/runtime -> 422: asked ${asked} | answered ${ADMISSION}`,
   ]);
+});
+
+const SIGNAL_WATCH = 238981985;
+const SIGNAL_OPEN = 573237122;
+const signal = (methodID, args) =>
+  JSON.stringify({ object: 0, method: 0, args: { 'call-id': 'c1', methodID, args } });
+const close = (id) => signal(SIGNAL_CLOSE, [id]);
+// The request of a watch is long: the session stands after its subjects, past what a refused request is printed with.
+const opening = (id, methodID = SIGNAL_WATCH) =>
+  signal(methodID, [JSON.stringify({ subjects: ['x'.repeat(600)], session: id })]);
+const notFound = (sentence) =>
+  JSON.stringify({
+    message: JSON.stringify({
+      type: 'omniview:resource/not-found',
+      status: 404,
+      detail: sentence,
+      code: 'NOT_FOUND',
+    }),
+  });
+const GONE = notFound('The session was not found.');
+const refusal = (asked, answered = GONE) => ({
+  ...failure(422, answered, asked),
+  call: signalCall(asked),
+});
+
+test('a call of a signal session is told by its method and its session, and no other call is one', () => {
+  assert.deepEqual(signalCall(close('a')), { method: 'Close', session: 'a' });
+  assert.deepEqual(signalCall(opening('a')), { method: 'Watch', session: 'a' });
+  assert.deepEqual(signalCall(opening('a', SIGNAL_OPEN)), { method: 'Open', session: 'a' });
+  assert.equal(signalCall(ENUMERATE), undefined);
+  assert.equal(signalCall(signal(3276991559, ['a'])), undefined);
+  assert.equal(signalCall(''), undefined);
+  assert.equal(signalCall(signal(SIGNAL_WATCH, ['not JSON'])), undefined);
+});
+
+test("a session that a Close ended may have one Close and one Watch or Open answered that it was not found: the runtime's own race and no refusal", () => {
+  const closed = new Set(['a']);
+  for (const asked of [close('a'), opening('a'), opening('a', SIGNAL_OPEN)]) {
+    assert.deepEqual(refusedRequests([refusal(asked)], closed), [], asked);
+  }
+  assert.deepEqual(refusedRequests([refusal(close('a')), refusal(opening('a'))], closed), []);
+});
+
+test('negative control: a session no Close ended, a second answer of a kind, another sentence, another answer and another call are each reported', () => {
+  const closed = new Set(['a']);
+  const count = (...failures) => refusedRequests(failures, closed).length;
+  for (const asked of [close('b'), opening('b'), opening('b', SIGNAL_OPEN)]) {
+    assert.equal(count(refusal(asked)), 1, asked);
+  }
+  assert.equal(refusedRequests([refusal(close('a'))]).length, 1);
+  assert.equal(count(refusal(close('a')), refusal(close('a'))), 1);
+  assert.equal(count(refusal(opening('a')), refusal(opening('a', SIGNAL_OPEN))), 1);
+  assert.equal(count(refusal(opening('a'), notFound('The resource was not found.'))), 1);
+  assert.equal(count(refusal(opening('a'), CANCELLED)), 1);
+  assert.equal(count(refusal(close('a'), CANCELLED)), 1);
+  assert.equal(count(refusal(signal(3276991559, ['a']))), 1);
+});
+
+// A page's network events as Playwright gives them, so that the recorder is held to them with no browser.
+function fakePage() {
+  const listeners = new Map();
+  return {
+    on: (event, listener) => listeners.set(event, listener),
+    send(asked) {
+      const request = { method: () => 'POST', postData: () => asked };
+      listeners.get('request')?.(request);
+      return {
+        answer(status, body = '{}') {
+          listeners.get('response')({
+            status: () => status,
+            url: () => 'http://127.0.0.1:24204/wails/runtime',
+            request: () => request,
+            text: () => Promise.resolve(body),
+          });
+        },
+        fail: () => listeners.get('requestfailed')?.(request),
+      };
+    },
+  };
+}
+
+// Whether `settled()` has answered by the time everything already on its way has run.
+async function watched(requests) {
+  const state = { done: false };
+  const promise = requests.settled().then(() => {
+    state.done = true;
+  });
+  const turn = () => new Promise((resolve) => setImmediate(resolve));
+  await turn();
+  return { state, promise, turn };
+}
+
+const verdict = (requests) => refusedRequests(requests.failures, requests.closed);
+
+test('the recorder keeps each refused request with what was asked, what was answered and which session it was of, and counts as closed only a Close that the host took', async () => {
+  const page = fakePage();
+  // Close `a` is refused for good, so the wait ends by its backstop: everything has answered already.
+  const requests = recordRequests(page, { graceMs: 1 });
+  page.send(ENUMERATE).answer(200);
+  page.send(ENUMERATE).answer(422, ADMISSION);
+  page.send(close('a')).answer(422, CANCELLED);
+  page.send(opening('b')).answer(422, GONE);
+  page.send(close('b')).answer(200);
+  await requests.settled();
+  assert.deepEqual(
+    requests.failures.map(({ status, path, answered, call }) => ({ status, path, answered, call })),
+    [
+      { status: 422, path: '/wails/runtime', answered: ADMISSION.slice(0, 400), call: undefined },
+      {
+        status: 422,
+        path: '/wails/runtime',
+        answered: CANCELLED.slice(0, 400),
+        call: { method: 'Close', session: 'a' },
+      },
+      {
+        status: 422,
+        path: '/wails/runtime',
+        answered: GONE,
+        call: { method: 'Watch', session: 'b' },
+      },
+    ],
+  );
+  assert.equal(requests.failures[0].asked, ENUMERATE);
+  assert.deepEqual([...requests.closed], ['b']);
+  assert.equal(verdict(requests).length, 2);
+});
+
+test('the verdict waits for a Close that is on its way', async () => {
+  const page = fakePage();
+  const requests = recordRequests(page);
+  page.send(close('a')).answer(422, GONE);
+  const second = page.send(close('a'));
+  const { state, promise } = await watched(requests);
+  assert.equal(state.done, false, 'the second Close has no answer yet');
+  second.answer(200);
+  await promise;
+  assert.deepEqual(verdict(requests), []);
+});
+
+test('the verdict waits for the Close that the runtime sends once the call that opens the session has answered', async () => {
+  const page = fakePage();
+  const requests = recordRequests(page);
+  const watch = page.send(opening('a'));
+  page.send(close('a')).answer(422, GONE);
+  const { state, promise, turn } = await watched(requests);
+  watch.answer(200);
+  await turn();
+  assert.equal(state.done, false, 'the Close that ends the session is not yet sent');
+  page.send(close('a')).answer(200);
+  await promise;
+  assert.deepEqual(verdict(requests), []);
+});
+
+test('the verdict waits for the body of a refusal that arrives while it reads another', async () => {
+  const page = fakePage();
+  const requests = recordRequests(page);
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  page.send(opening('a')).answer(422, first.promise);
+  page.send(close('a')).answer(200);
+  const { state, promise, turn } = await watched(requests);
+  page.send(close('a')).answer(422, second.promise);
+  first.resolve(GONE);
+  await turn();
+  assert.equal(state.done, false, 'the body of the second refusal is not yet read');
+  second.resolve(GONE);
+  await promise;
+  assert.deepEqual(verdict(requests), []);
+});
+
+test('negative control: a Close on its way holds the verdict with nothing refused before it, and one the host then refuses is reported', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const page = fakePage();
+  const requests = recordRequests(page);
+  const closing = page.send(close('a'));
+  const { state, promise } = await watched(requests);
+  assert.equal(state.done, false, 'the Close has no answer yet');
+  closing.answer(422, notFound('The call is not allowed.').replaceAll('not-found', 'forbidden'));
+  t.mock.timers.tick(10_000);
+  await promise;
+  assert.equal(verdict(requests).length, 1);
+});
+
+test('negative control: a Close that fails, and a session no Close ends, do not hold the verdict for good and stay refused', async () => {
+  const page = fakePage();
+  const requests = recordRequests(page, { graceMs: 1 });
+  page.send(close('a')).fail();
+  page.send(close('b')).answer(422, GONE);
+  await requests.settled();
+  assert.equal(verdict(requests).length, 1);
 });
 
 test('negative control: a cancelled answer is a refused request whatever call it answers, and so is any other 4xx or 5xx: the page hangs up on what it cancels, so one that arrives is not its own', () => {

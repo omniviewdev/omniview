@@ -3,14 +3,15 @@
 // page's DOM into a model, makes the expected model from kubectl's output, compares the two, and holds the rules of the page while it loads. Pure functions only (no process, no browser), so `overview.test.mjs` proves each
 // failure mode without a cluster. The browser part is `checkOverview` and `readOverviewDom` in parity.mjs; kubectl is read there too.
 //
-// What the page is (the plugin's `ui/src/overview/`: model.ts, view.tsx, cells.tsx, assess.ts, facts.ts; the host's `ui-next/page/DetailPage.tsx` draws it): one tab, which the press on the connection in the landing's table turns from the landing into
-// the Overview (#2148), titled Overview and on screen; one h1, the connection's NAME; the sidebar's Overview entry current; and up to three sections (the page draws no summary line: Needs attention and the Workloads table carry it), in this order:
+// What the page is (the plugin's `ui/src/overview/`: model.ts, view.tsx, cells.tsx, assess.ts, facts.ts; the host's `ui-next/page/DetailPage.tsx` draws it): a tab of its own, which the press on the connection in the landing's table opens beside the
+// landing's (#2699: a tab never changes its connection), titled Overview and on screen; one h1, the connection's NAME; the sidebar's Overview entry current; and up to three sections (the page draws no summary line: Needs attention and the Workloads table carry it), in this order:
 //   attention  (`data-detail-section=attention`, always) a count beside the title when something is found, then one row for what one check says of one object: the check's title over `name · namespace`, its objects as the row's value. With
 //              nothing found, one row that says `No findings`, which no row of Workloads beside it may contradict. The section keeps its height: a place that no row fills is drawn blank, which is no row.
 //   workloads  a table of the kinds Pods, Deployments, StatefulSets, DaemonSets, Jobs and CronJobs: Status (`Needs attention`, `Healthy`, `Loading`), Total, Failing (`None failing`, `3`, `3+`, `Not checked`, a dash)
 //   cluster    Kubernetes version, Nodes (`1 · 1 ready`), Namespaces, API server (the address without credentials or query)
 // The expected Workloads and Cluster are made from kubectl and the kubeconfig and from no rule of the plugin: each kind fails by a rule written here, in the simple form (a Job whose Failed condition is True, a workload with fewer ready
 // than wanted, a Pod by kubectl's own STATUS word), so the two agree only when the plugin's rules do.
+import { LANDING_TAB } from './landing.mjs';
 import { DERIVED_ID } from './lane.mjs';
 
 export const OVERVIEW_TAB = 'Overview';
@@ -279,14 +280,21 @@ export function expectedOverview({ pods, objects, version, server }) {
 
 // --- the page against kubectl -----------------------------------------------------------------------------------------------------------------------------------------
 
-// The window: one tab, the landing's turned into the Overview, titled Overview and on screen; one heading, the connection's NAME (`context`: what kubectl calls the current context) and never its ID; the sidebar's Overview entry,
+// The window: two tabs, the landing's as it was and after it the Overview's, on screen; one heading, the connection's NAME (`context`: what kubectl calls the current context) and never its ID; the sidebar's Overview entry,
 // and no other, current.
 function compareIdentity(read, { context, id }) {
   const problems = [];
   const { tabs, headings } = read;
-  if (!(tabs.length === 1 && tabs[0].title === OVERVIEW_TAB && tabs[0].selected)) {
+  const [landing, overview] = tabs;
+  if (!(
+    tabs.length === 2 &&
+    landing.title === LANDING_TAB &&
+    !landing.selected &&
+    overview.title === OVERVIEW_TAB &&
+    overview.selected
+  )) {
     problems.push(
-      `tab: the window's tabs are [${tabs.map((tab) => `${JSON.stringify(tab.title)}${tab.selected ? ' on screen' : ''}`).join(', ')}], wanted one tab, titled ${JSON.stringify(OVERVIEW_TAB)}, on screen: the landing's tab becomes the connection's`,
+      `tab: the window's tabs are [${tabs.map((tab) => `${JSON.stringify(tab.title)}${tab.selected ? ' on screen' : ''}`).join(', ')}], wanted two, ${JSON.stringify(LANDING_TAB)} and then ${JSON.stringify(OVERVIEW_TAB)} on screen: the connection opens in a tab of its own and the landing stays`,
     );
   }
 

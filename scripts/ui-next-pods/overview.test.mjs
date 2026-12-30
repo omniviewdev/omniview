@@ -112,8 +112,11 @@ const oracle = (over = {}) =>
 
 // What the page printed once it had settled (the in-page reading of parity.mjs: the tabs of the strip, the headings, the sidebar's current entries, each section as its rows of text).
 const SETTLED = {
-  // The landing's tab, which the press on the connection turned into its Overview (a tab's name is its title, then the connection's name).
-  tabs: [{ title: 'Overview', name: 'Overview, kind-hm3-pin', selected: true }],
+  // The landing's tab, and after it the one the press on the connection opened for its Overview (a tab's name is its title, then the connection's name).
+  tabs: [
+    { title: 'Kubernetes', name: 'Kubernetes', selected: false },
+    { title: 'Overview', name: 'Overview, kind-hm3-pin', selected: true },
+  ],
   headings: ['kind-hm3-pin'],
   current: ['Overview'],
   sections: [
@@ -590,29 +593,35 @@ test('a blank place of Needs attention, which keeps the section at its height, i
   );
 });
 
-test("control tab: no tab, the landing still there, another page's tab, a second tab and an Overview that is not on screen are each reported by the tab rule", () => {
+test("control tab: no tab, the landing alone, the Overview in the landing's place, another page's tab, a third tab and an Overview that is not on screen are each reported by the tab rule", () => {
   const landing = { title: 'Kubernetes', name: 'Kubernetes', selected: false };
   const overview = { title: 'Overview', name: 'Overview, kind-hm3-pin', selected: true };
   const pods = { title: 'Pods', name: 'Pods, kind-hm3-pin', selected: false };
   const wanted =
-    'wanted one tab, titled "Overview", on screen: the landing\'s tab becomes the connection\'s';
+    'wanted two, "Kubernetes" and then "Overview" on screen: the connection opens in a tab of its own and the landing stays';
   const tabsProblems = (...tabs) => problemsOf(seeded((dom) => (dom.tabs = tabs)));
   assert.deepEqual(tabsProblems(), [`tab: the window's tabs are [], ${wanted}`]);
-  // The press on the connection opened nothing, or it opened the Overview beside the landing.
+  // The press on the connection opened nothing, or it turned the landing's own tab into the Overview.
   assert.deepEqual(tabsProblems({ ...landing, selected: true }), [
     `tab: the window's tabs are ["Kubernetes" on screen], ${wanted}`,
   ]);
-  assert.deepEqual(tabsProblems(landing, overview), [
-    `tab: the window's tabs are ["Kubernetes", "Overview" on screen], ${wanted}`,
+  assert.deepEqual(tabsProblems(overview), [
+    `tab: the window's tabs are ["Overview" on screen], ${wanted}`,
   ]);
-  assert.deepEqual(tabsProblems({ ...pods, selected: true }), [
-    `tab: the window's tabs are ["Pods" on screen], ${wanted}`,
+  assert.deepEqual(tabsProblems(landing, { ...pods, selected: true }), [
+    `tab: the window's tabs are ["Kubernetes", "Pods" on screen], ${wanted}`,
   ]);
-  assert.deepEqual(tabsProblems(overview, pods), [
-    `tab: the window's tabs are ["Overview" on screen, "Pods"], ${wanted}`,
+  assert.deepEqual(tabsProblems(pods, overview), [
+    `tab: the window's tabs are ["Pods", "Overview" on screen], ${wanted}`,
   ]);
-  assert.deepEqual(tabsProblems({ ...overview, selected: false }), [
-    `tab: the window's tabs are ["Overview"], ${wanted}`,
+  assert.deepEqual(tabsProblems({ ...landing, selected: true }, overview), [
+    `tab: the window's tabs are ["Kubernetes" on screen, "Overview" on screen], ${wanted}`,
+  ]);
+  assert.deepEqual(tabsProblems(landing, overview, pods), [
+    `tab: the window's tabs are ["Kubernetes", "Overview" on screen, "Pods"], ${wanted}`,
+  ]);
+  assert.deepEqual(tabsProblems(landing, { ...overview, selected: false }), [
+    `tab: the window's tabs are ["Kubernetes", "Overview"], ${wanted}`,
   ]);
 });
 
