@@ -165,8 +165,12 @@ function measure(
     }
 
     const words = fact.querySelector<HTMLElement>(':scope > [data-ov-clip]')!;
+    // What stands beside the words, to the same px whether they are cut or whole: else the line folds one more at its next change, and one less at the one after.
+    const beside = Math.ceil(
+      fact.getBoundingClientRect().width - words.getBoundingClientRect().width,
+    );
     const floor = leastOf(
-      width,
+      words.scrollWidth === 0 ? width : beside + words.scrollWidth,
       words.scrollWidth,
       Number.parseFloat(getComputedStyle(words).fontSize),
       fact.querySelector(':scope > button') !== null,
