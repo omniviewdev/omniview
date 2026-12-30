@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Description, TabRoute } from '../../../shell/core/tabs';
 import { areaByRoute } from '../../../shell/core/tabs/area';
 import { boot, stackPage } from '../../../shell/core/tabs/testing';
-import { seenIn } from './startPlace';
+import { pagesIn, seenIn } from './startPlace';
 
 const contributions = {
   area: areaByRoute,
@@ -19,6 +19,29 @@ const on = (connection: string, name?: string) =>
     connection,
     ...(name === undefined ? {} : { name }),
   });
+
+describe('the pages of a place', () => {
+  it('have the picture that the sidebar draws for their entry: its own visual over its glyph, or the tile of its connection', () => {
+    const identity = { visual: 'conn:acme/north', name: 'north' };
+    const pages = pagesIn([
+      {
+        id: 'group',
+        label: 'Group',
+        icon: 'folder',
+        children: [
+          { id: 'things', label: 'Things', icon: 'box', visual: 'type:acme/thing' },
+          { id: 'plain', label: 'Plain', icon: 'server' },
+        ],
+      },
+      { id: 'north', label: 'north', icon: 'server', identity },
+    ]);
+    expect(pages.map(({ id, subject }) => [id, subject])).toEqual([
+      ['things', { visual: 'type:acme/thing', fallback: 'box' }],
+      ['plain', { visual: undefined, fallback: 'server' }],
+      ['north', { identity }],
+    ]);
+  });
+});
 
 describe('the objects seen lately in a connection', () => {
   it('come from its open and closed tabs, the ones shown last first, each once and ten at most', () => {

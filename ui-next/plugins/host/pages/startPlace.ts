@@ -1,5 +1,5 @@
 import type { IconName, IdentityRef } from '@omniviewdev/kit';
-import type { ShellCount } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ShellCount, ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
 import type {
   Contributions,
   ModifierEvent,
@@ -7,6 +7,7 @@ import type {
   TabsState,
   VisualSubject,
 } from '../../../shell/core/tabs';
+import { entrySubject } from '../../../shell/entrySubject';
 import { routeKey } from '../context/contributions';
 import { SCHEMA_OBJECT_PAGE } from '../schemaPages/routes';
 
@@ -31,6 +32,8 @@ export type StartPage = {
   readonly pane?: string | undefined;
   readonly label: string;
   readonly icon: IconName;
+  /** What its glyph is drawn from, as in the sidebar. */
+  readonly subject?: VisualSubject | undefined;
   readonly count?: ShellCount | null | undefined;
 };
 
@@ -43,11 +46,7 @@ export type SeenObject = {
   readonly subject?: VisualSubject | undefined;
 };
 
-type Entry = {
-  readonly id: string;
-  readonly label: string;
-  readonly icon: IconName;
-  readonly count?: ShellCount | null | undefined;
+type Entry = Pick<ShellTreeNode, 'id' | 'label' | 'icon' | 'visual' | 'identity' | 'count'> & {
   readonly children?: readonly Entry[] | undefined;
 };
 
@@ -55,7 +54,16 @@ type Entry = {
 export function pagesIn(nodes: readonly Entry[], pane?: string): readonly StartPage[] {
   return nodes.flatMap((node): readonly StartPage[] =>
     node.children === undefined
-      ? [{ id: node.id, pane, label: node.label, icon: node.icon, count: node.count }]
+      ? [
+          {
+            id: node.id,
+            pane,
+            label: node.label,
+            icon: node.icon,
+            subject: entrySubject(node),
+            count: node.count,
+          },
+        ]
       : pagesIn(node.children, pane),
   );
 }

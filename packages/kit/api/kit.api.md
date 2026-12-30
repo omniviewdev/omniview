@@ -5537,17 +5537,17 @@ export const SEVERITY_PRESENTATION: {
         readonly glyph: 'bug';
         readonly word: 'Debug';
         readonly role: undefined;
-        readonly ink: "var(--ov-data-cyan)";
-        readonly fill: "var(--ov-tint-cyan)";
-        readonly onFill: "var(--ov-data-cyan)";
+        readonly ink: "var(--ov-fg-muted)";
+        readonly fill: "var(--ov-fill-quiet)";
+        readonly onFill: "var(--ov-fg-muted)";
     };
     readonly info: {
-        readonly glyph: 'status-info';
+        readonly glyph: 'info';
         readonly word: 'Info';
         readonly role: 'info';
-        readonly ink: "var(--ov-status-info)";
-        readonly fill: "var(--ov-status-info-tint)";
-        readonly onFill: "var(--ov-status-info)";
+        readonly ink: "var(--ov-icon)";
+        readonly fill: "var(--ov-fill-quiet)";
+        readonly onFill: "var(--ov-icon)";
     };
     readonly warning: {
         readonly glyph: 'status-warning';

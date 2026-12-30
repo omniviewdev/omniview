@@ -128,6 +128,11 @@ describe("the glyph of a plugin's page header", () => {
     };
     mount([ready({ sidebar, pages: { widgets: listOf('box') } })]);
     expect(await headerGlyph('Widgets')).toBe('server');
+
+    // The list of pages on a new tab draws the entry as the sidebar does.
+    fireEvent.click(screen.getByRole('button', { name: 'New tab' }));
+    const pages = await screen.findByRole('list', { name: /^Pages of/ });
+    expect(pages.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('server');
   });
 
   it('is the generic one for a glyph the kit does not have, never an empty tile', async () => {

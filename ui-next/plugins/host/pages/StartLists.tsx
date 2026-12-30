@@ -37,7 +37,7 @@ export function useStartLists(start: StartPlace | undefined, focus = false) {
     .map((page) => ({
       id: `${page.pane ?? ''}/${page.id}`,
       title: page.label,
-      icon: <Icon name={page.icon} />,
+      icon: <SubjectGlyph icon={page.icon} subject={page.subject} />,
       meta: countText(page.count)?.text,
       onActivate: () => {
         start.onPage(page, pressed.current);

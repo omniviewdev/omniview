@@ -181,7 +181,7 @@ export const LogRow = memo(function LogRow({
           aria-colspan={1 + Number(timeColumn) + Number(levelColumn) + Number(sourceColumn)}
           className={styles.markerCell}
         >
-          <Icon name="status-info" />
+          <Icon name="info" />
           {entry.kind === 'gap'
             ? `${NUMBER.format(entry.dropped)} ${entry.dropped === 1 ? 'line' : 'lines'} dropped`
             : entry.text}

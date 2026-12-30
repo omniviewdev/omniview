@@ -62,7 +62,7 @@ describe('ProblemList', () => {
     expect(rows.map((row) => row.querySelector('svg')?.getAttribute('data-ov-glyph'))).toEqual([
       'status-error',
       'status-warning',
-      'status-info',
+      'info',
     ]);
     for (const svg of container.querySelectorAll('svg')) {
       expect(svg.getAttribute('aria-hidden')).toBe('true');

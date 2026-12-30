@@ -142,7 +142,7 @@ describe('Badge', () => {
   it.each([
     ['trace', 'Trace findings', 'activity'],
     ['debug', 'Debug findings', 'bug'],
-    ['info', 'Info findings', 'status-info'],
+    ['info', 'Info findings', 'info'],
     ['warning', 'Warning findings', 'status-warning'],
     ['error', 'Error findings', 'status-error'],
     ['fatal', 'Fatal findings', 'octagon-x'],
