@@ -60,6 +60,7 @@ export type ChromeCustomizing = { readonly from: Element | null };
 
 /** One bar: its items as an external store, and what the person can do with them. */
 export type ChromeBar = {
+  /** Calls `listener` when the items, one of them, or whether there is something to arrange may have changed. */
   readonly subscribe: (listener: () => void) => () => void;
   /** The ids of the items in the order they are drawn, without the ones the person hid: the same array until an item comes, goes or moves. */
   readonly ids: () => readonly string[];

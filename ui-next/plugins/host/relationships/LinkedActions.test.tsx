@@ -7,14 +7,15 @@ import type {
   GraphNode,
   GraphVia,
 } from '@omniviewdev/runtime/models';
-import type { DataState } from '@omniviewdev/runtime/ui/v2';
+import type { ActionDescriptor, DataState } from '@omniviewdev/runtime/ui/v2';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { farNode, neighbourhood, node, stubNode } from '../../../graph/testing';
 import { ActionDialogs } from '../actions/ActionDialogs';
 import { ActionHostContext } from '../actions/context';
+import { loadDialogPart } from '../actions/dialogPart';
 import type { ActionHost } from '../actions/host';
 import { createActionRunner, type ActionRunner } from '../actions/run';
 import { createActionStore, type ActionStore } from '../actions/store';
@@ -321,9 +322,16 @@ const buttons = () =>
   screen
     .queryAllByRole('button', { name: /^Actions of / })
     .map((button) => button.getAttribute('aria-label') ?? button.textContent);
-const press = async (user: User, name = 'Actions of g') => {
+const pressAlone = async (user: User, name = 'Actions of g') => {
   await user.click(screen.getByRole('button', { name }));
   await flush();
+};
+/** Opens the menu and waits for what it reads, however long that takes: a record that is told before it would be the first one, which is the one the opening stands for. */
+const press = async (user: User, name?: string) => {
+  await pressAlone(user, name);
+  await waitFor(() => {
+    expect(offers('Reading…')).toBe(false);
+  });
 };
 
 const menu = () => screen.getByRole('menu', { hidden: true });
@@ -341,6 +349,11 @@ const expectSaid = (sentence: string) => {
   expect(entry(sentence)).toHaveAttribute('aria-disabled', 'true');
   expect(within(menu()).getAllByRole('menuitem', { hidden: true })).toHaveLength(1);
 };
+
+// The form of an action is a part of its own. How long it takes to come is not what is asked here.
+beforeAll(async () => {
+  await loadDialogPart();
+});
 
 describe('which rows offer actions', () => {
   it('offers them on a strong link and on a declared reference that names one incarnation, and on no other row', async () => {
@@ -548,7 +561,7 @@ describe('what a menu reads', () => {
   it('is still reading while the connection is connecting, and retains nothing of a kind it does not read', async () => {
     world.readiness = { phase: 'connecting' };
     const connecting = await open();
-    await press(connecting.user);
+    await pressAlone(connecting.user);
     expectSaid('Reading…');
     cleanup();
 
@@ -572,10 +585,82 @@ describe('what a menu reads', () => {
     },
   );
 
+  /** The window's own store, whose list of actions is answered when the test says so. */
+  const late = () => {
+    const list = Promise.withResolvers<readonly ActionDescriptor[]>();
+    return { list, store: createActionStore(async () => list.promise) };
+  };
+
+  it('offers the actions that are listed after the kind is known', async () => {
+    const { list, store } = late();
+    const { user } = await open(one, { store });
+    await pressAlone(user);
+    expectSaid('Reading…');
+
+    list.resolve([
+      {
+        id: 'restart',
+        label: 'Restart',
+        description: '',
+        icon: '',
+        scope: 'instance',
+        effect: 'write',
+        streaming: false,
+      },
+    ]);
+
+    await waitFor(() => {
+      expect(offers('Restart')).toBe(true);
+    });
+  });
+
+  it('says so when the list of actions cannot be read', async () => {
+    const { list, store } = late();
+    const { user } = await open(one, { store });
+    await pressAlone(user);
+
+    list.reject(new Error('no answer'));
+    await flush();
+
+    expectSaid('The actions of this resource could not be read.');
+  });
+
+  it('offers no action of a list that no longer holds, and then those of the new one', async () => {
+    const action = (id: string, label: string): ActionDescriptor => ({
+      id,
+      label,
+      description: '',
+      icon: '',
+      scope: 'instance',
+      effect: 'write',
+      streaming: false,
+    });
+    const next = Promise.withResolvers<readonly ActionDescriptor[]>();
+    const discover = vi
+      .fn<() => Promise<readonly ActionDescriptor[]>>()
+      .mockResolvedValueOnce([action('old', 'Old')])
+      .mockReturnValueOnce(next.promise);
+    const store = createActionStore(discover);
+    const { user } = await open(one, { store });
+    await press(user);
+    expect(offers('Old')).toBe(true);
+
+    act(() => {
+      store.invalidate('cloud', 'c1');
+    });
+    await flush();
+    expectSaid('Reading…');
+
+    next.resolve([action('new', 'New')]);
+    await waitFor(() => {
+      expect(offers('New')).toBe(true);
+    });
+  });
+
   it('is still reading while the connection is being checked', async () => {
     world.readiness = { phase: 'checking' };
     const { user } = await open();
-    await press(user);
+    await pressAlone(user);
 
     expectSaid('Reading…');
   });
@@ -611,7 +696,7 @@ describe('what a menu reads', () => {
     'tells no actions apart from actions not read: the catalog is %s',
     async (catalog, sentence) => {
       const { user } = await open(one, { items: () => [], catalog });
-      await press(user);
+      await pressAlone(user);
 
       expectSaid(sentence);
     },
@@ -623,7 +708,7 @@ describe('what a menu reads', () => {
       // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own
       kindOf: () => Object.assign(new Promise<LinkedKind>(() => undefined), { cancel }),
     });
-    await press(user);
+    await pressAlone(user);
     expect(cancel).not.toHaveBeenCalled();
     await user.keyboard('{Escape}');
     await flush();
@@ -843,7 +928,9 @@ describe('a menu that is opened', () => {
     const button = screen.getByRole('button', { name: 'Actions of g' });
     // A pressed button takes no focus of its own in every engine: a click alone, as such an engine sends it.
     fireEvent.click(button, { detail: 1 });
-    await flush();
+    await waitFor(() => {
+      expect(offers('Scale')).toBe(true);
+    });
     fireEvent.click(entry('Scale'));
     await flush();
     await publish({ incarnation: 'uid-10' });
