@@ -21,7 +21,7 @@
 
   /* The row of the places over the row of the tabs. */
   .window[data-rows] {
-    --_top: 72px;
+    --_top: minmax(72px, auto);
   }
 
   /* The frame's columns: rail, sidebar, the gutter after it, the page island, and the right region with the gutter before it. A region the registration does not declare has no track, and no gutter. */

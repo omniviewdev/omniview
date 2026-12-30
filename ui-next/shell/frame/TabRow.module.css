@@ -1,4 +1,4 @@
-/* The row of the tabs: 32 px under the places. The tab on screen is joined to the page below it. */
+/* The row of the tabs: 32 px under the places, or as high as the two lines of the place need. The tab on screen is joined to the page below it. */
 @layer ov.shell {
   /* Both rows are the first of the window's own (`Shell.module.css`). They lie over the page's edge, so that the tab on screen opens into it. */
   .top {
@@ -17,7 +17,7 @@
     align-items: center;
     box-sizing: border-box;
     min-inline-size: 0;
-    block-size: 32px;
+    min-block-size: 32px;
     padding-inline: var(--ov-spacing-6);
   }
   /* stylelint-enable property-disallowed-list */
@@ -76,7 +76,8 @@
     display: flex;
     flex: 1 1 0;
     align-items: stretch;
-    align-self: stretch;
+    /* At the foot of the row, where the tab on screen meets its page. */
+    align-self: flex-end;
     min-inline-size: 0;
     padding-inline-end: var(--ov-spacing-24);
   }

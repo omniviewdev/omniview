@@ -109,7 +109,7 @@ export const ACCENTS = {
 export const HEIGHTS_BY_HAND = {
   'src/components/DataView/DataView.module.css': 1,
   'src/components/GraphCanvas/GraphKey.module.css': 2,
-  'src/components/LogView/LogView.module.css': 3,
+  'src/components/LogView/LogView.module.css': 2,
   'src/components/PageHeader/line.module.css': 1,
   'src/components/ScopePicker/ScopePicker.module.css': 1,
   'ui-next/plugins/host/resource-visuals-page/ResourceVisualsPage.module.css': 1,

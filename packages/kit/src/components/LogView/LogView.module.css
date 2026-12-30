@@ -642,7 +642,7 @@
     outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
-  /* ---- one row (`oneRow`): what the view says besides its lines is one line of 36 px, and the lines have the rest ---- */
+  /* ---- one row (`oneRow`): what the view says besides its lines is one bar of 36 px, or as high as larger text needs, and the lines have the rest ---- */
   .root[data-ov-one-row] {
     position: relative;
   }
@@ -650,7 +650,7 @@
   .root[data-ov-one-row] .filters {
     flex-wrap: nowrap;
     gap: var(--ov-spacing-8);
-    height: 36px;
+    height: auto;
     min-height: 36px;
     padding-block: 0;
     padding-inline: var(--ov-spacing-12) var(--ov-spacing-8);

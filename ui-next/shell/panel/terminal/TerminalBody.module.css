@@ -9,15 +9,15 @@
     min-block-size: 0;
   }
 
-  /* 36 px, as the row of a log. It is always there, so no state moves the screen. */
+  /* 36 px, or as high as larger text needs, as the row of a log. It is always there, so no state moves the screen. */
   .row {
     display: flex;
-    flex: 0 0 36px;
+    flex: none;
     align-items: center;
     gap: var(--ov-spacing-8);
     box-sizing: border-box;
     min-inline-size: 0;
-    block-size: 36px;
+    min-block-size: 36px;
     padding-inline: var(--ov-spacing-12) var(--ov-spacing-8);
     border-block-end: 1px solid var(--ov-border-subtle);
   }

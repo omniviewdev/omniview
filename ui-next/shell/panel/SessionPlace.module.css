@@ -1,4 +1,4 @@
-/* Whose session it is (./SessionPlace.tsx). Two lines in a row of 36 px: the name with its plate, and what the session is of. */
+/* Whose session it is (./SessionPlace.tsx). Two lines: the name with its plate, and what the session is of. A bar with two lines says only how high it is at the least, so that larger text makes it higher. */
 @layer ov.shell {
   .place {
     container-type: inline-size;
@@ -7,6 +7,7 @@
     align-items: center;
     gap: var(--ov-spacing-8);
     min-inline-size: 190px;
+    min-block-size: calc(2 * var(--ov-lh-16) + var(--ov-spacing-2));
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-16);
     white-space: nowrap;
