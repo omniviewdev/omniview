@@ -447,7 +447,7 @@ async function fills(browser, engine, viewportName, viewport, origin) {
   )
     fail(
       where,
-      `the log view ${JSON.stringify(view)} is not the panel's body ${JSON.stringify(body)}, or its tools ${JSON.stringify(column)} are not in the row of 32 px over the lines`,
+      `the log view ${JSON.stringify(view)} is not the panel's body ${JSON.stringify(body)}, or its tools ${JSON.stringify(column)} are not in the row of 36 px over the lines`,
     );
   for (const error of errors) fail(`errors ${where}`, error);
   await context.close();

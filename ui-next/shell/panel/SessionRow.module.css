@@ -1,13 +1,13 @@
-/* The one row over what a session shows (./SessionRow.tsx): 32 px, whose it is and what can be done with it. */
+/* The one row over what a session shows (./SessionRow.tsx): 36 px, whose it is and what can be done with it. */
 @layer ov.shell {
   .row {
     display: flex;
-    flex: 0 0 var(--ov-height-32);
+    flex: 0 0 36px;
     align-items: center;
     gap: var(--ov-spacing-8);
     box-sizing: border-box;
     min-inline-size: 0;
-    block-size: var(--ov-height-32);
+    block-size: 36px;
     padding-inline: var(--ov-spacing-12) var(--ov-spacing-8);
     border-block-end: 1px solid var(--ov-border-subtle);
   }
