@@ -2515,6 +2515,22 @@ describe('PageHeader linked facts that change and that do not fit', () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  it('reads a cut fact as free, so that one update after another answers the same', () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function read(
+      this: Element,
+    ) {
+      // A fact that may be cut is squeezed by its neighbours, under its least.
+      const width = this.hasAttribute('data-ov-long') ? 40 : 100;
+      return new DOMRect(0, 0, this.hasAttribute('data-ov-fact') ? width : 260);
+    });
+    const facts = () => [{ text: 'production-east' }, ...three];
+    const { rerender } = render(provided(facts()));
+    const fact = screen.getByText('production-east').closest('[data-ov-fact]')!;
+    expect(fact.hasAttribute('data-ov-long')).toBe(true);
+    rerender(provided(facts()));
+    expect(fact.hasAttribute('data-ov-long')).toBe(true);
+  });
+
   it('lets only a fact longer than the least it can be cut to give way', () => {
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function read(
       this: Element,

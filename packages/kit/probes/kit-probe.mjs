@@ -30,7 +30,7 @@
 //               and both bodies, scrolled to their end, keep 12 px under their content
 //               NEGATIVE_CONTROL=fill-gap (the filling body against its strip), strip-padding (a taller strip) or bottom-inset (no inset under the body) plants one fault and runs only this section;
 //               exit 0 when the probe sees it in every engine of the run. ASSERTION_OFF=<regex> drops the failures that match.
-//   header      PageHeader/LinkedFacts at 150 to 190 wide: the `+n` button stays in its line, and the focus on a Copy that moves into the menu goes to it, and the line keeps its height with no `ResizeObserver` loop
+//   header      PageHeader/LinkedFacts at 150 to 190 wide: the `+n` button stays in its line, and the focus on a Copy that moves into the menu goes to it, the line keeps its height with no `ResizeObserver` loop, a cut name keeps about 8 characters, and an update at one width changes nothing
 //   tiles       Avatar/WithName at the text sizes 100 and 125: in a chip, a line, running words and a choice, the name is on the middle of the tile (1 px) and inside the box that holds both
 // Exit code 1 when anything fails.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -947,6 +947,57 @@ async function headerFacts(browser, url, where) {
         document.querySelector(`${selector} [data-ov-fact]`).parentElement.getBoundingClientRect()
           .height,
       example,
+    );
+  // What stands beside a name gives way first: a plain fact cut while the line is not tight still shows about 8 characters of its words, or all of them.
+  for (const width of [300, 420, 620]) {
+    await narrow(width);
+    const short = await page.evaluate((selector) => {
+      const facts = document.querySelectorAll(
+        `${selector} [data-ov-linked]:not([data-ov-tight]) > [data-ov-fact]:not([data-ov-link])`,
+      );
+      return [...facts].flatMap((fact) => {
+        const words = fact.querySelector('[data-ov-clip]');
+        // 8 characters of the line's face, a figure being 0.6 of its size.
+        const least = Math.min(
+          words.scrollWidth,
+          8 * 0.6 * parseFloat(getComputedStyle(words).fontSize),
+        );
+        return words.clientWidth < least - 1
+          ? [`${words.textContent} shows ${words.clientWidth} of ${words.scrollWidth} px`]
+          : [];
+      });
+    }, example);
+    if (short.length > 0) fail(where, `header: at ${width} px ${short.join(', ')}`);
+  }
+  // An update measures again, and at one width it must answer the same: a mark left from the last reading must not change what is read. A face that loads is such an update.
+  const moved = await page.evaluate(async (selector) => {
+    const header = document.querySelector(`${selector} header`);
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    const drawn = () =>
+      [...header.querySelectorAll('[data-ov-fact]:not([data-ov-folded]), [data-ov-fact-more]')]
+        .map((part) => Math.round(part.getBoundingClientRect().width))
+        .join();
+    const widths = [];
+    for (let width = 280; width <= 900; width += 1) {
+      header.parentElement.style.cssText = `width: ${width}px; max-width: none; flex: none`;
+      await frame();
+      await frame();
+      const first = drawn();
+      for (let update = 0; update < 2; update += 1) {
+        document.fonts.dispatchEvent(new Event('loadingdone'));
+        await frame();
+        if (drawn() !== first) {
+          widths.push(width);
+          break;
+        }
+      }
+    }
+    return widths;
+  }, example);
+  if (moved.length > 0)
+    fail(
+      where,
+      `header: an update changes the line at ${moved.length} widths, ${moved[0]} px first`,
     );
   await narrow(800);
   const wide = await height();
