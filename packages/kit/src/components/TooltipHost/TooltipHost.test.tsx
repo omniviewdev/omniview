@@ -445,9 +445,9 @@ describe('TooltipHost', () => {
       let top = 98;
       trigger.getBoundingClientRect = () => new DOMRect(40, top, 36, 15);
       const plain = Element.prototype.matches;
-      let over = true;
-      trigger.matches = (selector) =>
-        selector === ':hover' ? over : plain.call(trigger, selector);
+      vi.spyOn(trigger, 'matches').mockImplementation(
+        (selector: string) => selector === ':hover' || plain.call(trigger, selector),
+      );
       hover(trigger, 0);
       act(() => {
         vi.advanceTimersByTime(300);
@@ -461,7 +461,6 @@ describe('TooltipHost', () => {
         vi.advanceTimersByTime(500);
       });
       expect(isOpen()).toBe(true);
-      over = false;
     });
 
     it('does not open for focus that is handed back, as a palette does when Escape closes it', async () => {
