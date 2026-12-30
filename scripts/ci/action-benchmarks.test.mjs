@@ -86,9 +86,12 @@ done
 [[ $count == 5 || $count == 1 ]]
 [[ -n $selection ]]
 if [[ \${SCENARIO-} == held ]]; then
-  # A process that goes on executing the program of this round.
-  cp -- "$(type -P sleep)" "$0.held" && mv -f -- "$0.held" "$0"
-  "$0" 30 </dev/null >/dev/null 2>&1 &
+  # A process that goes on executing the program of this round: a copy of bash, which is bash under any name, waiting at a pipe.
+  cp -- "$BASH" "$0.held" && mv -f -- "$0.held" "$0"
+  [[ -p $0.pipe ]] || mkfifo -- "$0.pipe"
+  "$0" -c 'read -r -t 30 <>"$1"' held "$0.pipe" </dev/null >/dev/null 2>&1 &
+  for ((i = 0; i < 100; i++)); do [[ /proc/$!/exe -ef $0 ]] && break; sleep 0.05; done
+  [[ /proc/$!/exe -ef $0 ]] || { echo 'the holder does not execute the program' >&2; exit 1; }
 fi
 printf '%s %s\\n' "$package" "\${report##*/}" >> "$run_log"
 if [[ $package == backend/pkg/plugin/resource ]]; then
@@ -323,8 +326,7 @@ function runScenario(t, scenario, { paired = false, status = 1 } = {}) {
   for (const [module, pkg, names] of packages) {
     const packageDir = path.join(reports, pkg);
     mkdirSync(packageDir, { recursive: true });
-    const seeded =
-      pkg === registryPackage && ['regression', 'new-row', 'held'].includes(scenario);
+    const seeded = pkg === registryPackage && ['regression', 'new-row', 'held'].includes(scenario);
     // `new-row`: the candidate has a benchmark that the baseline's binary does not run yet.
     const older =
       seeded && scenario === 'new-row'
@@ -377,6 +379,7 @@ function runScenario(t, scenario, { paired = false, status = 1 } = {}) {
     PROBE_LOG: probeLog,
     FIXTURE_LOG: fixtureLog,
     SCENARIO: scenario,
+    ...(scenario === 'held' && { GITHUB_ACTIONS: 'true' }),
   };
   const args = paired ? ['--paired', ...roots] : roots.slice(0, 3);
   const result = spawnSync('bash', [runner, ...args, output], {
@@ -396,6 +399,7 @@ function runScenario(t, scenario, { paired = false, status = 1 } = {}) {
     assert.equal(stage, undefined, result.stderr);
   }
   return {
+    stdout: result.stdout,
     stderr: result.stderr,
     incomplete: stage && path.join(output, stage),
     output,
@@ -573,8 +577,11 @@ test(
   { skip: process.platform !== 'linux' },
   (t) => {
     const run = runScenario(t, 'held', { paired: true, status: 0 });
-    assert.match(run.stderr, /pid \d+ still executed the program after its run: .*benchmark\.test 30/);
+    const named =
+      /pid \d+ still executed the program after its run: .*benchmark\.test -c .*\(parent \d+: /;
+    assert.match(run.stderr, named);
     assert.match(run.stderr, /action-benchmarks: ending it/);
+    assert.match(run.stdout, /^::warning title=A benchmark program was still running::pid \d+ /m);
     assert.equal(run.runsOf(registryPackage).length, 10);
   },
 );
