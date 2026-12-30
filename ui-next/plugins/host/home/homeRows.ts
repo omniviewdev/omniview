@@ -24,8 +24,8 @@ export type HomeHeading = {
   readonly rows: readonly HomeTableRow[];
   /** What is said beside the name, one after the other. */
   readonly texts: readonly string[];
-  /** Something in it did not work. */
-  readonly failed: boolean;
+  /** The one of `texts` that says how many did not work. */
+  readonly failed?: string | undefined;
 };
 
 export type HomeTableRow = HomeConnectionRow | HomeHeading;
@@ -73,16 +73,19 @@ function sayOf(
 ) {
   const rows = [...new Set(shelf.rows)];
   const number = (is: (row: HomeConnectionRow) => boolean): number => rows.filter(is).length;
-  const failed = number((row) => row.role === 'error' && row.closed !== true);
+  const failed = counted(
+    number((row) => row.role === 'error' && row.closed !== true),
+    'failed',
+  );
   return {
-    failed: failed > 0,
+    failed,
     texts: [
       isEmpty ? 'No connections' : undefined,
       counted(
         number((row) => row.role === 'healthy' && row.closed !== true),
         'connected',
       ),
-      counted(failed, 'failed'),
+      failed,
       counted(
         number((row) => row.signIn !== undefined),
         'needs sign-in',

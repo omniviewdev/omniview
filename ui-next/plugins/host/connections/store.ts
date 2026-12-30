@@ -115,6 +115,12 @@ function flatten(answer: Readonly<Record<string, readonly StateRecord[]>>): Host
         reason: silent ? silentSentence(undefined, since, reason) : reason,
         ...(code === undefined ? {} : { code }),
         ...(since === undefined ? {} : { since }),
+        // The error of a read that was not answered is another each time.
+        ...(state === 'connected' ||
+        record.unanswered === true ||
+        (record.readinessError?.requestId ?? '') === ''
+          ? {}
+          : { failure: record.readinessError?.requestId }),
         latest: record.moveID,
         moved: record.moved ? record.moveID : undefined,
         ...(record.moveCause ? { cause: record.moveCause } : {}),
@@ -151,6 +157,7 @@ function reuse(
       before.reason === entry.reason &&
       before.code === entry.code &&
       before.since === entry.since &&
+      before.failure === entry.failure &&
       before.busy === entry.busy &&
       before.notice === entry.notice
       ? before

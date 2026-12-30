@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -192,5 +192,31 @@ describe('several connections', () => {
     expect(actions.transfer).toHaveBeenCalledWith(lab, payments, [eu, us]);
     await user.type(field(), 'Pay{Enter}');
     expect(actions.create).toHaveBeenCalledWith('Pay', [eu, us], lab);
+  });
+});
+
+describe('a change that takes long', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('is said after half a second by the line that was pressed, which takes no second press', async () => {
+    vi.useFakeTimers();
+    const many = Array.from({ length: 4096 }, (_, index) =>
+      homeRow('acme', String(index), `c-${String(index)}`, 'Acme'),
+    );
+    const { actions } = mount([lab, payments], many, lab);
+    vi.mocked(actions.transfer).mockReturnValue(new Promise(() => undefined));
+    const press = () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Payments/ }));
+    };
+
+    press();
+    await act(async () => vi.advanceTimersByTimeAsync(400));
+    expect(lines().join()).not.toContain('Moving');
+    await act(async () => vi.advanceTimersByTimeAsync(200));
+    expect(lines()).toEqual(['Lab Already in Lab', 'Payments Moving 4,096 connections…']);
+    press();
+    expect(actions.transfer).toHaveBeenCalledOnce();
   });
 });

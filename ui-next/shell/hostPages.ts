@@ -37,6 +37,9 @@ export const HOME_PAGE = '$home';
 export const HOME_PAGE_ID = 'home';
 export const HOME_ROUTE: Route = { plugin: HOST_PLUGIN, contribution: HOME_PAGE_ID, params: {} };
 
+/** The id of the Credentials page. */
+export const CREDENTIALS_PAGE = 'credentials';
+
 /** What the window gives a host page when it draws it in a tab. */
 export type HostPageProps = {
   readonly tabs: TabsStore;
