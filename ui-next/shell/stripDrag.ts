@@ -533,6 +533,8 @@ type TabDrag = {
   /** Where the faces stood when the drag began, in what the strip scrolls. */
   readonly spans: readonly Span[];
   readonly from: number;
+  /** The room at the two ends of what is seen of the strip, where the row draws no tab. */
+  readonly room: { readonly left: number; readonly right: number };
   readonly among: { readonly zone: number; readonly first: number; readonly last: number };
   out: boolean;
   away: DragOut | undefined;
@@ -576,7 +578,8 @@ export function bindStripDrag(
         layer.prepend(zone);
       }
 
-      const rtl = getComputedStyle(scroller).direction === 'rtl';
+      const { direction, paddingLeft, paddingRight } = getComputedStyle(scroller);
+      const rtl = direction === 'rtl';
       const faces = [...scroller.children].filter((one) => one instanceof HTMLElement);
       const { scrollLeft } = scroller;
       const spans = faces.map((one) => {
@@ -593,6 +596,10 @@ export function bindStripDrag(
         faces,
         spans,
         from,
+        room: {
+          left: Number.parseFloat(paddingLeft) || 0,
+          right: Number.parseFloat(paddingRight) || 0,
+        },
         among: {
           zone: faces.filter((one) => one.hasAttribute('data-pinned')).length,
           first: group === undefined ? 0 : (same[0] ?? from),
@@ -605,7 +612,7 @@ export function bindStripDrag(
     },
     move: (dragged, at, { id }, hand) => {
       const { x, y } = at;
-      const { faces, spans, from, among, rtl } = dragged;
+      const { faces, spans, from, among, room, rtl } = dragged;
       const box = scroller.getBoundingClientRect();
       const below = y - (box.bottom + ROW);
       const wasOut = dragged.out;
@@ -648,8 +655,8 @@ export function bindStripDrag(
           ? { left: -span.end - scrollLeft, right: -span.start - scrollLeft }
           : { left: span.start - scrollLeft, right: span.end - scrollLeft },
       );
-      const least = Math.max(box.left, Math.min(ends[0].left, ends[1].left));
-      const most = Math.min(box.right, Math.max(ends[0].right, ends[1].right)) - width;
+      const least = Math.max(box.left + room.left, Math.min(ends[0].left, ends[1].left));
+      const most = Math.min(box.right - room.right, Math.max(ends[0].right, ends[1].right)) - width;
       const left = Math.max(least, Math.min(most, x - hand.grip.x));
       const { start: at0, end: at1 } = spans[from];
       hand.ride(left + scrollLeft - (rtl ? -at1 : at0));

@@ -1,8 +1,17 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { Cards } from './Cards';
 import type { ActivityBinding } from './ActivityIndicator';
 import type { ChromeBindings } from './chrome/types';
 import { platformOf } from './core/chords';
+import { guardDoublePress } from './doublePress';
 import type { ModifierEvent, TabId, TabsStore } from './core/tabs';
 import type { MenuItem } from '@omniviewdev/kit';
 import { createTreeMemory } from '@omniviewdev/kit/tree';
@@ -205,6 +214,7 @@ export function Shell({
   const panelId = `${ids}-panel`;
   const root = useRef<HTMLDivElement>(null);
   const [platform] = useState(() => platformOf(navigator));
+  useLayoutEffect(() => guardDoublePress(window), []);
   // HTML preload fetches the bytes but leaves the face inactive until the
   // first identifier uses it. Activate it with the shell, not on navigation.
   useEffect(() => {

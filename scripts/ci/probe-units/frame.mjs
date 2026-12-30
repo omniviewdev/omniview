@@ -1,5 +1,6 @@
 const script = 'ui-next/shell/probes/frame-probe.mjs';
 const rows = 'ui-next/shell/probes/strip-geometry-probe.mjs';
+const presses = 'ui-next/shell/probes/double-press-probe.mjs';
 
 export const units = [
   {
@@ -31,5 +32,19 @@ export const units = [
     env: { ENGINES: 'webkit' },
     plants: 'page',
     seconds: 240,
+  },
+  {
+    id: 'double-press',
+    name: 'Probe that the second press of a double press never acts on what the first one drew, in WebKit and Chromium',
+    script: presses,
+    seconds: 40,
+  },
+  {
+    id: 'double-press-controls',
+    name: 'Detect a second press that reaches what the first one drew',
+    script: presses,
+    controls: ['unheard'],
+    plants: 'page',
+    seconds: 40,
   },
 ];

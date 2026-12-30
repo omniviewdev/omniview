@@ -49,6 +49,8 @@ export type FitColumnDeclaration = {
   readonly mark?: boolean | undefined;
   /** A `fixed` column of words, whose text is measured: it is never narrower than `width`, and has room for its longest text before any other column has more than it needs. */
   readonly words?: boolean | undefined;
+  /** A flexible column whose text is a stand-in for what it draws, which can be shorter (a key to sort by): it asks for no more than the cap, however long that text is. */
+  readonly guessed?: boolean | undefined;
   /** A flexible column: what sits between the cell inset and the text (a tile and its gap), in px. */
   readonly lead?: number | undefined;
   /** A flexible column: what sits after the text beyond the cell inset (a copy button, a trailing chip), in px. */
@@ -139,7 +141,8 @@ export function fitInputs(
     // A value cut in the middle keeps its end: the floor never takes less than the end, an ellipsis and the start of it.
     const kept = sample.tailWidth > 0 ? sample.tailWidth + ellipsis + HEAD_MIN : 0;
     const text = Math.max(FIT_FLOOR[column.kind], kept);
-    const whole = Math.max(header, lead + sample.textWidth + trail);
+    const asked = Math.max(header, lead + sample.textWidth + trail);
+    const whole = column.guessed === true ? Math.min(FIT_CAP, asked) : asked;
     const natural =
       column.draws && column.width ? Math.max(header, column.width) : Math.min(FIT_CAP, whole);
     const min = Math.min(natural, Math.max(text, header));

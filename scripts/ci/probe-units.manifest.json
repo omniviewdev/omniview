@@ -179,7 +179,11 @@
       "delete-silent"
     ]
   },
-  "ui-next/shell/probes/frame-probe.mjs": { "probe": true, "controls": ["round-foot", "cut-foot", "open-room"] },
+  "ui-next/shell/probes/double-press-probe.mjs": { "probe": true, "controls": ["unheard"] },
+  "ui-next/shell/probes/frame-probe.mjs": {
+    "probe": true,
+    "controls": ["round-foot", "cut-foot", "open-room"]
+  },
   "ui-next/shell/probes/home-perf-probe.mjs": {
     "probe": true,
     "controls": ["late-change", "second-row", "key-commits", "idle-timer", "push-out"]

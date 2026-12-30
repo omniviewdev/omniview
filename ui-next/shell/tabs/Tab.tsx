@@ -269,6 +269,7 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
       <button
         type="button"
         className={styles.close}
+        data-press-repeats=""
         tabIndex={-1}
         aria-hidden="true"
         data-slide-part="end"

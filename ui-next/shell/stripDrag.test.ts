@@ -354,6 +354,19 @@ describe('a drag', () => {
     expect(shifts()).toEqual(['', '', '', '']);
   });
 
+  it('stops where the row still draws all of the tab: the room at its ends is for the foot of the one on screen', () => {
+    const s = setup();
+    s.scroller.style.padding = '0 10px';
+    s.scroller.getBoundingClientRect = rect(30, 300);
+    // It is scrolled as far as it goes.
+    Object.defineProperty(s.scroller, 'scrollLeft', { get: () => 0, set: () => undefined });
+    fire(s.tab('b'), 'pointerdown', 150);
+    travel(s.scroller, 32);
+    expect(s.face('b').style.translate).toBe('-64px');
+    travel(s.scroller, 298);
+    expect(s.face('b').style.translate).toBe('86px');
+  });
+
   it('scrolls the strip at its edges, faster the nearer the edge, a step a frame for as long as it can', () => {
     const { scroller } = drag(300);
     let left = 0;

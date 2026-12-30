@@ -390,3 +390,10 @@ describe('a text column that draws its own header', () => {
     expect(axis!.min).toBeLessThan(440);
   });
 });
+
+it('asks for no more than the cap where the text of a flexible column stands in for what it draws', () => {
+  const keys: FitColumnDeclaration = { id: 'keys', kind: 'flex', header: 'Keys', sortable: true };
+  const wide = samples({ keys: { textWidth: 1100, tailWidth: 0 } });
+  expect(fitInputs([keys], wide, measure)[0]?.whole).toBeGreaterThan(1100);
+  expect(fitInputs([{ ...keys, guessed: true }], wide, measure)[0]?.whole).toBe(FIT_CAP);
+});

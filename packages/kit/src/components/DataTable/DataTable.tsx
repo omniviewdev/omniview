@@ -185,6 +185,7 @@ function fitColumns<TRow>(
       // One with no word, a mark or a switch, is no wider than it says while another is there.
       locked: column.resizable === false || (column.hideHeader === true && !trailing),
       words: column.fit === 'fixed' && says,
+      guessed: column.text === undefined,
       // A column of words that gives no text sorts by its words.
       text: (item: SortedRow<TRow>) => {
         if (column.text !== undefined || !says) {

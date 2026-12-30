@@ -219,6 +219,7 @@ function SessionTab({
         type="button"
         className={styles.sessionClose}
         data-shell-part="sessionClose"
+        data-press-repeats=""
         tabIndex={-1}
         aria-hidden="true"
         {...tip(`Close ${item.name}`)}

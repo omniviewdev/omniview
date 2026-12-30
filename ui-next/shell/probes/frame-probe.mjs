@@ -7,6 +7,7 @@
 //   feet    beside the foot the page's color runs out in a curve, on both sides, and a step above it is the frame: in the middle of the strip, for a pinned
 //           first tab, for the last beside the new-tab button, and where the strip is scrolled so far that the tab holds at its edge
 //   held    where the strip is scrolled under the tab that holds at its edge, nothing but its foot is drawn in the room between it and that edge
+//   whole   a tab that is dragged to an end of the scrolled strip stops where the row still draws all of it
 //   quiet   a tab beside it has no line towards it, and under the pointer a fill that keeps clear of the feet
 //   page    no error on the page
 // NEGATIVE_CONTROL=round-foot gives the tab four round corners, as the strip's own faces have; `cut-foot` cuts what stands outside its box; `open-room` shows all that is in the room beside the tab.
@@ -195,6 +196,24 @@ for (const engine of engines) {
                 }
               }
             }
+            const row = page.locator('[data-slide="scroller"]');
+            const { x: rowX, width: rowWidth } = await row.boundingBox();
+            const face = await page.locator(ACTIVE).boundingBox();
+            const y = face.y + face.height / 2;
+            await page.mouse.move(face.x + 40, y);
+            await page.mouse.down();
+            const edge = scroll > 0 ? rowX + 2 : rowX + rowWidth - 2;
+            await page.mouse.move((face.x + edge) / 2, y, { steps: 4 });
+            await page.mouse.move(edge, y, { steps: 4 });
+            await page.waitForTimeout(100);
+            const dragged = await page.locator(ACTIVE).boundingBox();
+            await page.keyboard.press('Escape');
+            await page.mouse.up();
+            await settled(page);
+            if (dragged.x < rowX + 9.5 || dragged.x + dragged.width > rowX + rowWidth - 9.5)
+              problems.push(
+                `whole: ${engine} ${theme} ${name}: dragged to the end the tab is at ${dragged.x} to ${dragged.x + dragged.width}, the row from ${rowX} to ${rowX + rowWidth}`,
+              );
             if (held < 15)
               problems.push(`held: ${engine} ${theme} ${name}: held in ${held} places only`);
             if (drawn.size > 0)
