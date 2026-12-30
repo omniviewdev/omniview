@@ -98,18 +98,18 @@ func hasID(connection string) func(types.Connection) bool {
 }
 
 // rememberOwnedLocked keeps the ids of a plugin that stops, for [PageContext.Owners]. connsMu is held.
-func (c *controller) rememberOwnedLocked(pluginID string) {
-	listed, lost := c.connections[pluginID], c.lostConnections[pluginID]
+func (b *connectionBook) rememberOwnedLocked(pluginID string) {
+	listed, lost := b.connections[pluginID], b.lostConnections[pluginID]
 	if len(listed) == 0 && len(lost) == 0 {
 		return
 	}
-	ids := c.stoppedOwners[pluginID]
+	ids := b.stoppedOwners[pluginID]
 	if ids == nil {
 		ids = make(map[string]struct{}, len(listed)+len(lost))
-		if c.stoppedOwners == nil {
-			c.stoppedOwners = make(map[string]map[string]struct{})
+		if b.stoppedOwners == nil {
+			b.stoppedOwners = make(map[string]map[string]struct{})
 		}
-		c.stoppedOwners[pluginID] = ids
+		b.stoppedOwners[pluginID] = ids
 	}
 	for i := range listed {
 		ids[listed[i].ID] = struct{}{}

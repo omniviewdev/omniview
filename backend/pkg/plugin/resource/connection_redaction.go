@@ -28,51 +28,51 @@ type connectionRedaction struct {
 
 // keepKnownNames adds what a plugin's connections are known by, as it just listed them, to what is kept of them. A file
 // that cannot be written leaves a bundle without the new names, and is logged.
-func (c *controller) keepKnownNames(ctx context.Context, pluginID string, listed []types.Connection) {
-	c.redaction.mu.Lock()
-	defer c.redaction.mu.Unlock()
-	c.keepKnown(ctx, pluginID, func(old knownnames.File) (knownnames.File, bool) {
+func (b *connectionBook) keepKnownNames(ctx context.Context, pluginID string, listed []types.Connection) {
+	b.redaction.mu.Lock()
+	defer b.redaction.mu.Unlock()
+	b.keepKnown(ctx, pluginID, func(old knownnames.File) (knownnames.File, bool) {
 		return knownnames.Merge(old, listed, time.Now())
 	})
 }
 
 // keepKnownWords keeps what a catalog of the plugin calls its types: a connection that is named so is hidden only as the
 // value of a connection. Only the type's own name counts, never its group, which can be a company's.
-func (c *controller) keepKnownWords(ctx context.Context, pluginID string, catalog resourcev2.Catalog) {
+func (b *connectionBook) keepKnownWords(ctx context.Context, pluginID string, catalog resourcev2.Catalog) {
 	words := make([]string, 0, len(catalog.Types))
 	for i := range catalog.Types {
 		typ := catalog.Types[i].Type
 		words = append(words, catalog.Types[i].DisplayName, typ[strings.LastIndexAny(typ, ":./")+1:])
 	}
 
-	c.redaction.mu.Lock()
-	defer c.redaction.mu.Unlock()
+	b.redaction.mu.Lock()
+	defer b.redaction.mu.Unlock()
 	// Connections can list different types: the words of all of them are remembered, and the file is read for new ones.
-	seen := c.redaction.words[pluginID]
+	seen := b.redaction.words[pluginID]
 	all := slices.Concat(seen, words)
 	slices.Sort(all)
 	all = slices.Compact(all)
 	if len(all) == len(seen) {
 		return
 	}
-	if c.redaction.words == nil {
-		c.redaction.words = map[string][]string{}
+	if b.redaction.words == nil {
+		b.redaction.words = map[string][]string{}
 	}
-	c.redaction.words[pluginID] = all
-	c.keepKnown(ctx, pluginID, func(old knownnames.File) (knownnames.File, bool) {
+	b.redaction.words[pluginID] = all
+	b.keepKnown(ctx, pluginID, func(old knownnames.File) (knownnames.File, bool) {
 		return knownnames.MergeWords(old, words)
 	})
 }
 
 // keepKnown changes the plugin's file by merge. redaction.mu is held.
-func (c *controller) keepKnown(ctx context.Context, pluginID string, merge func(knownnames.File) (knownnames.File, bool)) {
-	if err := c.writeKnown(pluginID, merge); err != nil {
-		c.logger.Warnw(ctx, "connection names for redaction not kept", "pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
+func (b *connectionBook) keepKnown(ctx context.Context, pluginID string, merge func(knownnames.File) (knownnames.File, bool)) {
+	if err := b.writeKnown(pluginID, merge); err != nil {
+		b.logger.Warnw(ctx, "connection names for redaction not kept", "pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
 	}
 }
 
-func (c *controller) writeKnown(pluginID string, merge func(knownnames.File) (knownnames.File, bool)) error {
-	root, err := c.pluginStoreFn(pluginID)
+func (b *connectionBook) writeKnown(pluginID string, merge func(knownnames.File) (knownnames.File, bool)) error {
+	root, err := b.pluginStoreFn(pluginID)
 	if err != nil {
 		return err
 	}

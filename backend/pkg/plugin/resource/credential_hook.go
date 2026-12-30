@@ -329,12 +329,12 @@ func credentialRefusal(ctx context.Context, attachErr error) error {
 	return resourcev2.NewError(unauthorizedCode, "")
 }
 
-// connectionListed reports whether the controller lists the connection of the plugin, as it does for a connection the plugin
+// connectionListed reports whether the book lists the connection of the plugin, as it does for a connection the plugin
 // discovered and for one a profile created.
-func (c *controller) connectionListed(pluginID, connectionID string) bool {
-	c.connsMu.RLock()
-	defer c.connsMu.RUnlock()
-	return slices.ContainsFunc(c.connections[pluginID], func(connection types.Connection) bool {
+func (b *connectionBook) connectionListed(pluginID, connectionID string) bool {
+	b.connsMu.RLock()
+	defer b.connsMu.RUnlock()
+	return slices.ContainsFunc(b.connections[pluginID], func(connection types.Connection) bool {
 		return connection.ID == connectionID
 	})
 }

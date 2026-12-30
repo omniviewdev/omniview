@@ -712,7 +712,7 @@ func (l *connectionLooks) erase(pluginID string) error {
 // by the last of them the connections that no plugin lists.
 func (i *connectionIdentities) keep(pluginID string, looks ...map[string]connectionLook) {
 	i.holdPictures(pluginID, looks...)
-	if i.c.visuals == nil {
+	if i.book.visuals == nil {
 		return
 	}
 	var saved []derived.NamedInput
@@ -728,12 +728,12 @@ func (i *connectionIdentities) keep(pluginID string, looks ...map[string]connect
 			saved = append(saved, derived.NamedInput{ID: id, Name: look.Name, Labels: nil, Look: worn})
 		}
 	}
-	i.c.visuals.SetSavedLooks(pluginID, saved)
+	i.book.visuals.SetSavedLooks(pluginID, saved)
 }
 
 // holdPictures has the image store keep the images that looks refer to.
 func (i *connectionIdentities) holdPictures(pluginID string, looks ...map[string]connectionLook) {
-	if i.c.visuals == nil {
+	if i.book.visuals == nil {
 		return
 	}
 	var ids []string
@@ -744,7 +744,7 @@ func (i *connectionIdentities) holdPictures(pluginID string, looks ...map[string
 			}
 		}
 	}
-	i.c.visuals.HoldAssets(visualassets.LooksRoot+":"+pluginID, ids)
+	i.book.visuals.HoldAssets(visualassets.LooksRoot+":"+pluginID, ids)
 }
 
 // KeepConnectionPictures reads the looks of every installed plugin and has the image store keep their pictures, those of plugins that do
@@ -807,16 +807,16 @@ func (l *connectionLooks) holdSavedOf(plugins *appstate.ScopedRoot, pluginID str
 
 // lookClaims is what the connections of a plugin say of the ids they had before: also those that a person removed, which the plugin lists.
 func (i *connectionIdentities) lookClaims(pluginID string) formerClaims {
-	i.c.pluginsMu.RLock()
-	states, _ := i.c.statesFormerIDsLocked(pluginID)
-	i.c.pluginsMu.RUnlock()
-	own := i.c.profileNative.of(pluginID)
+	i.book.generations.pluginsMu.RLock()
+	states, _ := i.book.generations.statesFormerIDsLocked(pluginID)
+	i.book.generations.pluginsMu.RUnlock()
+	own := i.book.profileNative.of(pluginID)
 	known := make(map[string]bool, len(own))
 	for at := range own {
 		known[own[at].ID] = true
 	}
 	connections := slices.Clip(own)
-	for _, connection := range i.c.getConnections(pluginID) {
+	for _, connection := range i.book.getConnections(pluginID) {
 		if !known[connection.ID] {
 			connections = append(connections, connection)
 		}
@@ -828,7 +828,7 @@ func (i *connectionIdentities) lookClaims(pluginID string) formerClaims {
 // are those from before the removal: the host's list may be without the connection already, and has those that a person added.
 func (i *connectionIdentities) forgetLook(pluginID, connectionID string, claims formerClaims) {
 	claims.listed = maps.Clone(claims.listed)
-	for _, connection := range i.c.getConnections(pluginID) {
+	for _, connection := range i.book.getConnections(pluginID) {
 		claims.listed[connection.ID] = true
 	}
 	i.looks.forget(pluginID, connectionID, lookUseOf(claims))
@@ -836,21 +836,21 @@ func (i *connectionIdentities) forgetLook(pluginID, connectionID string, claims 
 
 // style gives the visual store the list of a plugin's connections as a window reads it. The caller holds syncMu.
 func (i *connectionIdentities) style(pluginID string, displayed []types.Connection) {
-	if i.c.visuals == nil {
+	if i.book.visuals == nil {
 		return
 	}
 	inputs := visualConnections(displayed)
 	for at, look := range i.looks.worn(pluginID, displayed, i.lookClaims(pluginID)) {
 		inputs[at].Look = look
 	}
-	i.c.visuals.SetConnections(pluginID, inputs)
+	i.book.visuals.SetConnections(pluginID, inputs)
 }
 
 // restyle tells every window how the connections of a plugin look now.
 func (i *connectionIdentities) restyle(pluginID string) {
-	i.c.syncMu.Lock()
-	defer i.c.syncMu.Unlock()
-	i.style(pluginID, i.c.displayed(pluginID, i.c.getConnections(pluginID)))
+	i.book.syncMu.Lock()
+	defer i.book.syncMu.Unlock()
+	i.style(pluginID, i.book.displayed(pluginID, i.book.getConnections(pluginID)))
 }
 
 // ConnectionLookState is what an editor of a connection's look starts from.
@@ -881,9 +881,9 @@ func (i *connectionIdentities) Look(ctx context.Context, pluginID, connectionID,
 
 func (i *connectionIdentities) lookState(pluginID, connectionID, name string) (ConnectionLookState, error) {
 	var none ConnectionLookState
-	listed := i.c.getConnections(pluginID)
+	listed := i.book.getConnections(pluginID)
 	at := slices.IndexFunc(listed, hasID(connectionID))
-	if at < 0 || i.c.visuals == nil {
+	if at < 0 || i.book.visuals == nil {
 		return none, apperror.ConnectionNotFound(pluginID, connectionID)
 	}
 	if name == "" {
@@ -892,7 +892,7 @@ func (i *connectionIdentities) lookState(pluginID, connectionID, name string) (C
 	if len(name) > maxConnectionNameBytes {
 		return none, nameNotAccepted("A connection name is 120 characters at most.")
 	}
-	look, src, style, found := i.c.visuals.ConnectionDefault(pluginID, connectionID, name, connectionLetters(connectionWords(name)))
+	look, src, style, found := i.book.visuals.ConnectionDefault(pluginID, connectionID, name, connectionLetters(connectionWords(name)))
 	if !found {
 		return none, apperror.ConnectionNotFound(pluginID, connectionID)
 	}
@@ -924,7 +924,7 @@ func (i *connectionIdentities) OfferTone(ctx context.Context, pluginID, connecti
 
 // withLook does what a window asks of the look of a connection, once the call is admitted. A failure is told as any other of a resource.
 func (i *connectionIdentities) withLook(ctx context.Context, operation, pluginID, connectionID string, do func(ctx context.Context) error) error {
-	ctx, err := i.c.admit(ctx, operation, invocation.Target{Provider: pluginID, Connection: connectionID, ResourceType: "", Object: "", Action: "", Scope: nil})
+	ctx, err := i.book.generations.admit(ctx, operation, invocation.Target{Provider: pluginID, Connection: connectionID, ResourceType: "", Object: "", Action: "", Scope: nil})
 	if err != nil {
 		return err
 	}
@@ -955,5 +955,5 @@ func (i *connectionIdentities) chooseLook(
 }
 
 func (i *connectionIdentities) stored(asset string) bool {
-	return i.c.visuals != nil && i.c.visuals.HasAsset(asset)
+	return i.book.visuals != nil && i.book.visuals.HasAsset(asset)
 }

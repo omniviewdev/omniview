@@ -23,18 +23,19 @@ import (
 )
 
 // connectionIdentities is what the host keeps of who each connection is: the name a person gave it (connection_names.go) and how it looks
-// (connection_looks.go). The locks of both are their own, and none of them is held across a call into the controller.
+// (connection_looks.go). The locks of both are their own. connection_store.go says what may be called while they are held.
 type connectionIdentities struct {
-	c     *controller
+	book  *connectionBook
 	names *connectionNames
 	looks *connectionLooks
 	// saves holds one slot for each plugin (chan struct{}): it is taken while a name and a look are saved as one, and by the plugin's stop.
 	saves sync.Map
 }
 
-func newConnectionIdentities(c *controller, logger logging.Logger) *connectionIdentities {
-	storeFn := func(pluginID string) (*appstate.ScopedRoot, error) { return c.pluginStoreFn(pluginID) }
-	i := &connectionIdentities{c: c, names: newConnectionNames(logger, storeFn), looks: nil, saves: sync.Map{}}
+func newConnectionIdentities(
+	book *connectionBook, storeFn func(string) (*appstate.ScopedRoot, error), logger logging.Logger,
+) *connectionIdentities {
+	i := &connectionIdentities{book: book, names: newConnectionNames(logger, storeFn), looks: nil, saves: sync.Map{}}
 	i.looks = newConnectionLooks(logger, storeFn, i.keep)
 	return i
 }
@@ -101,13 +102,13 @@ func (i *connectionIdentities) erase(pluginID string) error {
 // listed says, when it is asked, whether the plugin lists the connection.
 func (i *connectionIdentities) listed(pluginID, connectionID string) func() bool {
 	return func() bool {
-		return slices.ContainsFunc(i.c.getConnections(pluginID), func(connection types.Connection) bool { return connection.ID == connectionID })
+		return slices.ContainsFunc(i.book.getConnections(pluginID), func(connection types.Connection) bool { return connection.ID == connectionID })
 	}
 }
 
 // running says why nothing of a plugin's connections can be changed now, or nil.
 func (i *connectionIdentities) running(pluginID string) error {
-	_, err := i.c.getProvider(pluginID)
+	_, err := i.book.generations.getProvider(pluginID)
 	if err != nil {
 		if p := i.names.existing(pluginID); p != nil && p.stopped.Load() {
 			return pluginRestarting(pluginID)

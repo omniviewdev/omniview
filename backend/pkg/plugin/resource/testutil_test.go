@@ -672,6 +672,14 @@ func TestRecordingEmitter_Reset(t *testing.T) {
 // Test helpers
 // ============================================================================
 
+// newJoinedController is a controller with its modules and nothing else of what NewController makes. A test fills the modules after this:
+// joining makes each of them anew.
+func newJoinedController() *controller {
+	ctrl := &controller{logger: logging.NewNop()}
+	ctrl.joinModules(nil)
+	return ctrl
+}
+
 // newTestControllerWithEmitter creates a controller with a recording emitter
 // and no-op logger. Suitable for unit tests.
 func newTestControllerWithEmitter(t testing.TB) (*controller, *recordingEmitter) {
