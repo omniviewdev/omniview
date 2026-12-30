@@ -698,8 +698,11 @@ func TestAConnectionThatDoesNotAnswerWritesNothingWhenTheOtherStops(t *testing.T
 func TestAConnectionThatDoesNotObserveATypeKeepsNoCoverageOfItOpen(t *testing.T) {
 	t.Parallel()
 	for name, remains := range map[string]func(*testing.T, *sharing){
-		"it lists only part":        func(t *testing.T, r *sharing) { r.joins(t, "conn-2", resourcev2.EnumerationPartial) },
-		"its session failed before": func(t *testing.T, r *sharing) { r.joins(t, "conn-2", resourcev2.EnumerationExhausted); r.fails(t, "conn-2") },
+		"it lists only part": func(t *testing.T, r *sharing) { r.joins(t, "conn-2", resourcev2.EnumerationPartial) },
+		"its session failed before": func(t *testing.T, r *sharing) {
+			r.joins(t, "conn-2", resourcev2.EnumerationExhausted)
+			r.fails(t, "conn-2")
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
