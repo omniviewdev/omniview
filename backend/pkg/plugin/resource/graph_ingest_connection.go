@@ -543,7 +543,7 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 		}
 		source.stop(graphhistory.ResetBindingChanged)
 		// Of the same cluster or account alone: what the connection reached before is none of what it reaches now.
-		if keep && next.keys.declared() && source.env == environments[typ] && reflect.DeepEqual(source.typ.environment, next.environment) {
+		if keep && next.keys.declared() && reflect.DeepEqual(source.typ.environment, next.environment) {
 			left[typ] = source
 		} else {
 			source.forgetKeys()

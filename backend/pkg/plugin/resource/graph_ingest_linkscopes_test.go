@@ -614,7 +614,7 @@ func TestAScopeThatARunningSessionSaysNothingOfAnyMoreGoesAfterTenMinutes(t *tes
 		all  bool
 		want []string
 	}{
-		"one that it named stays, with all that it holds of it": {func(z *zonesRig) {}, false, []string{"one", "quiet"}},
+		"one that it named stays, with all that it holds of it": {func(*zonesRig) {}, false, []string{"one", "quiet"}},
 		"one that it names later too": {func(z *zonesRig) {
 			z.changes("", nil, z.pod("lost", "b"))
 		}, false, []string{"lost", "lost-too", "one", "quiet"}},
@@ -652,5 +652,18 @@ func TestAScopeThatARunningSessionSaysNothingOfAnyMoreGoesAfterTenMinutes(t *tes
 		z.finds(false, "one")
 		z.changes("", nil, z.pod("lost", "b"))
 		z.finds(false, "lost", "lost-too", "one")
+	})
+}
+
+func TestALinkedResourceStaysWhileRecordingIsTurnedOn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		z := newZonesRig(t, false)
+		z.lists(listedWhole, z.pod("one", "a"))
+		z.settings.enabled.Store(true)
+		z.recorded = true
+		z.ingest.SettingsChanged()
+		z.opened()
+		synctest.Wait()
+		z.finds(false, "one")
 	})
 }

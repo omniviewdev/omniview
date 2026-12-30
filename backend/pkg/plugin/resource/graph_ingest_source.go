@@ -703,7 +703,7 @@ func (s *ingestSource) pass(ctx context.Context, snapshot *sourceReadSnapshot) (
 	if s.baseline {
 		exhaustive := coverage.state == readCoverageComplete
 		// The session said something else of how much of the type it lists. One that lists everything as before says nothing new by it.
-		moved := snapshot.coverageRef != s.keysSaid && !(exhaustive && s.keysExhaustive)
+		moved := snapshot.coverageRef != s.keysSaid && (!exhaustive || !s.keysExhaustive)
 		var err error
 		if moved {
 			if !exhaustive {
