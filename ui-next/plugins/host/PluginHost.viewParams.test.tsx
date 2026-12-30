@@ -442,6 +442,59 @@ describe('the parameters of a contributed view of the sidebar', () => {
     expect(of().history.entries).toEqual([view()]);
   });
 
+  const step = (tabs: TabsStore, params?: Record<string, string>) =>
+    tabs.navigate('T', { route: view(params) }, { byPage: true, history: 'push' });
+  it.each<[string, (tabs: TabsStore) => void]>([
+    [
+      'before the place of its tab',
+      (tabs) => {
+        step(tabs, { at: 'kept' });
+        step(tabs);
+      },
+    ],
+    [
+      'after it',
+      (tabs) => {
+        step(tabs, { at: 'kept' });
+        tabs.back('T');
+      },
+    ],
+    [
+      'of a pinned tab behind another',
+      (tabs) => {
+        step(tabs, { at: 'kept' });
+        tabs.pin('T');
+        tabs.activate('other');
+      },
+    ],
+    [
+      'of a closed tab',
+      (tabs) => {
+        step(tabs, { at: 'kept' });
+        tabs.close('T', { confirmed: true });
+      },
+    ],
+  ])('drops what an uninstalled plugin wrote in an address %s', async (_where, hold) => {
+    const { tabs, uninstall } = await workspace();
+    await screen.findByText('Manager at nothing');
+    act(() => {
+      hold(tabs);
+    });
+    const written = () => {
+      const { tabs: open, closed } = tabs.getSnapshot();
+      return [...Object.values(open), ...closed]
+        .flatMap(({ location, history }) => [location.route, ...history.entries])
+        .filter((route) => route.kind === 'extension-view' && route.params !== undefined);
+    };
+    expect(written()).not.toEqual([]);
+    act(() => {
+      uninstall(peer);
+    });
+    await waitFor(() => {
+      expect(written()).toEqual([]);
+    });
+  });
+
   it('links to another view of its own plugin with parameters, without telling the view the connection', async () => {
     const { of } = await workspace();
     const link = await screen.findByRole('link', { name: 'Show in audit' });
