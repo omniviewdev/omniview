@@ -47,6 +47,7 @@ const TINTS = { dark: 65, light: 65 } as const;
 const QUIET = { dark: 7, light: 5 } as const;
 const GROUP = { dark: 5, light: 3 } as const;
 const SELECTED = { dark: 14, light: 8 } as const;
+const SELECTED_HIGH = 25;
 const ALTERNATE = { dark: 5, light: 4 } as const;
 const SEPARATOR = 10;
 const RAISED = 18;
@@ -102,7 +103,8 @@ export function groundProperties(
   const float = over(colors['bg-popup'], frame, 100);
   const tint = TINTS[mode];
   const quiet = high ? colors['bg-inline'] : veil(pole, QUIET[mode]);
-  const chosen = high ? colors['selection-inactive'] : veil(pole, SELECTED[mode]);
+  // In high contrast what is chosen has to be seen without the keyboard being there: a gray at 2 : 1, beside its line.
+  const chosen = high ? over(pole, frame, SELECTED_HIGH) : veil(pole, SELECTED[mode]);
 
   const opaque = high || solid;
   const grounds = opaque

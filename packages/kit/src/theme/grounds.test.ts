@@ -93,6 +93,15 @@ describe('the grounds of a theme', () => {
     }
   });
 
+  it.each(themes.filter(({ contrast }) => contrast === 'high'))(
+    '$id: a chosen row is told apart without the keyboard, and its text reads',
+    (theme) => {
+      const chosen = of(theme).get('selection-quiet') ?? '';
+      expect(contrastRatio(chosen, theme.colors['bg-island'])).toBeGreaterThanOrEqual(1.8);
+      expect(contrastRatio(theme.colors.fg, chosen)).toBeGreaterThanOrEqual(7);
+    },
+  );
+
   it('has no veil in high contrast, nor in a theme that asks to be solid', () => {
     for (const theme of themes) {
       const ground = of(theme, theme.contrast === 'normal');

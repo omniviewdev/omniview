@@ -2033,7 +2033,7 @@
     --ov-hover: #FFFFFF17;
     --ov-selection: #294960;
     --ov-selection-fg: #FFFFFF;
-    --ov-selection-quiet: #131313;
+    --ov-selection-quiet: #404040;
     --ov-chosen-fill: transparent;
     --ov-border-subtle: #6F6F6F;
     --ov-edge: #FFFFFF;
@@ -2224,7 +2224,7 @@
     --ov-hover: #00000017;
     --ov-selection: #93ADC8;
     --ov-selection-fg: #000000;
-    --ov-selection-quiet: #E6E6E6;
+    --ov-selection-quiet: #BFBFBF;
     --ov-chosen-fill: transparent;
     --ov-border-subtle: #767676;
     --ov-edge: #000000;
