@@ -1,5 +1,6 @@
 ---
 kind: fixed
+since: 0.37.0
 area: shell
 audience: user
 title: The menu of a linked resource opens
