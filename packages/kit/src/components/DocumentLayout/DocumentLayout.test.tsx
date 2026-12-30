@@ -127,6 +127,8 @@ it.each([
     expect(panel.tabIndex).toBe(-1);
     await show(true);
     expect(panel.tabIndex).toBe(0);
+    // Beside other things the panel is not what scrolls the text, which keeps a stop of its own.
+    expect(screen.getByRole('region', { name: 'Manual' }).tabIndex).toBe(0);
     expect(drawn).not.toHaveBeenCalled();
     const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');
     unmount();

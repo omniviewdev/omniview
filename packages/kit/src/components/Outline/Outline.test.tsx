@@ -10,6 +10,7 @@ import {
 import '../Markdown/MarkdownContent';
 import { outlineSource } from '../Markdown/outline';
 import { Outline } from './Outline';
+import { BesideTheText } from './Outline.examples';
 
 afterEach(() => {
   cleanup();
@@ -57,6 +58,13 @@ it('scrolls the document to the heading that is pressed, and is one Tab stop', a
   document.querySelector<HTMLElement>('[id$="h-usage"]')!.scrollIntoView = scrollIntoView;
   fireEvent.click(drawn[1]!);
   expect(scrollIntoView).toHaveBeenCalled();
+});
+
+// The text is the caller's to scroll, and nothing in it takes the focus.
+it('is shown beside a text that the keyboard can reach and scroll', async () => {
+  render(<BesideTheText />);
+  expect(screen.getByRole('region', { name: 'Manual' }).tabIndex).toBe(0);
+  await screen.findByRole('navigation', { name: 'Outline' });
 });
 
 it('draws nothing without a heading to go to', async () => {
