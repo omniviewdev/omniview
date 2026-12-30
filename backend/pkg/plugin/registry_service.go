@@ -229,7 +229,7 @@ func (s *RegistryService) ListRegistryPlugins(ctx context.Context, source string
 	if err != nil {
 		return nil, err
 	}
-	plugins, err := client.ListPlugins(ctx)
+	plugins, err := client.ListPlugins(catalogContext(ctx, s.set.pm.settingsProvider))
 	// "Official" is Omniview's word: a registry that a person added cannot say it of its own plugins.
 	if client != s.set.pm.registryClient {
 		for i := range plugins {
@@ -278,7 +278,7 @@ func (s *RegistryService) GetRegistryReadme(ctx context.Context, source, pluginI
 	if err != nil {
 		return "", err
 	}
-	readme, err := client.GetPluginReadme(ctx, pluginID)
+	readme, err := client.GetPluginReadme(catalogContext(ctx, s.set.pm.settingsProvider), pluginID)
 	return readme, s.readError(source, err)
 }
 

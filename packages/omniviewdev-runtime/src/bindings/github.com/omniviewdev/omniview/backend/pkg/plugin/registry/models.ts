@@ -33,6 +33,11 @@ export class AvailablePlugin {
     "update_available": boolean;
 
     /**
+     * ChannelBuilds are the newest builds of the feature channels of a plugin with no stable release, which has no LatestVer.
+     */
+    "channel_builds"?: ChannelBuild[];
+
+    /**
      * GroupNames, OfferedUntil and Unavailable are set only for a plugin shared with the person.
      */
     "group_names"?: string[];
@@ -116,23 +121,59 @@ export class AvailablePlugin {
      */
     static createFrom($$source: any = {}): AvailablePlugin {
         const $$createField5_0 = $$createType0;
-        const $$createField21_0 = $$createType0;
-        const $$createField24_0 = $$createType1;
+        const $$createField21_0 = $$createType2;
+        const $$createField22_0 = $$createType0;
         const $$createField25_0 = $$createType3;
+        const $$createField26_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("tags" in $$parsedSource) {
             $$parsedSource["tags"] = $$createField5_0($$parsedSource["tags"]);
         }
+        if ("channel_builds" in $$parsedSource) {
+            $$parsedSource["channel_builds"] = $$createField21_0($$parsedSource["channel_builds"]);
+        }
         if ("group_names" in $$parsedSource) {
-            $$parsedSource["group_names"] = $$createField21_0($$parsedSource["group_names"]);
+            $$parsedSource["group_names"] = $$createField22_0($$parsedSource["group_names"]);
         }
         if ("capabilities" in $$parsedSource) {
-            $$parsedSource["capabilities"] = $$createField24_0($$parsedSource["capabilities"]);
+            $$parsedSource["capabilities"] = $$createField25_0($$parsedSource["capabilities"]);
         }
         if ("theme_summary" in $$parsedSource) {
-            $$parsedSource["theme_summary"] = $$createField25_0($$parsedSource["theme_summary"]);
+            $$parsedSource["theme_summary"] = $$createField26_0($$parsedSource["theme_summary"]);
         }
         return new AvailablePlugin($$parsedSource as Partial<AvailablePlugin>);
+    }
+}
+
+/**
+ * ChannelBuild is the newest build of a feature channel that this host may run.
+ */
+export class ChannelBuild {
+    "channel": string;
+    "version": string;
+    "published_at": string;
+
+    /** Creates a new ChannelBuild instance. */
+    constructor($$source: Partial<ChannelBuild> = {}) {
+        if (!("channel" in $$source)) {
+            this["channel"] = "";
+        }
+        if (!("version" in $$source)) {
+            this["version"] = "";
+        }
+        if (!("published_at" in $$source)) {
+            this["published_at"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ChannelBuild instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ChannelBuild {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ChannelBuild($$parsedSource as Partial<ChannelBuild>);
     }
 }
 
@@ -210,7 +251,7 @@ export class ThemeFamily {
      * Creates a new ThemeFamily instance from a string or object.
      */
     static createFrom($$source: any = {}): ThemeFamily {
-        const $$createField5_0 = $$createType5;
+        const $$createField5_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("variants" in $$parsedSource) {
             $$parsedSource["variants"] = $$createField5_0($$parsedSource["variants"]);
@@ -243,7 +284,7 @@ export class ThemePresentation {
      */
     static createFrom($$source: any = {}): ThemePresentation {
         const $$createField3_0 = $$createType0;
-        const $$createField4_0 = $$createType7;
+        const $$createField4_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("authors" in $$parsedSource) {
             $$parsedSource["authors"] = $$createField3_0($$parsedSource["authors"]);
@@ -282,7 +323,7 @@ export class ThemeSummary {
      * Creates a new ThemeSummary instance from a string or object.
      */
     static createFrom($$source: any = {}): ThemeSummary {
-        const $$createField0_0 = $$createType8;
+        const $$createField0_0 = $$createType10;
         const $$createField1_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("contracts" in $$parsedSource) {
@@ -335,7 +376,7 @@ export class ThemeVariant {
      * Creates a new ThemeVariant instance from a string or object.
      */
     static createFrom($$source: any = {}): ThemeVariant {
-        const $$createField4_0 = $$createType9;
+        const $$createField4_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("swatches" in $$parsedSource) {
             $$parsedSource["swatches"] = $$createField4_0($$parsedSource["swatches"]);
@@ -437,7 +478,7 @@ export class VersionInfo {
      * Creates a new VersionInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): VersionInfo {
-        const $$createField6_0 = $$createType1;
+        const $$createField6_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("capabilities" in $$parsedSource) {
             $$parsedSource["capabilities"] = $$createField6_0($$parsedSource["capabilities"]);
@@ -448,12 +489,14 @@ export class VersionInfo {
 
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = $Create.Nullable($$createType0);
-const $$createType2 = ThemeSummary.createFrom;
-const $$createType3 = $Create.Nullable($$createType2);
-const $$createType4 = ThemeVariant.createFrom;
-const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = ThemeFamily.createFrom;
+const $$createType1 = ChannelBuild.createFrom;
+const $$createType2 = $Create.Array($$createType1);
+const $$createType3 = $Create.Nullable($$createType0);
+const $$createType4 = ThemeSummary.createFrom;
+const $$createType5 = $Create.Nullable($$createType4);
+const $$createType6 = ThemeVariant.createFrom;
 const $$createType7 = $Create.Array($$createType6);
-const $$createType8 = $Create.Array($Create.Any);
-const $$createType9 = $Create.Map($Create.Any, $Create.Any);
+const $$createType8 = ThemeFamily.createFrom;
+const $$createType9 = $Create.Array($$createType8);
+const $$createType10 = $Create.Array($Create.Any);
+const $$createType11 = $Create.Map($Create.Any, $Create.Any);

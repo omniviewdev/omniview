@@ -595,6 +595,7 @@ const REGISTRY_TILE: TileSpec = {
 export function RegistryHeader({
   plugin,
   version,
+  channel,
   action,
   working,
   onVersions,
@@ -602,6 +603,8 @@ export function RegistryHeader({
 }: {
   readonly plugin: CatalogPlugin;
   readonly version: string;
+  /** The feature channel of the build on offer, for a plugin with no stable release. */
+  readonly channel?: string | undefined;
   readonly action: HeaderAction | undefined;
   readonly working: string | undefined;
   readonly onVersions: (() => void) | undefined;
@@ -668,6 +671,12 @@ export function RegistryHeader({
           <>
             {plugin.official ? <Chip>Official</Chip> : null}
             <Chip>Registry</Chip>
+            {channel === undefined ? null : (
+              <>
+                <Chip>Release candidate</Chip>
+                <Chip>{channel}</Chip>
+              </>
+            )}
           </>
         )
       }

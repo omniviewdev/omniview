@@ -2,7 +2,12 @@ import { Button, Notice, Text } from '@omniviewdev/kit';
 import { useEffect, useRef } from 'react';
 import { RELEASE_REFUSALS } from '../plugins-page/releaseRefusals';
 import type { Updates, UpdatesSnapshot } from './store';
-import type { PluginUpdate, PluginUpdateRefusal } from './types';
+import {
+  finishedVersion,
+  updatedTogether,
+  type PluginUpdate,
+  type PluginUpdateRefusal,
+} from './types';
 import styles from './UpdatesDialog.module.css';
 import { waitedFor } from './waited';
 import { channelName } from './words';
@@ -58,6 +63,7 @@ export default function PluginSection({
   const failed = snapshot.plugins.failed.filter(({ pluginID }) =>
     refused.every((item) => item.pluginID !== pluginID),
   );
+  const together = updatedTogether(available).length;
   const pressed = useRef(false);
   const end = useRef<HTMLParagraphElement>(null);
   // The press's button goes with the last update: the focus goes to what says how it ended.
@@ -105,6 +111,9 @@ export default function PluginSection({
                     .filter(Boolean)
                     .join(' · ')}
                 </Text>
+                {item.staysOn === '' ? null : (
+                  <Text as="p">{finishedVersion(item.version, item.staysOn)}</Text>
+                )}
               </div>
               <Button
                 size="row"
@@ -120,7 +129,7 @@ export default function PluginSection({
           ))}
         </ul>
       )}
-      {available.length === 0 && !updating ? null : (
+      {together === 0 && !updating ? null : (
         <>
           <Text as="p" tone="muted">
             Omniview downloads and checks each package before it replaces the installed one. A
@@ -137,7 +146,7 @@ export default function PluginSection({
           >
             {updating
               ? 'Updating plugins…'
-              : `Update ${available.length} ${available.length === 1 ? 'plugin' : 'plugins'}`}
+              : `Update ${together} ${together === 1 ? 'plugin' : 'plugins'}`}
           </Button>
         </>
       )}

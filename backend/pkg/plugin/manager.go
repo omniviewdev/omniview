@@ -1434,16 +1434,33 @@ func (pm *pluginManager) syncRegistryURLLocked() {
 	}
 }
 
+func showsFeatureChannels(settings pkgsettings.Provider) bool {
+	if settings == nil {
+		return false
+	}
+	show, err := settings.GetBool("developer.show_feature_channels")
+	return err == nil && show
+}
+
+// catalogContext is the context of a read of the catalog or of one listing: with the plugins that have only channel builds
+// for a person who asked to see feature channels, and for no one else.
+func catalogContext(ctx context.Context, settings pkgsettings.Provider) context.Context {
+	if showsFeatureChannels(settings) {
+		return registry.WithFeatureChannels(ctx)
+	}
+	return ctx
+}
+
 // ListAvailablePlugins returns all available registry plugins.
 func (pm *pluginManager) ListAvailablePlugins() ([]registry.AvailablePlugin, error) {
 	pm.syncRegistryURL()
-	return pm.registryClient.ListPlugins(context.Background())
+	return pm.registryClient.ListPlugins(catalogContext(context.Background(), pm.settingsProvider))
 }
 
 // GetPluginReadme fetches the README for a registry plugin.
 func (pm *pluginManager) GetPluginReadme(pluginID string) (string, error) {
 	pm.syncRegistryURL()
-	return pm.registryClient.GetPluginReadme(context.Background(), pluginID)
+	return pm.registryClient.GetPluginReadme(catalogContext(context.Background(), pm.settingsProvider), pluginID)
 }
 
 // GetPluginReviews fetches reviews for a registry plugin.
@@ -1471,10 +1488,7 @@ func (pm *pluginManager) registryReleaseHistory(ctx context.Context, client *reg
 		return RegistryReleaseHistory{}, errors.New("invalid registry release page")
 	}
 	effective := pm.effectiveReleaseChannel(pluginID)
-	showFeatures := false
-	if pm.settingsProvider != nil {
-		showFeatures, _ = pm.settingsProvider.GetBool("developer.show_feature_channels")
-	}
+	showFeatures := showsFeatureChannels(pm.settingsProvider)
 	switch {
 	case channel == "":
 		channel = effective

@@ -62,6 +62,8 @@ export type PluginUpdate = {
   readonly registry: string;
   readonly artifactChecksum: string;
   readonly release: unknown;
+  /** The feature channel that the plugin is pinned to, where this is a stable release: it leaves a build of the channel for one that can lack what that had. Else "". */
+  readonly staysOn: string;
   /** How many running operations its automatic update waits for. */ readonly waitsFor: number;
   /** And how many tabs with unsaved changes. */ readonly waitsForTabs: number;
   /** And what else, in the host's words: "1 terminal, 2 port forwards". */ readonly waitsForOthers: string;
@@ -95,6 +97,18 @@ export type PluginUpdates = {
   readonly failed: readonly PluginUpdateFailure[];
   readonly blocked: readonly PluginUpdateBlocked[];
 };
+
+/** The updates that one press takes together. A stable release for a plugin on a channel is taken by its own press only, in its review. */
+export const updatedTogether = (available: readonly PluginUpdate[]): readonly PluginUpdate[] =>
+  available.filter(({ staysOn }) => staysOn === '');
+
+/** The feature channel that a plugin pinned to `pin` is on and keeps with a release of `channel`: only stable is taken without leaving one. A plugin that is pinned to stable is on none. Else "". */
+export const channelKept = (pin: string, channel: string): string =>
+  channel === 'stable' && pin.startsWith('feature-') ? pin : '';
+
+/** What a person is told of a stable release for a plugin that keeps `kept`. Candidates are promised only of a channel that is known to be `active`. */
+export const finishedVersion = (version: string, kept: string, active = false): string =>
+  `${version} is a finished version; ${active ? 'later candidates still come to you' : `this plugin stays on ${kept}`}.`;
 
 export const NO_PLUGIN_UPDATES: PluginUpdates = Object.freeze({
   available: [],
@@ -179,6 +193,7 @@ export function parsePluginUpdates(value: unknown): PluginUpdates {
       registry: text(item.registry),
       artifactChecksum: text(record(item.release).artifactChecksum),
       release: item.release,
+      staysOn: channelKept(text(record(item.release).previousChannel), text(item.channel)),
       waitsFor: count(item.waitsFor),
       waitsForTabs: count(item.waitsForTabs),
       waitsForOthers: text(item.waitsForOthers),

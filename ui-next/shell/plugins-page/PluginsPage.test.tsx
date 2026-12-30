@@ -1962,6 +1962,277 @@ describe('registry', () => {
     expect(detail()).not.toHaveTextContent(CANARY);
   });
 
+  it('offers a plugin that has only channel builds as a release candidate, and pins the channel that was chosen', async () => {
+    const builds = ['feature-rc', 'feature-next'].map((channel) => ({
+      channel,
+      version: `0.1.0-${channel}.1.1`,
+      published_at: '2026-12-20T00:00:00Z',
+    }));
+    const install = vi.fn<RegistryClient['install']>(async () => undefined);
+    const releases = vi.fn<RegistryClient['releases']>(async (_id, channel) => ({
+      versions: builds
+        .filter((build) => build.channel === channel)
+        .map((build) => publishedRelease(build.version, { channel })),
+      effectiveChannel: 'stable',
+      showFeatureChannels: true,
+      more: false,
+    }));
+    const { user } = await mount([], {
+      entries: [],
+      registry: registryFixture({
+        catalog: async () => [
+          catalogEntry('harbor', {
+            latest_version: '',
+            latest_release_at: '',
+            channel_builds: builds,
+          }),
+        ],
+        releases,
+        install,
+      }),
+    });
+    await user.click(await screen.findByRole('radio', { name: 'Registry 1' }));
+    const row = document.querySelector('[data-pl-part="row"]');
+    expect(row).toHaveTextContent('Release candidate · feature-rc, feature-next');
+    expect(
+      await screen.findByRole('button', { name: 'Install 0.1.0-feature-rc.1.1' }),
+    ).toBeEnabled();
+    const head = detail().querySelector('[data-pl-part="head-meta"]');
+    expect(head).toHaveTextContent('Release candidate');
+    expect(head).toHaveTextContent('feature-rc');
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Channel' }), 'feature-next');
+    expect(head).toHaveTextContent('feature-next');
+    await user.click(await screen.findByRole('button', { name: 'Install 0.1.0-feature-next.1.1' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent(
+      'This is a release candidate: a test build from the feature-next channel, not a finished release.',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Install' }));
+    expect(install).toHaveBeenCalledExactlyOnceWith(
+      'harbor',
+      expect.objectContaining({ version: '0.1.0-feature-next.1.1', channel: 'feature-next' }),
+      true,
+      undefined,
+    );
+
+    await user.click(screen.getByRole('tab', { name: 'Versions' }));
+    expect(await screen.findByRole('row', { name: /0\.1\.0-feature-next/ })).toBeInTheDocument();
+    expect(releases.mock.calls.every(([, channel]) => channel !== '')).toBe(true);
+  });
+
+  it('offers stable to a plugin on a channel as an ordinary update that stays on the channel', async () => {
+    const channel = 'feature-rc';
+    const stable = publishedRelease('1.0.0');
+    const install = vi.fn<RegistryClient['install']>(async () => undefined);
+    const version = '1.0.0-feature-rc.3.1';
+    const { user } = await mount(
+      [
+        inventoryEntry('berry', {
+          revision: 'managed-archive',
+          releaseChannel: channel,
+          metadata: { version },
+        }),
+      ],
+      {
+        entries: [],
+        seeded: true,
+        registry: registryFixture({
+          catalog: async () => [catalogEntry('berry', { latest_version: '1.0.0' })],
+          releases: async () => ({
+            versions: [publishedRelease(version, { channel }), stable],
+            effectiveChannel: channel,
+            more: false,
+          }),
+          install,
+        }),
+      },
+    );
+    await user.click(await screen.findByRole('button', { name: 'Update to 1.0.0 from Registry' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent(
+      '1.0.0 is a finished version; this plugin stays on feature-rc.',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Update' }));
+    expect(install).toHaveBeenCalledExactlyOnceWith('berry', stable, false, {
+      version,
+      channel,
+      revision: 'managed-archive',
+    });
+  });
+
+  const PINNED = '1.0.0-feature-rc.3.1';
+  const LEAVES =
+    'Berry leaves feature-rc for stable 1.0.0. Later builds of feature-rc will not be offered.';
+  it.each([
+    {
+      does: 'keeps an active channel with an update',
+      active: true,
+      title: 'Update Berry 1.0.0?',
+      words: '1.0.0 is a finished version; later candidates still come to you.',
+    },
+    {
+      does: 'keeps an archived channel with an update',
+      title: 'Update Berry 1.0.0?',
+      words: '1.0.0 is a finished version; this plugin stays on feature-rc.',
+    },
+    {
+      does: 'keeps following the channel of the host with an update',
+      pin: '',
+      title: 'Update Berry 1.0.0?',
+      words: 'newer compatible releases from feature-rc',
+    },
+    {
+      does: 'leaves the channel by a choice of its own',
+      press: 'Leave feature-rc',
+      title: 'Leave feature-rc?',
+      confirm: 'Leave and update',
+      words: LEAVES,
+    },
+    {
+      does: 'leaves the channel of the host by a choice of its own',
+      pin: '',
+      press: 'Leave feature-rc',
+      title: 'Leave feature-rc?',
+      confirm: 'Leave and update',
+      words: LEAVES,
+    },
+    {
+      does: 'leaves the channel for an older version',
+      version: '1.1.0-feature-rc.1.1',
+      press: 'Downgrade',
+      title: 'Leave feature-rc?',
+      confirm: 'Leave and downgrade',
+      words: LEAVES,
+    },
+    {
+      does: 'leaves the channel with the version that is installed',
+      version: '1.0.0',
+      press: 'Reinstall',
+      title: 'Leave feature-rc?',
+      confirm: 'Leave feature-rc',
+      words: LEAVES,
+    },
+  ])(
+    'stable in Versions $does',
+    async ({
+      version = PINNED,
+      pin = 'feature-rc',
+      press = 'Update',
+      active = false,
+      title,
+      confirm = 'Update',
+      words,
+    }) => {
+      const channel = 'feature-rc';
+      const install = vi.fn<RegistryClient['install']>(async () => undefined);
+      const { user } = await mount(
+        [
+          inventoryEntry('berry', {
+            revision: 'managed-archive',
+            releaseChannel: pin,
+            metadata: { version },
+          }),
+        ],
+        {
+          entries: [],
+          seeded: true,
+          registry: registryFixture({
+            catalog: async () => [catalogEntry('berry', { latest_version: '1.0.0' })],
+            releases: async () => ({
+              versions: [publishedRelease('1.0.0')],
+              effectiveChannel: channel,
+              more: false,
+            }),
+            channels: async () => (active ? [channel] : []),
+            install,
+          }),
+        },
+      );
+      await user.click(screen.getByRole('tab', { name: 'Versions' }));
+      const row = await screen.findByRole('row', { name: /1\.0\.0/ });
+      await user.click(within(row).getByRole('button', { name: press }));
+      const dialog = screen.getByRole('dialog', { name: title });
+      await waitFor(() => {
+        expect(dialog).toHaveTextContent(words);
+      });
+      await user.click(within(dialog).getByRole('button', { name: confirm }));
+      expect(install.mock.calls[0]?.[2]).toBe(words === LEAVES);
+    },
+  );
+
+  it('promises later candidates only of a channel that is still active when it asks', async () => {
+    const channel = 'feature-rc';
+    const again = Promise.withResolvers<readonly string[]>();
+    const channels = vi
+      .fn<RegistryClient['channels']>()
+      .mockResolvedValueOnce([channel])
+      .mockReturnValue(again.promise);
+    const { user } = await mount(
+      [
+        inventoryEntry('berry', {
+          revision: 'managed-archive',
+          releaseChannel: channel,
+          metadata: { version: PINNED },
+        }),
+      ],
+      {
+        entries: [],
+        seeded: true,
+        registry: registryFixture({
+          catalog: async () => [catalogEntry('berry', { latest_version: '1.0.0' })],
+          releases: async () => ({
+            versions: [publishedRelease('1.0.0')],
+            effectiveChannel: channel,
+            showFeatureChannels: true,
+            more: false,
+          }),
+          channels,
+        }),
+      },
+    );
+    await user.click(screen.getByRole('tab', { name: 'Versions' }));
+    await screen.findByRole('button', { name: 'Release channel: Current' });
+    await user.click(screen.getByRole('button', { name: 'Update to 1.0.0 from Registry' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('this plugin stays on feature-rc.');
+    await act(async () => {
+      again.resolve([]);
+      await settle();
+    });
+    expect(channels).toHaveBeenCalledTimes(2);
+    expect(dialog).toHaveTextContent('this plugin stays on feature-rc.');
+  });
+
+  it('shows and hides release candidates as soon as the setting is saved', async () => {
+    let shown = true;
+    const { h, user } = await mount([], {
+      entries: [],
+      windowCache: true,
+      registry: registryFixture({
+        catalog: async () => [
+          catalogEntry('berry'),
+          ...(shown
+            ? [
+                catalogEntry('harbor', {
+                  latest_version: '',
+                  channel_builds: [{ channel: 'feature-rc', version: '0.1.0-feature-rc.1.1' }],
+                }),
+              ]
+            : []),
+        ],
+      }),
+    });
+    await user.click(await screen.findByRole('radio', { name: 'Registry 2' }));
+    shown = false;
+    await act(async () => {
+      h.events.emit('settings/changed', { kind: 'host', categories: ['developer'] });
+      await settle();
+    });
+    expect(await screen.findByRole('radio', { name: 'Registry 1' })).toBeInTheDocument();
+    expect(screen.queryByText('Harbor')).not.toBeInTheDocument();
+  });
+
   it('sorts releases by publication date and leaves unreported dates last', async () => {
     const { user } = await mount([], {
       entries: [],

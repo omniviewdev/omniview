@@ -376,6 +376,28 @@ describe('one press for all plugins', () => {
     ]);
   });
 
+  it('does not take a plugin to stable that was pinned to a channel while the pass ran', async () => {
+    const host = fakeHost();
+    host.held.plugins = { available: [cog, gadget] };
+    const updates = await started(host);
+    await updates.check();
+    // The same package is offered: only what the plugin is pinned to is new.
+    host.client.install.mockImplementationOnce(async () => {
+      host.held.plugins = {
+        available: [{ ...gadget, release: { ...gadget.release, previousChannel: 'feature-rc' } }],
+      };
+    });
+
+    await updates.updateAll();
+
+    expect(host.client.install.mock.calls.map(([id]) => id)).toEqual(['cog']);
+    expect(updates.getSnapshot()).toMatchObject({
+      updated: 1,
+      refused: [],
+      plugins: { available: [{ pluginID: 'gadget', staysOn: 'feature-rc' }] },
+    });
+  });
+
   it('leaves a plugin alone that the person kept running, and goes on with the next', async () => {
     const host = fakeHost();
     host.held.plugins = { available: [cog, gadget] };
