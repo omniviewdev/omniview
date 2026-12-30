@@ -5961,26 +5961,33 @@ export function PluginHost({
     unreadable,
   ]);
 
-  // An uninstalled plugin takes what its views wrote in the addresses of tabs, open and closed: the tabs stand, at the views' start.
+  // An uninstalled plugin takes what its views wrote in the addresses of tabs, open and closed: the tabs stand, at the views' start. The code for it is asked for only where one of the routes it goes through is such an address.
   useEffect(
     () =>
       plugins.onUninstalled?.((gone) => {
-        void import('../../shell/core/tabs/reroute').then(({ reroute }) => {
-          tabs.apply((state, context) =>
-            reroute(state, context, (route) => {
-              if (
-                route.kind !== 'extension-view' ||
-                route.params === undefined ||
-                pluginOf(route.offer) !== gone
-              ) {
-                return undefined;
-              }
+        const without = (route: TabRoute): TabRoute | undefined => {
+          if (
+            route.kind !== 'extension-view' ||
+            route.params === undefined ||
+            pluginOf(route.offer) !== gone
+          ) {
+            return undefined;
+          }
 
-              const { params: _gone, ...view } = route;
-              return view;
-            }),
-          );
-        });
+          const { params: _gone, ...view } = route;
+          return view;
+        };
+
+        const { tabs: open, closed } = tabs.getSnapshot();
+        if (
+          [...Object.values(open), ...closed].some(({ location, history }) =>
+            [location.route, ...history.entries].some((route) => without(route) !== undefined),
+          )
+        ) {
+          void import('../../shell/core/tabs/reroute').then(({ reroute }) => {
+            tabs.apply((state, context) => reroute(state, context, without));
+          });
+        }
       }),
     [plugins, tabs],
   );
