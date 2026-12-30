@@ -25,7 +25,7 @@ import { copyToClipboard } from '../panel/logs/clipboard';
 import { packageSize } from '../plugins-page/ReleasePanels';
 import type PluginSectionView from './PluginSection';
 import { BUSY_STATES, type Updates, type UpdatesSnapshot } from './store';
-import type { PluginUpdate, UpdateStatus } from './types';
+import { updatedTogether, type PluginUpdate, type UpdateStatus } from './types';
 import styles from './UpdatesDialog.module.css';
 import { useNotes } from './useNotes';
 import {
@@ -543,7 +543,7 @@ export function UpdatesDialog({
     updates,
     snapshot,
     disabled,
-    snapshot.plugins.available.length > 0 || snapshot.updating,
+    updatedTogether(snapshot.plugins.available).length > 0 || snapshot.updating,
   );
   const body = useRef<HTMLDivElement>(null);
   // A button that goes with a change of state, or with the last plugin update, takes the focus with it: it goes to Close or Later, which stays.

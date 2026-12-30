@@ -143,7 +143,14 @@ func TestPluginUpdatesComeFromOneBatch(t *testing.T) {
 			PreviousVersion: &installed, PreviousRevision: "revision-g-replaced", Version: "1.1.0", Channel: "stable",
 			RegistrySource: source, ArtifactChecksum: reviewTestChecksum, Unreviewed: true,
 		},
-	}}, updates.Available, "a pinned plugin never leaves its channel")
+	}, {
+		PluginID: "h-pinned", Name: "h-pinned", InstalledVersion: "1.0.0", Version: "2.0.0", Channel: "stable",
+		Registry: "Omniview Registry",
+		Release: RegistryRelease{
+			PreviousVersion: &installed, PreviousRevision: "revision-h-pinned", PreviousChannel: "feature-abc", Version: "2.0.0", Channel: "stable",
+			RegistrySource: source, ArtifactChecksum: reviewTestChecksum, Unreviewed: true,
+		},
+	}}, updates.Available, "a pinned plugin takes stable and keeps its pin")
 	require.Empty(t, updates.Failed)
 	entry := func(id, version, message string) PluginUpdateBlocked {
 		return PluginUpdateBlocked{PluginID: id, Name: id, Version: version, Message: message}

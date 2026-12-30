@@ -58,14 +58,15 @@ func TestListPluginUpdatesOnStableHost(t *testing.T) {
 	server := updatesRegistry(t, map[string][]regclient.PluginVersion{
 		"b-update": newer, "a-incompatible": {incompatible, published("1.5.0", "")},
 		"current": {published("1.0.0", "")}, "pinned": {published("2.0.0", ""), published("1.0.1-feature-abc.1.1", "feature-abc")},
+		"ahead":    {published("2.0.0", ""), published("2.1.0-feature-abc.1.1", "feature-abc")},
 		"disabled": newer, "dev": newer, "local": newer, "builtin": newer,
 	})
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("stable")
-	for _, id := range []string{"b-update", "a-incompatible", "current", "pinned", "disabled", "dev", "local", "builtin", "broken"} {
+	for _, id := range []string{"b-update", "a-incompatible", "current", "pinned", "ahead", "disabled", "dev", "local", "builtin", "broken"} {
 		addInstalled(pm, id)
 	}
-	pm.records["pinned"].ReleaseChannel = "feature-abc"
+	pm.records["pinned"].ReleaseChannel, pm.records["ahead"].ReleaseChannel = "feature-abc", "feature-abc"
 	pm.records["disabled"].Enabled = false
 	pm.records["dev"].DevMode = true
 	pm.records["local"].ArchiveProvenance.Kind = plugintypes.ArchiveLocal
@@ -76,15 +77,17 @@ func TestListPluginUpdatesOnStableHost(t *testing.T) {
 	for _, update := range updates.Available {
 		got = append(got, update.PluginID+"@"+update.Version)
 	}
-	require.Equal(t, []string{"a-incompatible@1.5.0", "b-update@2.0.0", "pinned@1.0.1-feature-abc.1.1"}, got)
+	require.Equal(t, []string{"a-incompatible@1.5.0", "ahead@2.1.0-feature-abc.1.1", "b-update@2.0.0", "pinned@2.0.0"}, got)
 	// A registry without the batch check: what is offered is still what InstallRegistryRelease takes, pinned or not.
 	source, _ := pm.registryClient.SourceSnapshot()
 	previous := "1.0.0"
 	require.Equal(t, RegistryRelease{
-		PreviousVersion: &previous, PreviousRevision: "revision-pinned", PreviousChannel: "feature-abc", PinChannel: true,
-		Version: "1.0.1-feature-abc.1.1", Channel: "feature-abc", RegistrySource: source, ArtifactChecksum: reviewTestChecksum,
+		PreviousVersion: &previous, PreviousRevision: "revision-ahead", PreviousChannel: "feature-abc", PinChannel: true,
+		Version: "2.1.0-feature-abc.1.1", Channel: "feature-abc", RegistrySource: source, ArtifactChecksum: reviewTestChecksum,
 		Unreviewed: true,
-	}, updates.Available[2].Release)
+	}, updates.Available[1].Release)
+	require.False(t, updates.Available[3].Release.PinChannel, "a stable release is taken without leaving the channel")
+	require.Equal(t, "feature-abc", updates.Available[3].Release.PreviousChannel)
 	require.Len(t, updates.Failed, 1)
 	require.Equal(t, "broken", updates.Failed[0].PluginID)
 	require.NotContains(t, updates.Failed[0].Message, "secret")
@@ -94,22 +97,25 @@ func TestListPluginUpdatesOnStableHost(t *testing.T) {
 func TestListPluginUpdatesOnFeatureHostFallsBackToStable(t *testing.T) {
 	server := updatesRegistry(t, map[string][]regclient.PluginVersion{
 		"fallback": {published("2.0.0", "")},
-		// The channel has a build, so a newer stable release is not recommended.
+		// The channel has a build, and the newer stable release has overtaken it.
 		"behind": {published("0.9.0-feature-abc.1.1", "feature-abc"), published("2.0.0", "")},
+		"ahead":  {published("2.0.0", ""), published("2.1.0-feature-abc.1.1", "feature-abc")},
 		"pinned": {published("2.0.0", "")},
 	})
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
-	for _, id := range []string{"fallback", "behind", "pinned"} {
+	for _, id := range []string{"fallback", "behind", "pinned", "ahead"} {
 		addInstalled(pm, id)
 	}
 	pm.records["pinned"].ReleaseChannel = "feature-abc"
 
 	updates := pm.ListPluginUpdates(t.Context())
 	require.Empty(t, updates.Failed)
-	require.Len(t, updates.Available, 1)
-	require.Equal(t, "fallback", updates.Available[0].PluginID)
-	require.Equal(t, "2.0.0", updates.Available[0].Version)
+	var got []string
+	for _, update := range updates.Available {
+		got = append(got, update.PluginID+"@"+update.Version)
+	}
+	require.Equal(t, []string{"ahead@2.1.0-feature-abc.1.1", "behind@2.0.0", "fallback@2.0.0", "pinned@2.0.0"}, got)
 }
 
 func TestListPluginUpdatesReportsSyncResults(t *testing.T) {
@@ -174,6 +180,21 @@ func TestListPluginUpdatesReportsSyncResults(t *testing.T) {
 	require.Empty(t, pm.ListPluginUpdates(t.Context()).Failed)
 }
 
+// A registry with the batch check says itself when stable has overtaken the channel. The installed plugin takes it and stays on the channel.
+func TestAPluginOnAChannelIsOfferedStableAndStaysOnTheChannel(t *testing.T) {
+	pm := newTestManager(t)
+	pm.registryClient = registry.NewClient("http://127.0.0.1:0")
+	plugin := pluginUpdateCandidate{id: "p", version: "1.0.0-feature-abc.3.1", pinned: "feature-abc", channel: "feature-abc", revision: "r"}
+	target := regclient.UpdateTarget{Version: "1.0.0", Checksum: reviewTestChecksum}
+	result := PluginUpdates{}
+	result.add(&pluginUpdateGroup{client: pm.registryClient, source: "s"}, plugin, regclient.PluginUpdate{
+		ID: "p", Status: regclient.UpdateAvailable, ChannelActive: true, Target: &target,
+	})
+	require.Len(t, result.Available, 1)
+	require.Equal(t, "stable", result.Available[0].Channel)
+	require.False(t, result.Available[0].Release.PinChannel)
+}
+
 // What a person is offered is installed as it was offered: one press takes it, and it cannot land on another
 // installation than the one it was offered for.
 func TestAnOfferedReleaseInstallsAsItWasOffered(t *testing.T) {
@@ -209,6 +230,17 @@ func TestAnOfferedReleaseInstallsAsItWasOffered(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, next, meta.Version)
 	require.Empty(t, pm.records["good"].ReleaseChannel, "an update does not pin a plugin")
+
+	stays := newTestManager(t)
+	stays.registryClient = registry.NewClient(server.URL)
+	stays.registryClient.Configure(server.URL, key)
+	addInstalled(stays, "good").ReleaseChannel = "feature-abc"
+	offeredStable := stays.ListPluginUpdates(t.Context()).Available
+	require.Len(t, offeredStable, 1)
+	_, installErr := stays.InstallRegistryRelease("good", offeredStable[0].Release)
+	require.NoError(t, installErr)
+	require.Equal(t, next, stays.records["good"].Metadata.Version)
+	require.Equal(t, "feature-abc", stays.records["good"].ReleaseChannel, "stable is an update on the channel, not a way out of it")
 
 	_, err = pm.InstallRegistryRelease("good", offered[0].Release)
 	require.ErrorContains(t, err, "Installed plugin changed")

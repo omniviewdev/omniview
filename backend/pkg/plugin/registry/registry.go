@@ -27,6 +27,7 @@ import (
 	"golang.org/x/mod/semver"
 
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/internal/releasechannel"
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
 	"github.com/omniviewdev/omniview/internal/version"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -58,6 +59,8 @@ type AvailablePlugin struct {
 	LatestVer       string   `json:"latest_version"`
 	LatestReleaseAt string   `json:"latest_release_at,omitempty"`
 	UpdateAvail     bool     `json:"update_available"`
+	// ChannelBuilds are the newest builds of the feature channels of a plugin with no stable release, which has no LatestVer.
+	ChannelBuilds []ChannelBuild `json:"channel_builds,omitempty"`
 
 	// GroupNames, OfferedUntil and Unavailable are set only for a plugin shared with the person.
 	GroupNames   []string `json:"group_names,omitempty"`
@@ -67,6 +70,13 @@ type AvailablePlugin struct {
 	// Capabilities are declarations of the latest compatible release. Nil means unrecorded.
 	Capabilities *[]string     `json:"capabilities"`
 	ThemeSummary *ThemeSummary `json:"theme_summary,omitempty"`
+}
+
+// ChannelBuild is the newest build of a feature channel that this host may run.
+type ChannelBuild struct {
+	Channel     string `json:"channel"`
+	Version     string `json:"version"`
+	PublishedAt string `json:"published_at"`
 }
 
 // VersionInfo represents a plugin version for the frontend.
@@ -304,6 +314,14 @@ type artifactRequestKey struct{}
 
 type versionDiscoveryKey struct{}
 
+type featureChannelsKey struct{}
+
+// WithFeatureChannels asks ListPlugins and GetPluginReadme for the plugins that have only builds of feature channels too.
+// A registry that does not know the wish ignores it.
+func WithFeatureChannels(ctx context.Context) context.Context {
+	return context.WithValue(ctx, featureChannelsKey{}, true)
+}
+
 type versionDiscovery struct {
 	supported bool
 }
@@ -403,6 +421,9 @@ func (t *compatibilityTransport) roundTrip(req *http.Request) (*http.Response, e
 	discovery, _ := req.Context().Value(versionDiscoveryKey{}).(*versionDiscovery)
 	if discovery != nil && req.Method == http.MethodGet && strings.HasSuffix(req.URL.Path, "/versions") {
 		query.Set("include_incompatible", "true")
+	}
+	if req.Context().Value(featureChannelsKey{}) != nil {
+		query.Set("include_feature_channels", "true")
 	}
 	clone.URL.RawQuery = query.Encode()
 	resp, err := t.next.RoundTrip(clone)
@@ -558,6 +579,12 @@ func (c *Client) fetchAllPlugins(ctx context.Context, query url.Values) ([]Avail
 			plugin := toAvailablePlugin(item.Plugin, nightly)
 			if plugin.Capabilities != nil {
 				plugin.ThemeSummary = item.ThemeSummary
+			}
+			for _, build := range item.ChannelBuilds {
+				// Only what the host would also read and install.
+				if releasechannel.IsFeature(build.Channel) && releasechannel.ValidVersion(build.Channel, build.Version) {
+					plugin.ChannelBuilds = append(plugin.ChannelBuilds, build)
+				}
 			}
 			all = append(all, plugin)
 		}

@@ -360,6 +360,50 @@ describe('the Software update dialog', () => {
     return { section, warned, ended };
   }
 
+  it('takes a stable release for a plugin on a channel by its own press only, and says what it is', async () => {
+    const host = fakeHost();
+    const stable = {
+      ...gadgetUpdate,
+      pluginID: 'harbor',
+      name: 'Harbor',
+      version: '0.23.1',
+      channel: 'stable',
+      release: { ...gadgetUpdate.release, previousChannel: 'feature-rc' },
+    };
+    host.held.plugins = { available: [stable] };
+    const { updates, user } = await mount(host);
+    await updates.check();
+    const section = await screen.findByRole('region', { name: 'Plugins' });
+    expect(section).toHaveTextContent(
+      '0.23.1 is a finished version; this plugin stays on feature-rc.',
+    );
+    expect(within(section).getByRole('button', { name: /^Review update/ })).toBeEnabled();
+    expect(within(section).queryByRole('button', { name: /^Update \d+/ })).toBeNull();
+
+    host.held.plugins = { available: [stable, gadgetUpdate] };
+    await updates.check();
+    const pass = vi.spyOn(updates, 'updateAll');
+    await user.click(await within(section).findByRole('button', { name: 'Update 1 plugin' }));
+    // The pass itself, however long a loaded machine takes to load its chunk.
+    await act(async () => pass.mock.results[0]?.value);
+    expect(updates.getSnapshot()).toMatchObject({ updating: false, updated: 1 });
+    expect(host.client.install.mock.calls.map(([id]) => id)).toEqual([gadgetUpdate.pluginID]);
+  });
+
+  it('updates a plugin that is pinned to stable with the others, and says nothing of a channel', async () => {
+    const host = fakeHost();
+    host.held.plugins = {
+      available: [
+        { ...gadgetUpdate, release: { ...gadgetUpdate.release, previousChannel: 'stable' } },
+      ],
+    };
+    const { updates } = await mount(host);
+    await updates.check();
+    const section = await screen.findByRole('region', { name: 'Plugins' });
+    expect(within(section).getByRole('button', { name: 'Update 1 plugin' })).toBeEnabled();
+    expect(section).not.toHaveTextContent('finished version');
+  });
+
   it('updates a borrower and its owner with one press, though the borrower is listed first, and ends on how many', async () => {
     const host = borrowingHost();
     const { section, warned, ended } = await pressUpdateAll(host);

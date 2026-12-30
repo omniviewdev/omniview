@@ -121,6 +121,35 @@ describe('the pane', () => {
     expect(onSelect).toHaveBeenCalledWith('two');
   });
 
+  it.each([
+    [
+      'the search has no hit',
+      { entries: new Map([['berry', catalogEntry('berry')]]) },
+      'zz',
+      'No matching plugins',
+    ],
+    ['the registry was read and lists nothing', {}, '', 'No plugins listed'],
+    ['it lists nothing to search', {}, 'zz', 'No plugins listed'],
+    ['it was never read', { failed: true, fetchedAt: 0 }, 'zz', 'Couldn’t reach the registry'],
+    [
+      'it listed nothing before and cannot be read now',
+      { failed: true },
+      '',
+      'Couldn’t reach the registry',
+    ],
+  ])('says what is true of an empty registry list where %s', async (_, patch, search, words) => {
+    const { model } = await opened([]);
+    const user = userEvent.setup();
+    render(<List model={model} catalog={{ ...blankCatalog, ...patch }} />);
+    await user.click(screen.getByRole('radio', { name: /^Registry/ }));
+    if (search !== '') {
+      await user.type(screen.getByRole('searchbox', { name: 'Search plugins' }), search);
+    }
+
+    expect(await screen.findByText(words)).toBeInTheDocument();
+    expect(screen.queryByText(/registry is empty/i)).not.toBeInTheDocument();
+  });
+
   it('gives the installed view an accessible source switch and a count', async () => {
     const { model } = await opened(four);
     render(<List model={model} />);
