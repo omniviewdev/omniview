@@ -169,10 +169,13 @@ for (const engine of engines) {
           const end = tabs.at(-1).right <= strip.right + 1 ? [add.left - tabs.at(-1).right] : [];
           return {
             rooms: [...between, ...end],
-            foot: Number.parseFloat(getComputedStyle(face, '::before').width),
+            foot: Number.parseFloat(
+              getComputedStyle(face.querySelector('[data-ov-joins]'), '::before').width,
+            ),
           };
         }, TAB);
         rooms.push(...read.rooms);
+        if (!(read.foot > 0)) say('room', where, 'the tab on screen has no foot');
         if (read.rooms.some((room) => room < read.foot - 0.6))
           say('room', where, `${Math.min(...read.rooms)} px, and the foot is ${read.foot}`);
       }
@@ -195,7 +198,10 @@ for (const engine of engines) {
               const own = document.querySelectorAll(tab)[at];
               const on = document.querySelector(`${tab}[data-active]`).getBoundingClientRect();
               const foot = Number.parseFloat(
-                getComputedStyle(document.querySelector(`${tab}[data-active]`), '::before').width,
+                getComputedStyle(
+                  document.querySelector(`${tab}[data-active] [data-ov-joins]`),
+                  '::before',
+                ).width,
               );
               const box = own.getBoundingClientRect();
               const style = getComputedStyle(own, '::after');

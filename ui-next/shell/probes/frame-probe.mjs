@@ -16,9 +16,10 @@ import { serveFrame } from './frame-build.mjs';
 
 const engines = (process.env.ENGINES ?? 'webkit,chromium').split(',');
 const ACTIVE = '[data-shell-part="tab"][data-active]';
+const GROUND = `${ACTIVE} [data-ov-joins]`;
 const CONTROLS = {
-  'round-foot': `${ACTIVE} { border-radius: 6px !important; }`,
-  'cut-foot': `${ACTIVE} { overflow: clip !important; }`,
+  'round-foot': `${GROUND} { border-radius: 6px !important; }`,
+  'cut-foot': `${GROUND} { overflow: clip !important; }`,
 };
 const control = process.env.NEGATIVE_CONTROL;
 if (control && !Object.hasOwn(CONTROLS, control)) throw new Error(`Unknown control ${control}`);
@@ -99,7 +100,7 @@ for (const engine of engines) {
                 requestAnimationFrame(() => requestAnimationFrame(done));
               });
               const { left, right, bottom, height } = face.getBoundingClientRect();
-              const style = getComputedStyle(face, '::before');
+              const style = getComputedStyle(face.querySelector('[data-ov-joins]'), '::before');
               return { left, right, bottom, height, foot: Number.parseFloat(style.width) };
             },
             [ACTIVE, scroll],
@@ -148,16 +149,24 @@ for (const engine of engines) {
         await page.setViewportSize({ width: 1440, height: 500 });
         await page.locator('[data-shell-part="tab"] [role="tab"]').nth(1).click();
         await page.locator('[data-shell-part="tab"]').nth(2).hover();
-        const quiet = await page.evaluate(() => {
+        const quiet = await page.evaluate((active) => {
           const next = document.querySelectorAll('[data-shell-part="tab"]')[2];
           const fill = getComputedStyle(next, '::after');
+          const joined = document.querySelector(active);
+          const foot = Number.parseFloat(
+            getComputedStyle(joined.querySelector('[data-ov-joins]'), '::before').width,
+          );
           return {
             own: getComputedStyle(next).backgroundColor,
-            inset: Number.parseFloat(fill.left),
+            clear:
+              next.getBoundingClientRect().left +
+              Number.parseFloat(fill.left) -
+              joined.getBoundingClientRect().right -
+              foot,
             line: getComputedStyle(next).borderInlineStartWidth,
           };
-        });
-        if (quiet.own !== 'rgba(0, 0, 0, 0)' || !(quiet.inset >= 2) || quiet.line !== '0px')
+        }, ACTIVE);
+        if (quiet.own !== 'rgba(0, 0, 0, 0)' || !(quiet.clear > -0.6) || quiet.line !== '0px')
           problems.push(`quiet: ${engine} ${theme}: ${JSON.stringify(quiet)}`);
         await page.close();
       }
