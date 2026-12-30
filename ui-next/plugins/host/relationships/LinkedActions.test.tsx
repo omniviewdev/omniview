@@ -11,10 +11,11 @@ import type { ActionDescriptor, DataState } from '@omniviewdev/runtime/ui/v2';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { farNode, neighbourhood, node, stubNode } from '../../../graph/testing';
 import { ActionDialogs } from '../actions/ActionDialogs';
 import { ActionHostContext } from '../actions/context';
+import { loadDialogPart } from '../actions/dialogPart';
 import type { ActionHost } from '../actions/host';
 import { createActionRunner, type ActionRunner } from '../actions/run';
 import { createActionStore, type ActionStore } from '../actions/store';
@@ -348,6 +349,11 @@ const expectSaid = (sentence: string) => {
   expect(entry(sentence)).toHaveAttribute('aria-disabled', 'true');
   expect(within(menu()).getAllByRole('menuitem', { hidden: true })).toHaveLength(1);
 };
+
+// The form of an action is a part of its own. How long it takes to come is not what is asked here.
+beforeAll(async () => {
+  await loadDialogPart();
+});
 
 describe('which rows offer actions', () => {
   it('offers them on a strong link and on a declared reference that names one incarnation, and on no other row', async () => {
