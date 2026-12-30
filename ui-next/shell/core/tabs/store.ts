@@ -151,6 +151,8 @@ export type TabsStore = {
 
   readonly back: (id?: TabId, guard?: NavigationGuard) => TabResult;
   readonly forward: (id?: TabId, guard?: NavigationGuard) => TabResult;
+  /** Goes to the entry of the history at `index` (`HistoryItem.index`), as one step. */
+  readonly goToEntry: (index: number, id?: TabId, guard?: NavigationGuard) => TabResult;
   readonly canBack: (id?: TabId) => boolean;
   readonly canForward: (id?: TabId) => boolean;
   /** The titles in a direction, nearest first, at most 10. */
@@ -317,6 +319,7 @@ export function createTabsStore(options: TabsStoreOptions): TabsStore {
 
     back: (id, guard) => run(step(state, ctx, target(id), 'back', guard)),
     forward: (id, guard) => run(step(state, ctx, target(id), 'forward', guard)),
+    goToEntry: (index, id, guard) => run(step(state, ctx, target(id), index, guard)),
     canBack: (id) => canGo(ctx, state.tabs[target(id) ?? ''], 'back'),
     canForward: (id) => canGo(ctx, state.tabs[target(id) ?? ''], 'forward'),
     historyList: (id, direction = 'back') => historyList(state, ctx, target(id), direction),

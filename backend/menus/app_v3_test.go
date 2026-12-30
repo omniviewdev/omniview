@@ -422,6 +422,63 @@ func TestAClearedChordLeavesTheItemWithNone(t *testing.T) {
 	}
 }
 
+// boundKeys is the application's key bindings as the menu leaves them, by accelerator.
+type boundKeys map[string]func(application.Window)
+
+func (k boundKeys) Add(accelerator string, callback func(application.Window)) {
+	k[accelerator] = callback
+}
+
+func (k boundKeys) Remove(accelerator string) {
+	delete(k, accelerator)
+}
+
+// A frameless window on Windows has no menu bar, and Wails binds an item's accelerator while it builds one: every accelerator the
+// menu shows is then a key binding of the application that does what a click on its item does, and a person's new chord moves it.
+func TestTheMenuBindsItsKeysWhereNoWindowDrawsIt(t *testing.T) {
+	keys := boundKeys{}
+	follow := newFollower(keymap.New(nil))
+	follow.bindings = keys
+	menu := application.NewMenu()
+	clicked := make(chan string, 1)
+	click := func(name string) func(*application.Context) {
+		return func(*application.Context) { clicked <- name }
+	}
+	follow.add(menu, "New Tab", "host.tab.new", windows, click("New Tab"))
+	follow.add(menu, "Settings…", "host.settings.open", windows, click("Settings"))
+	follow.add(menu, "Force Reload", "host.window.forceReload", windows, click("Force Reload"))
+	follow.add(menu, "Zoom Out", "host.view.zoomOut", windows, click("Zoom Out"))
+	settings, forceReload, custom := accel("", ","), accel("Shift", "F"), accel("Alt", "S")
+	// Wails on Windows says OEM_MINUS of a press of the minus key.
+	zoomOut := strings.TrimSuffix(accel("", "-"), "-") + "OEM_MINUS"
+	requireKeys := func(want map[string]string) {
+		t.Helper()
+		require.Len(t, keys, len(want))
+		for accelerator, name := range want {
+			require.Contains(t, keys, accelerator)
+			keys[accelerator](nil)
+			require.Equal(t, name, <-clicked)
+		}
+	}
+	// New Tab draws its chord as text and leaves the key to the page.
+	requireKeys(map[string]string{settings: "Settings", forceReload: "Force Reload", zoomOut: "Zoom Out"})
+
+	moved := "Mod+Alt+S"
+	follow.update(keymap.New(keymap.Bound{"host.settings.open": &moved, "host.view.zoomOut": nil}))
+	requireKeys(map[string]string{custom: "Settings", forceReload: "Force Reload"})
+
+	// Two items trade chords in one change, and each keeps the one it took.
+	taken, given := "Mod+Shift+F", "Mod+,"
+	follow.update(keymap.New(keymap.Bound{"host.settings.open": &taken, "host.window.forceReload": &given}))
+	requireKeys(map[string]string{forceReload: "Settings", settings: "Force Reload", zoomOut: "Zoom Out"})
+
+	follow.update(keymap.New(keymap.Bound{"host.settings.open": nil}))
+	requireKeys(map[string]string{forceReload: "Force Reload", zoomOut: "Zoom Out"})
+
+	follow.update(keymap.New(nil))
+	requireKeys(map[string]string{settings: "Settings", forceReload: "Force Reload", zoomOut: "Zoom Out"})
+}
+
 // The windows' menus are drawn again only for a change they show: a commit that wrote the chord of an action a person accepted, or a chord for a command the menu has no item for, or the chord
 // an item already shows, changes no item.
 func TestAnUpdateSaysWhetherAnyItemShowsSomethingElse(t *testing.T) {

@@ -75,6 +75,8 @@ const SPEC: readonly Spec[] = [
     chords: ['Control+Shift+Tab', 'Control+Alt+ArrowLeft'],
   },
   { route: 'tabs', command: 'host.tab.previous', chords: ['Shift+Meta+['], platform: 'mac' },
+  { route: 'tabs', command: 'host.tab.back', chords: ['Meta+['], platform: 'mac' },
+  { route: 'tabs', command: 'host.tab.forward', chords: ['Meta+]'], platform: 'mac' },
 
   { route: 'panel', command: 'host.panel.toggle', chords: ['Meta+J'], platform: 'mac' },
   { route: 'panel', command: 'host.panel.toggle', chords: ['Control+J'], platform: 'other' },

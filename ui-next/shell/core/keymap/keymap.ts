@@ -219,6 +219,8 @@ export const ROUTES: Readonly<Record<Routed, RouteTable>> = {
       'host.tab.next',
       'host.tab.previous',
       'host.tab.last',
+      'host.tab.back',
+      'host.tab.forward',
       ...JUMPS,
     ],
     () => TABS,
@@ -309,9 +311,13 @@ const PLATFORMS: readonly Platform[] = ['mac', 'other'];
 const EVERYWHERE: readonly Context[] = ['global', 'tabs', 'palette'];
 /**
  * Whether a chord bound to the application is the application's in a code editor too. It is one that types nothing and edits nothing there: Command (Control where that is the platform's), Control with Alt, or a chord the host
- * reserves with a modifier. A Mac's Control alone is the text's editing keys (Control D deletes), and Alt alone types characters (Alt L is `@` on a German keyboard): those stay the editor's.
+ * reserves with a modifier. Command with a bracket indents, a Mac's Control alone is the text's editing keys (Control D deletes), and Alt alone types characters (Alt L is `@` on a German keyboard): those stay the editor's.
  */
 function leavesEditors(chord: string, platform: Platform): boolean {
+  if (chord === 'Mod+[' || chord === 'Mod+]') {
+    return false;
+  }
+
   const parts = new Set(chord.split('+').slice(0, -1));
   if (
     parts.has('Mod') ||
@@ -342,12 +348,6 @@ function entriesOf(input: KeymapInput): {
   }
 
   const entries: Entry[] = [];
-  for (const [command, held] of defaults) {
-    if (!(input.commands?.has(command) ?? false)) {
-      entries.push(...held);
-    }
-  }
-
   for (const [command, choice] of input.commands ?? []) {
     const contexts = new Set(
       choice.contexts ??
@@ -366,7 +366,18 @@ function entriesOf(input: KeymapInput): {
     }
   }
 
-  return { entries, defaults };
+  // What a person bound to a key stays theirs when the host has a use for that key later. An action is asked after the tabs, so there the host's row would win.
+  const actions = new Set((input.actions ?? []).map(({ command }) => command));
+  const taken = (row: Entry): boolean =>
+    entries.some(
+      ({ chord, command, context }) =>
+        resolveChord(chord, input.platform) === resolveChord(row.chord, input.platform) &&
+        (overlaps(row.context, context, chord) || (actions.has(command) && row.context === 'tabs')),
+    );
+  const kept = [...defaults]
+    .filter(([command]) => !(input.commands?.has(command) ?? false))
+    .flatMap(([, held]) => held.filter((row) => !taken(row)));
+  return { entries: [...kept, ...entries], defaults };
 }
 
 /** The chord a row list shows: in the app's window the first native one, and in a browser tab the first alternate, each falling back to the other kind. */

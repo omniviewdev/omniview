@@ -238,11 +238,10 @@ export function reload(
 }
 
 /** The entry a step leads to, never one of another area, and whether the tab itself goes there: a tab that holds its page goes between the entries of that page alone. */
-function stepOf(ctx: Context, tab: Tab, direction: HistoryDirection) {
+function stepOf(ctx: Context, tab: Tab, index: number) {
   const { entries, own, index: from } = tab.history;
-  const index = from + (direction === 'back' ? -1 : 1);
   const route = entries[index];
-  if (route === undefined || !mayStep(ctx.plugins, tab, route)) {
+  if (route === undefined || index === from || !mayStep(ctx.plugins, tab, route)) {
     return undefined;
   }
 
@@ -252,8 +251,9 @@ function stepOf(ctx: Context, tab: Tab, direction: HistoryDirection) {
     sameMount(tab.location.route, route) ? tab.said : undefined,
   );
   const to: Resolved = { route, face, key };
-  // The link between the two entries: the later one says who made it.
-  const linked = own?.[Math.max(index, from)] === true && !losesDraft(ctx, tab, true);
+  // The links between the two entries: the later one of each says who made it.
+  const links = own?.slice(Math.min(index, from) + 1, Math.max(index, from) + 1);
+  const linked = links?.every(Boolean) === true && !losesDraft(ctx, tab, true);
   if (linked || goesOn(ctx, tab, to)) {
     return { index, to, inPlace: true };
   }
@@ -265,16 +265,16 @@ function stepOf(ctx: Context, tab: Tab, direction: HistoryDirection) {
 
 /** Whether a step leads anywhere. Back from a page that its tab holds opens beside it; Forward does not. */
 export const canGo = (ctx: Context, tab: Tab | undefined, direction: HistoryDirection): boolean => {
-  const step = tab && stepOf(ctx, tab, direction);
+  const step = tab && stepOf(ctx, tab, tab.history.index + (direction === 'back' ? -1 : 1));
   return step !== undefined && (direction === 'back' || step.inPlace);
 };
 
-/** One step in a tab's history (ch16 S50): the page of that entry, given what that page kept when the tab left it, and nothing asked of the page. The page it leaves keeps its state with its entry (H7). Back from a page that the tab holds opens the entry beside it, as it was left, and leaves the tab its history. */
+/** A step in a tab's history (ch16 S50), to the page before or after or to the entry at an index: the page of that entry, given what that page kept when the tab left it, and nothing asked of the page. The page it leaves keeps its state with its entry (H7). Back from a page that the tab holds opens the entry beside it, as it was left, and leaves the tab its history. */
 export function step(
   state: TabsState,
   ctx: Context,
   id: TabId | null,
-  direction: HistoryDirection,
+  where: HistoryDirection | number,
   guard: NavigationGuard = {},
 ): Step<TabResult> {
   if (staleOrigin(state, guard.origin, id)) {
@@ -286,8 +286,13 @@ export function step(
     return missing(state, id);
   }
 
-  const step = stepOf(ctx, tab, direction);
-  if (step === undefined || (direction === 'forward' && !step.inPlace)) {
+  const from = tab.history.index;
+  const step = stepOf(
+    ctx,
+    tab,
+    typeof where === 'number' ? where : from + (where === 'back' ? -1 : 1),
+  );
+  if (step === undefined || (step.index > from && !step.inPlace)) {
     return unchanged(state);
   }
 
@@ -323,7 +328,7 @@ export function step(
   return done(applyKeepAlive(withTab(state, moved)), id);
 }
 
-/** The titles in a direction, nearest first, at most 10 (ch16 S50): what a long press on Back lists. */
+/** The titles in a direction, nearest first, at most 10 (ch16 S50): what a long press on Back lists. Forward from a page that its tab holds lists what the tab itself can go to. */
 export function historyList(
   state: TabsState,
   ctx: Context,
@@ -342,10 +347,12 @@ export function historyList(
     i >= 0 && i < tab.history.entries.length && items.length < LIMITS.historyList;
     i += delta
   ) {
-    const route = tab.history.entries[i];
-    if (route) {
-      items.push({ index: i, route, title: ctx.plugins.look(route).face.title });
+    const step = stepOf(ctx, tab, i);
+    if (step === undefined || (direction === 'forward' && !step.inPlace)) {
+      break;
     }
+
+    items.push({ index: i, route: step.to.route, title: step.to.face.title });
   }
 
   return items;

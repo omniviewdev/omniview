@@ -262,6 +262,7 @@ type Verb = NonNullable<SaidLast['verb']>;
 const DONE_TO_FOLDER: Partial<Record<Verb, (folder: string, some: string) => string>> = {
   added: (folder, some) => `Added ${some} to ${folder}`,
   removed: (folder, some) => `Removed ${some} from ${folder}`,
+  refiled: (folder, some) => `Moved ${some} to ${folder}`,
   created: (folder) => `Created ${folder}`,
   renamed: (folder) => `Renamed ${folder}`,
   changed: (folder) => `Changed ${folder}`,

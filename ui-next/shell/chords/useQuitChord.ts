@@ -4,7 +4,7 @@ import { withinChordTarget } from './router';
 
 const TERMINAL = '.xterm, [data-shell-part="terminalBody"], [data-shell-part="terminalScreen"]';
 
-/** Control Q is the chord of Linux alone: a Mac quits from its application menu, and Windows from the File menu and the palette. */
+/** Control Q is the chord of Linux alone: a Mac quits from its application menu, and Windows from the palette. */
 export const quitsByChord = (scope: Window): boolean =>
   scope.navigator.platform.startsWith('Linux');
 

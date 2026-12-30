@@ -163,6 +163,10 @@ export function pluginsWithoutPage(plugins: readonly InstalledPlugin[]): readonl
     .map((plugin) => plugin.id);
 }
 
+/** The installed plugins that are not turned off, one with no interface too: it can offer actions. */
+export const pluginsOn = (plugins: readonly InstalledPlugin[]): ReadonlySet<string> =>
+  new Set(plugins.filter(({ enabled }) => enabled).map(({ id }) => id));
+
 /** What every installed plugin is called, one that is turned off too. */
 export const pluginNames = (plugins: readonly InstalledPlugin[]): ReadonlyMap<string, string> =>
   new Map(plugins.map(({ id, metadata: { name } }) => [id, name === '' ? id : name]));

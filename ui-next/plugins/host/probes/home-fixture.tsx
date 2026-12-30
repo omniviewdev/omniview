@@ -30,7 +30,7 @@ const count = Number(params.get('count') ?? COUNT);
 
 /** What a person changes of a connection, by its key: what the host's store would say after a read. */
 type Change = { readonly key: string } & Partial<
-  Pick<HostConnection, 'state' | 'reason' | 'name' | 'detail'>
+  Pick<HostConnection, 'state' | 'reason' | 'since' | 'name' | 'detail'>
 >;
 
 function createStore(

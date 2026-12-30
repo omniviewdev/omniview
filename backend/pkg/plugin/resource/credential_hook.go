@@ -329,12 +329,12 @@ func credentialRefusal(ctx context.Context, attachErr error) error {
 	return resourcev2.NewError(unauthorizedCode, "")
 }
 
-// connectionListed reports whether the controller lists the connection of the plugin, as it does for a connection the plugin
+// connectionListed reports whether the book lists the connection of the plugin, as it does for a connection the plugin
 // discovered and for one a profile created.
-func (c *controller) connectionListed(pluginID, connectionID string) bool {
-	c.connsMu.RLock()
-	defer c.connsMu.RUnlock()
-	return slices.ContainsFunc(c.connections[pluginID], func(connection types.Connection) bool {
+func (b *connectionBook) connectionListed(pluginID, connectionID string) bool {
+	b.connsMu.RLock()
+	defer b.connsMu.RUnlock()
+	return slices.ContainsFunc(b.connections[pluginID], func(connection types.Connection) bool {
 		return connection.ID == connectionID
 	})
 }
@@ -621,10 +621,10 @@ func (c *controller) ChangeConnectionCredentials(
 
 // connectionStarted reports whether the host took the connection to be started: a start of it ended connected under the epoch
 // that its source routes are at now (what BorrowableConnections reads as Started).
-func (c *controller) connectionStarted(pluginID, connectionID string) bool {
-	c.pluginsMu.RLock()
-	defer c.pluginsMu.RUnlock()
-	state := c.plugins[pluginID]
+func (g *generations) connectionStarted(pluginID, connectionID string) bool {
+	g.pluginsMu.RLock()
+	defer g.pluginsMu.RUnlock()
+	state := g.plugins[pluginID]
 	if state == nil || state.provider == nil || state.ctx == nil || state.ctx.Err() != nil {
 		return false
 	}
@@ -633,10 +633,10 @@ func (c *controller) connectionStarted(pluginID, connectionID string) bool {
 }
 
 // ConnectionStarted says whether the host takes the connection to be running, by its own account, as ChangeConnectionCredentials
-// says it when its change is done. It reads the controller's records and waits for nothing. It is native composition for the
+// says it when its change is done. It reads the host's records and waits for nothing. It is native composition for the
 // plugin manager, which asks it whether a connection still holds the credentials that its set was attached with, not a Wails method.
-func (c *controller) ConnectionStarted(pluginID, connectionID string) bool {
-	return c.connectionStarted(pluginID, connectionID)
+func (g *generations) ConnectionStarted(pluginID, connectionID string) bool {
+	return g.connectionStarted(pluginID, connectionID)
 }
 
 // restartGuard turns a start into the restart that a change of a connection's bindings asks for: the start is made only if the

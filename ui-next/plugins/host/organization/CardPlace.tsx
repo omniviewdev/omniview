@@ -35,6 +35,7 @@ export function CardPlace({
   readonly onUnloaded: () => void;
 }) {
   const target = useSyncExternalStore(cards.subscribe, cards.getSnapshot);
+  const { home } = useSyncExternalStore(organization.subscribe, organization.getSnapshot);
   const [Card, setCard] = useState(sheet);
   const serial = target?.serial ?? 0;
   const close = useCallback(() => {
@@ -51,6 +52,14 @@ export function CardPlace({
         key={target.serial}
         target={target}
         organization={organization}
+        folders={home?.folders
+          .filter(({ rows }) =>
+            rows.some(
+              (row) =>
+                home.rows[row]?.plugin === target.plugin && home.rows[row].key === target.key,
+            ),
+          )
+          .map(({ name }) => name)}
         onSaved={cards.saved}
         onUnsaved={cards.unsaved}
         onClose={close}

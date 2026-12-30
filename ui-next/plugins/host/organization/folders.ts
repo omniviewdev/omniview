@@ -33,7 +33,7 @@ export function whyNot(answer: Exclude<FolderAnswer, { kind: 'saved' }>): string
   }
 }
 
-const at = ({ plugin, key }: ConnectionNamed): string => `${plugin}/${key}`;
+const at = ({ plugin, key }: Pick<ConnectionNamed, 'plugin' | 'key'>): string => `${plugin}/${key}`;
 const folderName = (name: string): string => clip(name, FOLDER);
 /** One connection is named, and several are counted. */
 const what = (connections: readonly ConnectionNamed[]): string =>
@@ -203,13 +203,15 @@ export function createFolders({
       : `${home?.apps.find(({ plugin }) => plugin === first.plugin)?.name ?? first.plugin} does not show this folder.`;
   };
 
+  const alreadyIn = (connections: readonly ConnectionNamed[], name: string): string =>
+    `${connections.length === 1 ? `${what(connections)} is` : `All ${what(connections)} are`} already in ${name}.`;
+
   const added = (
     folder: Pick<FolderNamed, 'key' | 'name'>,
     connections: readonly ConnectionNamed[],
   ) =>
     orNothing(
-      (name) =>
-        `${connections.length === 1 ? `${what(connections)} is` : `All ${what(connections)} are`} already in ${name}.`,
+      (name) => alreadyIn(connections, name),
       folder,
       done(
         // Another window may have put some of them there before.
@@ -222,6 +224,24 @@ export function createFolders({
 
   const members = (folder: string, connections: readonly ConnectionNamed[]): CardStep[] =>
     connections.map((connection) => ({ do: 'addMember', group: folder, at: at(connection) }));
+
+  const dropped = (folder: string, connections: readonly ConnectionNamed[]): CardStep[] =>
+    connections.map((connection) => ({ do: 'dropMember', group: folder, at: at(connection) }));
+
+  const transferred = (
+    from: FolderNamed,
+    to: Pick<FolderNamed, 'key' | 'name'>,
+    connections: readonly ConnectionNamed[],
+  ) =>
+    orNothing(
+      (name) => alreadyIn(connections, name),
+      to,
+      done(
+        (name) => `Moved ${what(connections)} from ${nowOf(from)} to ${name}`,
+        to,
+        notShown(to.key, connections),
+      ),
+    );
 
   /** Waits until Home is of this revision, or is not told any more. */
   const isTold = async (revision: number): Promise<void> =>
@@ -244,6 +264,63 @@ export function createFolders({
       stop = organization.subscribe(look);
       look();
     });
+
+  /** The change, which says which of the folders is gone where the host refuses it for that. */
+  const named = async (
+    folders: readonly FolderNamed[],
+    steps: readonly CardStep[],
+    saved: (result: CardResult) => void,
+  ): Promise<FolderAnswer> => {
+    const answer = await make(steps, saved);
+    const there = organization.getSnapshot().home?.folders;
+    const gone =
+      answer.kind === 'refused' && there !== undefined
+        ? folders.find(({ key }) => !there.some((folder) => folder.key === key))
+        : undefined;
+    return gone === undefined
+      ? answer
+      : { kind: 'refused', reason: `${folderName(gone.name)} is not there any more.` };
+  };
+
+  /** Moves what is still in the first folder: another window may have taken some out since they were chosen. */
+  const moving = async (
+    from: FolderNamed,
+    to: FolderNamed,
+    connections: readonly ConnectionNamed[],
+    before: readonly CardStep[],
+  ): Promise<FolderAnswer> => {
+    if (from.key === to.key) {
+      // Another window gave it the name that they were to go to. In and out of one folder would be out of it.
+      tell({
+        severity: 'info',
+        title: 'Nothing changed',
+        detail: alreadyIn(connections, nowOf(from)),
+      });
+      return { kind: 'saved' };
+    }
+
+    const { home } = organization.getSnapshot();
+    const folder = home?.folders.find(({ key }) => key === from.key);
+    const inside = new Set(folder?.rows.map((row) => at(home!.rows[row])));
+    const still = connections.filter((connection) => inside.has(at(connection)));
+    if (still.length === 0) {
+      tell({
+        severity: 'info',
+        title: 'Nothing changed',
+        detail:
+          folder === undefined
+            ? `${folderName(from.name)} is not there any more.`
+            : `${connections.length === 1 ? `${what(connections)} is not` : 'None of them is'} in ${nowOf(from)} any more.`,
+      });
+      return { kind: 'saved' };
+    }
+
+    return named(
+      [from, ...(before.length > 0 ? [] : [to])],
+      [...before, ...members(to.key, still), ...dropped(from.key, still)],
+      transferred(from, to, still),
+    );
+  };
 
   /** The last move that was asked for. */
   let moved: Promise<unknown> = Promise.resolve();
@@ -287,18 +364,19 @@ export function createFolders({
     follow: organization.followFolder,
     card: organization.folder,
     add: async (folder, connections) =>
-      make(members(folder.key, connections), added(folder, connections)),
-    create: async (name, connections) => {
+      named([folder], members(folder.key, connections), added(folder, connections)),
+    transfer: async (from, to, connections) => moving(from, to, connections, []),
+    create: async (name, connections, from) => {
       const group = `g_${crypto.randomUUID()}`;
-      return make(
-        [
-          { do: 'createGroup', group, value: { name, folder: true } },
-          ...members(group, connections),
-        ],
-        connections.length === 0
-          ? done((called) => `Created ${called}`, { key: group, name })
-          : added({ key: group, name }, connections),
-      );
+      const made: CardStep = { do: 'createGroup', group, value: { name, folder: true } };
+      return from === undefined
+        ? make(
+            [made, ...members(group, connections)],
+            connections.length === 0
+              ? done((called) => `Created ${called}`, { key: group, name })
+              : added({ key: group, name }, connections),
+          )
+        : moving(from, { key: group, name }, connections, [made]);
     },
     save: async (folder, steps) => {
       const next = steps.find((step) => step.do === 'set' && step.field === 'name')?.value;
@@ -322,15 +400,19 @@ export function createFolders({
         ),
       );
     },
-    remove: async (folder, connection) => {
-      const said = (name: string): string => `${what([connection])} from ${name}`;
+    remove: async (folder, connections) => {
+      const said = (name: string, count = connections.length): string =>
+        `${connections.length === 1 ? what(connections) : String(count)} from ${name}`;
       return doing(`remove ${said(nowOf(folder))}`, async () =>
         make(
-          [{ do: 'dropMember', group: folder.key, at: at(connection) }],
+          dropped(folder.key, connections),
           orNothing(
-            (name) => `${what([connection])} is not in ${name}.`,
+            (name) =>
+              connections.length === 1
+                ? `${what(connections)} is not in ${name}.`
+                : `None of the ${what(connections)} is in ${name}.`,
             folder,
-            done((name) => `Removed ${said(name)}`, folder),
+            done((name, count) => `Removed ${said(name, count)}`, folder),
           ),
         ),
       );

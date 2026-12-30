@@ -392,6 +392,7 @@ import {
   type TabNavigation,
 } from './window/useViewNavigation';
 import { sayNewTabs } from './window/tabsSaid';
+import { followNeeds } from './home/followNeeds';
 import { homePage } from './home/homePage';
 import { showApp } from './home/showApp';
 import { type HomeProblems } from '../../shell/panel/problems/hostProblems';
@@ -407,6 +408,7 @@ import {
   type RailBadges,
 } from '../../shell/hostPages';
 import { HOST_PLUGIN, type RailBadge } from '../../shell/hostPages';
+import { HOST_PLUGIN as ACTIONS_HOST } from './actions/types';
 import { createLinkHandler } from './pages/links';
 import { createResourceLinks, resourceRoute } from './pages/resources';
 import { deferredPart, PartBoundary } from './pages/deferredPart';
@@ -582,6 +584,8 @@ import { createSlotSwitch } from './extensions/slotSwitch';
 import { type SlotSwitch } from '../../shell/slotSwitch';
 import { useSlotsChord } from './extensions/useSlotsChord';
 
+/** What a window tells the app of where the tab on screen can go: `backend/menus/history.go`. */
+const HISTORY_EVENT = 'window/history';
 const FirstStart = lazy(async () =>
   import('./pages/FirstStart').catch(() => ({
     default: ({ fallback }: { readonly fallback: ReactNode }): ReactNode => fallback,
@@ -617,6 +621,8 @@ export type PluginHostProps = {
   readonly inventory: 'loading' | 'ready' | 'failed';
   /** A plugin is installed, also where the window has none to show because each is turned off. Absent: the window has what is installed. */
   readonly installed?: boolean | undefined;
+  /** The installed plugins that are not turned off, one with no interface too. Absent: not known, and no plugin counts as gone. */
+  readonly pluginsOn?: ReadonlySet<string> | undefined;
   /**
    * What the page's address names (`#/<plugin>/<page>?connection=<id>`). The window never takes one (the native window loads `/`), so this is a request from outside: a deep link at
    * load and a hash a person or a check types later. It opens a tab through the model like any destination, and is never written back: where the window is, is the tabs'.
@@ -1854,6 +1860,7 @@ function createHost(
       openSettings: settings.open,
       pageLayouts,
       sourceNeeds,
+      homeNeeds: followNeeds(plugins, connections, operations),
       updates,
       ...(openReportWindow === undefined
         ? {}
@@ -2308,6 +2315,10 @@ type EmptyInputs = Pick<FrameInputs, 'entries' | 'coming'> &
     readonly connections: HostConnections | undefined;
     /** The window's problems, of which Home shows what resolved. */
     readonly findings: Omit<FindingsSlotProps, 'subject'>;
+    /** The window's runs, and its Retry for a plugin that did not load. */
+    readonly runs: Parameters<typeof NoTabs>[0]['runs'];
+    readonly openSettings: Parameters<typeof NoTabs>[0]['openSettings'];
+    readonly onRetry: (id: string) => void;
     /** Opens the Plugins page: what an installation with no plugin offers. */
     readonly onBrowse: () => void;
     /** What the connection shows whose last page was closed. Absent: the window is in none. */
@@ -2374,6 +2385,9 @@ function EmptyWindow({
   plugins,
   connections,
   findings,
+  runs,
+  openSettings,
+  onRetry,
   noPages,
   none,
 }: EmptyInputs): ReactNode {
@@ -2454,6 +2468,9 @@ function EmptyWindow({
         onAddPlugin={addPlugin}
         onBrowsePlugins={onBrowse}
         problems={findings}
+        runs={runs}
+        openSettings={openSettings}
+        onRetry={onRetry}
       />
       <Settled />
     </>
@@ -5656,6 +5673,7 @@ export function PluginHost({
   plugins,
   inventory,
   installed,
+  pluginsOn,
   link,
   onRetry,
   onRetryInventory,
@@ -6793,6 +6811,27 @@ export function PluginHost({
       });
     }
   }, [unsavedTextSize, host]);
+  // The menu bar dims Back and Forward by what the window in front says of itself (`backend/menus/history.go`).
+  useEffect(() => {
+    if (windows === undefined) {
+      return undefined;
+    }
+
+    let told: string | undefined;
+    const tell = () => {
+      const history = { back: tabs.canBack(), forward: tabs.canForward() };
+      const now = JSON.stringify(history);
+      if (now !== told) {
+        told = now;
+        windows.emit(HISTORY_EVENT, history).catch((error: unknown) => {
+          console.warn('[window] the menu was not told where this window can go', error);
+        });
+      }
+    };
+
+    tell();
+    return tabs.subscribe(tell);
+  }, [windows, tabs]);
   // A native menu's command bypasses keyboard routing. The host sends it to the window it was chosen in alone, which may not say it has the focus: the menu bar can hold it. Nothing runs behind a workspace modal. The zoom items are `TextZoom`'s.
   useEffect(
     () =>
@@ -6903,13 +6942,19 @@ export function PluginHost({
     [host, updates],
   );
   useSlotsChord(host.slots, slotGuards);
-  useActionChords(host.actions, (id) => {
-    void Promise.resolve(host.palette.run({ id })).then((outcome) => {
-      if (typeof outcome === 'object' && outcome.ok === false) {
-        host.notices.announcer.polite.announce(outcome.reason ?? 'It could not run.');
-      }
-    });
-  });
+  const pluginGone = (id: string) =>
+    pluginsOn !== undefined && id !== ACTIONS_HOST && !pluginsOn.has(id);
+  useActionChords(
+    host.actions,
+    (id) => {
+      void Promise.resolve(host.palette.run({ id })).then((outcome) => {
+        if (typeof outcome === 'object' && outcome.ok === false) {
+          host.notices.announcer.polite.announce(outcome.reason ?? 'It could not run.');
+        }
+      });
+    },
+    pluginGone,
+  );
   // The chord router gives focused terminal clearing priority over the palette.
   useLayoutEffect(() => terminals.takeKeys(), [terminals]);
   const bindings = useMemo<PanelBindings>(
@@ -7354,6 +7399,9 @@ export function PluginHost({
                   plugins={plugins}
                   connections={hostConnections}
                   findings={host.findings}
+                  runs={host.operationsPage}
+                  openSettings={host.settings.open}
+                  onRetry={onRetry}
                 />
               </PageTileProvider>
             }

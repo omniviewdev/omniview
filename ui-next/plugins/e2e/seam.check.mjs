@@ -428,7 +428,7 @@ const CONNECTIONS_CONTROLS = {
   'recent-restored':
     /after a reload with the session kept Home still lists south first in Recent, and north after it: the host keeps the list/,
   'menu-items':
-    /Shift\+F10 on a focused row opens the menu of that connection: Open, Open in new tab, Edit identity and Copy name/,
+    /Shift\+F10 on a focused row opens the menu of that connection: Open, Open in new tab, Disconnect, Edit identity and Copy name/,
   'menu-copy': /Copy name says what it did: the live region of Home says Copied north/,
   'menu-new-tab':
     /Open in new tab opens a NEW tab in that connection: one tab more, on screen, and the chip is named after the connection/,
@@ -8313,20 +8313,21 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
         assert.equal(
           await menuOf(page).getAttribute('aria-label'),
           'north actions',
-          `${engine}: Shift+F10 on a focused row opens the menu of that connection: Open, Open in new tab, Edit identity and Copy name (it is named after the connection)`,
+          `${engine}: Shift+F10 on a focused row opens the menu of that connection: Open, Open in new tab, Disconnect, Edit identity and Copy name (it is named after the connection)`,
         );
         assert.deepEqual(
           await menuItems(page),
           [
             { name: 'Open', refused: false, why: '' },
             { name: 'Open in new tab', refused: false, why: '' },
+            { name: 'Disconnect', refused: false, why: '' },
             { name: 'Edit identity…', refused: false, why: '' },
             { name: 'Edit details…', refused: false, why: '' },
             { name: 'Add to favorites', refused: false, why: '' },
             { name: 'Add to folder…', refused: false, why: '' },
             { name: 'Copy name', refused: false, why: '' },
           ],
-          `${engine}: Shift+F10 on a focused row opens the menu of that connection: Open, Open in new tab, Edit identity and Copy name`,
+          `${engine}: Shift+F10 on a focused row opens the menu of that connection: Open, Open in new tab, Disconnect, Edit identity and Copy name`,
         );
       },
     );

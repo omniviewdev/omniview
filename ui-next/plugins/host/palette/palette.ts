@@ -176,6 +176,8 @@ export type HostPaletteDeps = {
   readonly pageLayouts?: PageLayoutStore | undefined;
   /** What the top row's Data sources button follows (`WindowCommand.needs`). Absent: the button says nothing of the sources. */
   readonly sourceNeeds?: WindowCommand['needs'];
+  /** The same for the Home button. */
+  readonly homeNeeds?: WindowCommand['needs'];
   /** Closes the window, where the app has one of its own. */
   readonly onCloseWindow: (() => void) | undefined;
   /** Quits the app. It is offered where the app has no application menu to quit from. */
@@ -2107,7 +2109,12 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
             id: `host.${id}`,
             title: page.title,
             icon: page.icon,
-            needs: id === DATA_SOURCES_PAGE ? deps.sourceNeeds : undefined,
+            needs:
+              id === DATA_SOURCES_PAGE
+                ? deps.sourceNeeds
+                : id === HOME_PAGE_ID
+                  ? deps.homeNeeds
+                  : undefined,
           },
         ];
   });

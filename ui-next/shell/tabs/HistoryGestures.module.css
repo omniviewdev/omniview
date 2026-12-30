@@ -1,0 +1,32 @@
+/* The arrow of a swipe: a 40 px disk at the edge the content comes from, in the middle of the window's height. It is where the fingers are (`--_far`, 0 to 1, and `--_shift`), so it has no motion of its own. */
+@layer ov.shell {
+  .arrow {
+    --_far: 0;
+    --_shift: 0;
+    position: fixed;
+    inset-block-start: calc(50% - 20px);
+    left: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 40px;
+    block-size: 40px;
+    border-radius: 50%;
+    background-color: var(--ov-surface-menu);
+    box-shadow: 0 0 0 1px var(--ov-border-popup);
+    color: var(--ov-icon);
+    opacity: var(--_far);
+    pointer-events: none;
+    translate: var(--_shift);
+  }
+
+  .arrow[data-swipe='forward'] {
+    right: 0;
+    left: auto;
+  }
+
+  .arrow[data-ready] {
+    box-shadow: 0 0 0 2px var(--ov-accent);
+    color: var(--ov-accent);
+  }
+}

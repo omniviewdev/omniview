@@ -155,6 +155,8 @@ func (h *wailsWindowHost) optionsOf(spec windowSpec) application.WebviewWindowOp
 	if spec.Kind == KindReport {
 		options.Title = "Report a problem"
 		options.EnableFileDrop = false
+		// Where the shell's windows are frameless no window shows the menu bar, this one with its native title bar included.
+		options.UseApplicationMenu = !options.Frameless
 		// Unlike the shell, the report form has no custom title bar or drag region.
 		options.Frameless = false
 		options.Mac.TitleBar = application.MacTitleBarDefault

@@ -3,12 +3,28 @@ import { saidOf } from '../../../shell/doubt';
 import type { Environment } from '../../../shell/organization/types';
 import { Plate } from '../../../shell/Plate';
 
-/** The word of a connection's environment: production, and what may not hold or nobody can say, as everywhere in the window, and any other word quietly. */
-export const EnvironmentMark = ({ environment }: { readonly environment: Environment }) =>
-  environment.production === false && saidOf(environment) === undefined ? (
-    <Chip size="small" data-home-part="mark">
-      {environment.word}
-    </Chip>
+/** The word of a connection's environment: production, and what may not hold or nobody can say, as everywhere in the window and never less than whole, and any other word quietly. `isNarrow`: that one is its first letter, and its word when pointed at. */
+export function EnvironmentMark({
+  environment,
+  isNarrow = false,
+}: {
+  readonly environment: Environment;
+  readonly isNarrow?: boolean;
+}) {
+  const { word } = environment;
+  if (saidOf(environment) !== undefined) {
+    return <Plate environment={environment} />;
+  }
+
+  return isNarrow ? (
+    <span role="img" aria-label={word}>
+      <Chip size="small" data-home-part="mark" tip={word}>
+        {[...word.trim()][0]?.toUpperCase() ?? ''}
+      </Chip>
+    </span>
   ) : (
-    <Plate environment={environment} />
+    <Chip size="small" data-home-part="mark">
+      {word}
+    </Chip>
   );
+}

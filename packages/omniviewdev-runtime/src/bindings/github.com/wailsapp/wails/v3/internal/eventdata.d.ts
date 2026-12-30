@@ -7,6 +7,9 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as menus$0 from "../../../../omniviewdev/omniview/backend/menus/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as derived$0 from "../../../../omniviewdev/omniview/backend/pkg/derived/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -125,6 +128,7 @@ declare module "@wailsio/runtime" {
             "update/status_changed": update$0.UpdateStatus;
             "viewdata/batch": viewdata$0.Batch;
             "webview/notice": telemetry$0.WebviewNotice;
+            "window/history": menus$0.History;
             "windows/changed": window$0.WindowsChangedEvent;
             "windows/closed": window$0.WindowClosedEvent;
             "windows/drafts/agreed": window$0.DraftsAgreedEvent;

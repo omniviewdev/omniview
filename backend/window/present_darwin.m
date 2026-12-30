@@ -13,10 +13,11 @@ static const int64_t holdLimitMilliseconds = 250;
 static NSString *const threeFrames =
     @"for (let frame = 0; frame < 3; frame++) { await new Promise(done => requestAnimationFrame(done)); }";
 
-static WKWebView *webViewIn(NSView *view) {
+// ovWebViewIn is the web view in a window's content, for swipe_darwin.m too.
+WKWebView *ovWebViewIn(NSView *view) {
     if ([view isKindOfClass:WKWebView.class]) return (WKWebView *)view;
     for (NSView *child in view.subviews) {
-        WKWebView *found = webViewIn(child);
+        WKWebView *found = ovWebViewIn(child);
         if (found) return found;
     }
     return nil;
@@ -26,7 +27,7 @@ static WKWebView *webViewIn(NSView *view) {
 void ovHoldUntilPainted(void *pointer) {
     if (@available(macOS 11.0, *)) {
         NSWindow *window = (__bridge NSWindow *)pointer;
-        WKWebView *web = webViewIn(window.contentView);
+        WKWebView *web = ovWebViewIn(window.contentView);
         if (window.visible || !web) return;
         CGFloat alpha = window.alphaValue;
         window.alphaValue = 0;

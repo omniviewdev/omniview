@@ -1,5 +1,6 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HomeFolder } from '../home/Home';
 import { FolderPanel } from './FolderPanel';
@@ -23,10 +24,24 @@ const lab = homeFolder('g_lab', 'Lab', { rows: [eu] });
 const payments = homeFolder('g_pay', 'Payments');
 const kept = homeFolder('keeper/p', 'Payments', { keeper: { plugin: 'keeper', name: 'Keeper' } });
 
-function mount(folders: readonly HomeFolder[] = [lab, payments, kept]) {
+function mount(
+  folders: readonly HomeFolder[] = [lab, payments, kept],
+  connections: ComponentProps<typeof FolderPanel>['connections'] = [eu],
+  from?: HomeFolder,
+  unseen?: number,
+) {
   const actions = folderActions();
   const onClose = vi.fn();
-  render(<FolderPanel connection={eu} folders={folders} actions={actions} onClose={onClose} />);
+  render(
+    <FolderPanel
+      connections={connections}
+      unseen={unseen}
+      from={from}
+      folders={folders}
+      actions={actions}
+      onClose={onClose}
+    />,
+  );
   return { actions, onClose, user: userEvent.setup() };
 }
 
@@ -68,7 +83,7 @@ describe('the folders of the panel', () => {
     await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
     expect(screen.getByRole('button', { name: 'New folder "Pay"' })).toHaveFocus();
     await user.keyboard('{Enter}');
-    expect(actions.create).toHaveBeenCalledWith('Pay', [eu]);
+    expect(actions.create).toHaveBeenCalledWith('Pay', [eu], undefined);
   });
 
   it('offers no new one of a name that a folder beside it has, whatever its case', async () => {
@@ -84,7 +99,7 @@ describe('the folders of the panel', () => {
       screen.getByText('Keeper has a folder "Payments" too. They stay apart for now.'),
     ).toBeInTheDocument();
     await user.keyboard('{Enter}');
-    expect(actions.create).toHaveBeenCalledWith('payments', [eu]);
+    expect(actions.create).toHaveBeenCalledWith('payments', [eu], undefined);
   });
 });
 
@@ -153,5 +168,55 @@ describe('a change that the panel cannot make', () => {
     expect(again).toHaveBeenCalledTimes(1);
     expect(actions.add).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('several connections', () => {
+  const us = homeRow('acme', 'us', 'prod-us', 'Acme');
+
+  it('go into a folder that has some of them, and it says how many', async () => {
+    const { actions, user } = mount([lab, payments], [eu, us], undefined, 1);
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      'prod-eu (eu-1) and 1 more, 1 not shown now',
+    );
+    expect(lines()).toEqual(['Lab 1 of 2', 'Payments']);
+    await user.click(screen.getByRole('button', { name: /^Lab/ }));
+    expect(actions.add).toHaveBeenCalledWith(lab, [eu, us]);
+  });
+
+  it('are moved out of the folder that they are in, also into a new one', async () => {
+    const { actions, user } = mount([lab, payments], [eu, us], lab);
+    expect(screen.getByRole('dialog', { name: 'Move to folder' })).toBeInTheDocument();
+    expect(lines()).toEqual(['Lab Already in Lab', 'Payments']);
+    await user.click(screen.getByRole('button', { name: 'Payments' }));
+    expect(actions.transfer).toHaveBeenCalledWith(lab, payments, [eu, us]);
+    await user.type(field(), 'Pay{Enter}');
+    expect(actions.create).toHaveBeenCalledWith('Pay', [eu, us], lab);
+  });
+});
+
+describe('a change that takes long', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('is said after half a second by the line that was pressed, which takes no second press', async () => {
+    vi.useFakeTimers();
+    const many = Array.from({ length: 4096 }, (_, index) =>
+      homeRow('acme', String(index), `c-${String(index)}`, 'Acme'),
+    );
+    const { actions } = mount([lab, payments], many, lab);
+    vi.mocked(actions.transfer).mockReturnValue(new Promise(() => undefined));
+    const press = () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Payments/ }));
+    };
+
+    press();
+    await act(async () => vi.advanceTimersByTimeAsync(400));
+    expect(lines().join()).not.toContain('Moving');
+    await act(async () => vi.advanceTimersByTimeAsync(200));
+    expect(lines()).toEqual(['Lab Already in Lab', 'Payments Moving 4,096 connections…']);
+    press();
+    expect(actions.transfer).toHaveBeenCalledOnce();
   });
 });

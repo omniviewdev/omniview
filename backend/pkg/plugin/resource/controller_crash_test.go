@@ -8,12 +8,12 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
-	logging "github.com/omniviewdev/plugin-sdk/log"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -84,12 +84,9 @@ func TestIsConnectionError_GRPCStatusErrors(t *testing.T) {
 // newCrashTestController builds a minimal controller suitable for
 // triggerCrashRecovery tests. It uses a recording emitter so we don't need Wails.
 func newCrashTestController() *controller {
-	ctrl := &controller{
-		logger:  logging.NewNop(),
-		plugins: make(map[string]*pluginState),
-		emitter: NoopEmitter{},
-		schemas: resourcecatalog.NewCatalog(resourcecatalog.DefaultPolicy()),
-	}
+	ctrl := newJoinedController()
+	ctrl.emitter = NoopEmitter{}
+	ctrl.schemas = resourcecatalog.NewCatalog(resourcecatalog.DefaultPolicy())
 	return ctrl
 }
 
@@ -165,6 +162,38 @@ func TestACrashReportNamesTheProcessThatFailed(t *testing.T) {
 	ctrl.listenForConnectionEvents(context.Background(), "plugin-a", failingWatch{}, failed)
 
 	assert.Same(t, failed.backend, <-reported)
+}
+
+// What ran on a process that is lost is noted before the loss is reported, and as no death: the manager tells the death itself.
+func TestALostProcessIsNotedOnceBeforeItIsReported(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	running := func() *pluginState {
+		ctx, cancel := context.WithCancel(t.Context())
+		return &pluginState{ctx: ctx, cancel: cancel, provider: &mockProvider{}, borrowableStarts: map[string]uint64{"started": 0}}
+	}
+	old, current := running(), running()
+	ctrl.plugins["plugin-a"] = current
+	ctrl.connections["plugin-a"] = []types.Connection{{ID: "started"}, {ID: "stopped"}}
+	reported := make(chan *comeback, 1)
+	ctrl.SetCrashCallback(func(pluginID string, _ plugintypes.PluginBackend) {
+		ctrl.comebacks.mu.Lock()
+		defer ctrl.comebacks.mu.Unlock()
+		reported <- ctrl.comebacks.plugins[pluginID]
+	})
+
+	ctrl.triggerCrashRecovery("plugin-a", old, errors.New("connection lost"), "watch")
+	require.Nil(t, <-reported, "the process that runs now is not lost with an old one")
+
+	ctrl.triggerCrashRecovery("plugin-a", current, errors.New("connection lost"), "watch")
+	noted := <-reported
+	require.NotNil(t, noted, "the loss is noted before it is reported")
+	// Only the connection that was started is noted. false: no window reads it.
+	assert.Equal(t, map[string]bool{"started": false}, noted.on)
+	assert.Zero(t, noted.deaths, "the manager counts the death")
+
+	delete(noted.on, "started")
+	ctrl.triggerCrashRecovery("plugin-a", current, errors.New("connection lost"), "rpc")
+	assert.Empty(t, noted.on, "a second listener that sees the same loss notes nothing")
 }
 
 func TestTriggerCrashRecovery_NilCallback_NoPanic(t *testing.T) {

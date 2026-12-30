@@ -41,6 +41,12 @@ type Deps = {
 
 const NO_TAB = 'There is no tab';
 
+/** Why Back and Forward do nothing. */
+export const NOWHERE = {
+  back: 'There is no earlier page in this tab',
+  forward: 'There is no later page in this tab',
+} as const;
+
 /** The words of the ways to close many (S42), which take tabs of one connection alone (`areaFace`): the title, and the reason when nothing is left to close because there is no such tab, or because every such tab is pinned. */
 const CLOSING = {
   others: {
@@ -77,7 +83,7 @@ export const TAB_MENU_GROUPS = [
   ['reopen'],
 ] as const;
 
-/** What the palette lists, in order: the same rows, and the two that move the focus between tabs. */
+/** What the palette lists, in order: the same rows, the two that move the focus between tabs, and the two that walk the history of the one on screen. */
 export const TAB_PALETTE_COMMANDS = [
   'new',
   'close',
@@ -92,6 +98,8 @@ export const TAB_PALETTE_COMMANDS = [
   'reopen',
   'next',
   'previous',
+  'back',
+  'forward',
 ] as const;
 
 export type TabCommandId =
@@ -110,7 +118,9 @@ export type TabCommandId =
   | 'move-to'
   | 'reopen'
   | 'next'
-  | 'previous';
+  | 'previous'
+  | 'back'
+  | 'forward';
 
 /** The commands of the tab `id` (the menu's tab, or the one on screen for the palette), made from what is true now. */
 export function tabCommands(
@@ -118,7 +128,7 @@ export function tabCommands(
   id: TabId | null,
 ): Record<TabCommandId, TabCommand> {
   const shortcutOf = (
-    command: 'new' | 'close' | 'reopen' | 'next' | 'previous',
+    command: 'new' | 'close' | 'reopen' | 'next' | 'previous' | 'back' | 'forward',
   ): string | undefined => shortcutText(keymap, `host.tab.${command}`, platform, native);
 
   const state = tabs.getSnapshot();
@@ -245,6 +255,20 @@ export function tabCommands(
       shortcut: shortcutOf('previous'),
       unavailable: others,
       run: () => tabs.previous(),
+    },
+    back: {
+      title: 'Back',
+      icon: 'arrow-left',
+      shortcut: shortcutOf('back'),
+      unavailable: none ?? (tabs.canBack(id ?? undefined) ? undefined : NOWHERE.back),
+      run: () => tabs.back(id ?? undefined),
+    },
+    forward: {
+      title: 'Forward',
+      icon: 'arrow-right',
+      shortcut: shortcutOf('forward'),
+      unavailable: none ?? (tabs.canForward(id ?? undefined) ? undefined : NOWHERE.forward),
+      run: () => tabs.forward(id ?? undefined),
     },
   };
 }

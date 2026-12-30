@@ -19,7 +19,7 @@ open(destination, { how?, source?, after?, follow? }): OpenResult   // smart | n
 activate(id) · next() · previous() · goto(n) · last()
 close(id?) · detach(id) · adopt(saved) · closeMany('others' | 'right' | 'left' | 'unpinned' | 'area') · reopen({ id?, area? }) · duplicate(id?)
 navigate(id, destination, { history?: 'push' | 'replace', reuse? }) · replace(id, route)   // replace: an in-page change; reuse: show the tab that already shows the destination
-back(id?) · forward(id?) · canBack(id?) · canForward(id?) · historyList(id?, 'back' | 'forward')
+back(id?) · forward(id?) · goToEntry(index, id?) · canBack(id?) · canForward(id?) · historyList(id?, 'back' | 'forward')
 ```
 
 Every operation answers a plain result (`done`, `noop`, `confirm`, `refused`, and for `open` also `window`), never a string meant for a person and never a promise. **`confirm`** means a close or a reload would discard unsaved changes (S27); no way to another page asks: ask the user, then repeat it with `confirmed: true`. **`window`** means the destination wants a window of its own (S64): the model has none and changes nothing. A `noop` returns the same snapshot object and notifies nobody.

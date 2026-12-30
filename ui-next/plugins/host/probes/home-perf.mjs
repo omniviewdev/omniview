@@ -2,7 +2,7 @@
 // connections the page can change, recents, actions that record the calls, one plugin) inside the real kit's theme, menu host and tooltip host, in WebKit and Chromium at 1440 x 900 (decision A15; no count here depends on the size of the window).
 //
 //   env -i HOME="$HOME" PATH="$PATH" FONT_DELAY_MS=40 node ui-next/shell/probes/home-perf-probe.mjs      (the wrapper CI runs: scripts/ci/probe-units/home.mjs says why there is one)      CONTROLS=1 lists the negative controls
-//   ENGINES=webkit,chromium (default both; with a control, chromium)      PARTS=mount,keystroke,event,menu,idle,geometry      REPORT=<file>   the counts as JSON      FIXTURE_DIST_DEV=<dir>   probe an existing build of the fixture      BUILD_CACHE=<dir>   build once and read it afterwards
+//   ENGINES=webkit,chromium (default both; with a control, chromium)      PARTS=mount,keystroke,event,menu,idle,geometry,lane      REPORT=<file>   the counts as JSON      FIXTURE_DIST_DEV=<dir>   probe an existing build of the fixture      BUILD_CACHE=<dir>   build once and read it afterwards
 //   NEGATIVE_CONTROL=<name>   plant ONE fault (PERTURBATIONS, below) and exit 0 when the assertion the control is named for, and no other, failed      ASSERTION_OFF=<regex>   drops the failures whose line matches: it must be the pattern of the active control's own
 //                             assertion (printed with the control's result), and the control must then print NOT DETECTED with no other failure: the same fault passes undetected when its assertion is removed (AGENTS 28)
 //
@@ -38,7 +38,7 @@ const WAIT = 30_000;
 const SETTLE = 500;
 const IDLE_MS = 3000;
 const VIEWPORT_NAME = '1440x900';
-const PART_NAMES = ['mount', 'keystroke', 'event', 'menu', 'idle', 'geometry'];
+const PART_NAMES = ['mount', 'keystroke', 'event', 'menu', 'idle', 'geometry', 'lane'];
 const A = {
   mount: 'home.mount',
   keystroke: 'home.keystroke',
@@ -46,7 +46,10 @@ const A = {
   menu: 'home.menu',
   idle: 'home.idle',
   geometry: 'home.geometry',
+  lane: 'home.lane',
 };
+/** How wide the page is where a failure arrives: more than one for each form of the lane. */
+const LANES = [560, 700, 1000, 1440];
 /** A pixel of slack for a box that is laid out at a fraction. */
 const EPSILON = 0.5;
 /** The commits of a mount: the page with nothing measured, before the first paint the table once it knows its box, which draws the rows, and the table once more when the face of its text has come (FONT_DELAY_MS), by which it measures its columns. */
@@ -96,6 +99,7 @@ for (const [key, list, known] of [
 //   second-row    one event that tells the store of TWO connections: one commit that draws two rows, where the event was for one
 //   key-commits   three more commits of the page in the keydown's own event of the character typed: more than two commits for a keystroke
 //   idle-timer    a timer the page keeps while it is on screen, as a clock in a part would
+//   lane-wraps    a lane above the list that takes a second row for a button that has no room
 //   push-out      a rule that gives the name its whole width: with 200 long names, the state word is pushed out of the row
 const PERTURBATIONS = {
   'late-change': { parts: ['mount'], expected: /^home\.mount\b/ },
@@ -103,6 +107,7 @@ const PERTURBATIONS = {
   'key-commits': { parts: ['keystroke'], expected: /^home\.keystroke\b/ },
   'idle-timer': { parts: ['idle'], expected: /^home\.idle\b/ },
   'push-out': { parts: ['geometry'], expected: /^home\.geometry\b/ },
+  'lane-wraps': { parts: ['lane'], expected: /^home\.lane\b/ },
 };
 if (process.env.CONTROLS === '1') {
   for (const [name, control] of Object.entries(PERTURBATIONS))
@@ -356,6 +361,7 @@ async function perf({ browser, engine, origin, report }) {
     menu: null,
     idle: null,
     geometry: null,
+    lane: null,
     uptime: uptime(),
   };
   report.home[where] = result;
@@ -418,7 +424,7 @@ async function perf({ browser, engine, origin, report }) {
           await page.evaluate(
             ([key]) =>
               window.__host.change([
-                { key, state: 'unreachable', reason: 'The server did not answer.' },
+                { key, state: 'unreachable', reason: 'The server did not answer.', since: 1 },
               ]),
             [keyOf(TARGET_INDEX)],
           );
@@ -760,7 +766,13 @@ async function perf({ browser, engine, origin, report }) {
       });
       // The control `second-row`: the store tells of a second connection in the same event, so that the one commit draws two rows.
       const changes = [
-        { key: keyOf(TARGET_INDEX), state: 'unreachable', reason: 'The server did not answer.' },
+        // One that was connected is lost since a time, as the host says it, and is asked again by the host: nothing of it needs the person.
+        {
+          key: keyOf(TARGET_INDEX),
+          state: 'unreachable',
+          reason: 'The server did not answer.',
+          since: 1,
+        },
       ];
       if (CONTROL === 'second-row')
         changes.push({
@@ -982,7 +994,8 @@ async function perf({ browser, engine, origin, report }) {
           () =>
             [...document.querySelectorAll('tr:has([data-home-part="connection"])')].filter(
               (row) => {
-                const line = row.querySelector('[data-ov-clip]');
+                // A long name gives way in its middle: its beginning is what is cut.
+                const line = row.querySelector('[data-shell-part="cutHead"]');
                 return line !== null && line.scrollWidth > line.clientWidth;
               },
             ).length,
@@ -1064,6 +1077,154 @@ async function perf({ browser, engine, origin, report }) {
             where,
             `${String(read.pushed.length)} rows have their state word out of the row, or their name over it (the first: ${read.pushed[0].id} by ${String(read.pushed[0].over)} px), wanted none`,
           );
+      },
+    );
+  }
+
+  // 7. lane: a failure that arrives moves nothing, whatever the page has room for, and what stands above the list is one row in which all that is said has room.
+  if (wants('lane')) {
+    await section(
+      'lane',
+      A.lane,
+      `count=${String(COUNT)}&left=1&resolved=1`,
+      { fonts: true },
+      async (page) => {
+        result.lane = {};
+        for (const width of LANES) {
+          await page.setViewportSize({ width, height: viewport.height });
+          await rowsIn(page, 5);
+          // Nothing needs the person, so that the part comes with the failure.
+          await page.evaluate(
+            (keys) =>
+              window.__host.change(
+                keys.map((key) => ({ key, state: 'connected', reason: undefined })),
+              ),
+            Array.from({ length: COUNT }, (_, index) => keyOf(index)),
+          );
+          if (CONTROL === 'lane-wraps') {
+            await page.addStyleTag({
+              content:
+                '[data-home-part="lane"] { flex-wrap: wrap !important; } [data-home-part="part"] { min-inline-size: 300px !important; }',
+            });
+          }
+
+          await quiet(page, COMMITS, 500);
+          const read = () =>
+            page.evaluate(() => {
+              const at = (selector) => {
+                const box = document.querySelector(selector)?.getBoundingClientRect();
+                return box === undefined ? null : [box.x, box.y].map(Math.round).join(' ');
+              };
+              const lane = document.querySelector('[data-home-part="lane"]');
+              return {
+                row: at('tr:has([data-home-part="connection"])'),
+                group: at('[data-home-part="group-by"]'),
+                menu: at('[data-home-part="page-menu"]'),
+                over: lane.scrollWidth - lane.clientWidth,
+                cut: [
+                  ...document.querySelectorAll('[data-home-part="state"] [data-ov-role]'),
+                ].filter(
+                  (one) =>
+                    one.getBoundingClientRect().right >
+                    one.closest('td').getBoundingClientRect().right,
+                ).length,
+              };
+            });
+          const before = await read();
+          await page.evaluate(
+            (key) =>
+              window.__host.change([{ key, state: 'failed', reason: 'The server refused it.' }]),
+            keyOf(0),
+          );
+          const isSaid = await until(
+            page,
+            (count) =>
+              [
+                ...document.querySelectorAll('[data-home-part="part"], [data-home-part="needs"]'),
+              ].some((one) =>
+                new RegExp(`^(Needs you|More) ?${String(count)}`).test(one.textContent),
+              ),
+            1,
+          );
+          await quiet(page, COMMITS, 300);
+          const after = await read();
+          result.lane[String(width)] = { before, after };
+          console.log(
+            `${where}: ${String(width)} px wide, a failure arrives: ${JSON.stringify(after)}`,
+          );
+          count(A.lane);
+          if (!isSaid)
+            fail(A.lane, where, `${String(width)} px: nothing says that one needs the person`);
+          if (
+            JSON.stringify([before.row, before.group, before.menu]) !==
+            JSON.stringify([after.row, after.group, after.menu])
+          )
+            fail(
+              A.lane,
+              where,
+              `${String(width)} px: it moved from ${JSON.stringify(before)} to ${JSON.stringify(after)}`,
+            );
+          if (after.cut > 0)
+            fail(A.lane, where, `${String(width)} px: ${String(after.cut)} states are cut`);
+          if (after.over > EPSILON)
+            fail(
+              A.lane,
+              where,
+              `${String(width)} px: the lane is ${String(after.over)} px too short for what is in it`,
+            );
+        }
+        // Under the pointer nothing moves: not the button it is on, nor the line, whatever comes.
+        const connected = async (some) => {
+          await page.mouse.move(300, 600);
+          await page.evaluate(
+            ([keys, bad]) =>
+              window.__host.change(
+                keys.map((key) =>
+                  bad.includes(key)
+                    ? { key, state: 'failed', reason: 'The server refused it.' }
+                    : { key, state: 'connected', reason: undefined },
+                ),
+              ),
+            [Array.from({ length: COUNT }, (_, index) => keyOf(index)), some.map(keyOf)],
+          );
+          await quiet(page, COMMITS, 500);
+        };
+        for (const [width, bad, selector, says] of [
+          [700, [], '[data-home-part="part"]', /^More 1$/],
+          [1440, [1], '[data-need] button', /1 more/],
+        ]) {
+          await page.setViewportSize({ width, height: viewport.height });
+          await connected(bad);
+          await page.hover(selector);
+          const read = () =>
+            page.evaluate((one) => {
+              const box = document.querySelector(one).getBoundingClientRect();
+              return {
+                at: [box.x, box.y].map(Math.round).join(' '),
+                text:
+                  document.querySelector('[data-home-part="needs"]')?.textContent ??
+                  document.querySelector(one).textContent,
+              };
+            }, selector);
+          const before = await read();
+          await page.evaluate(
+            (key) =>
+              window.__host.change([{ key, state: 'failed', reason: 'The server refused it.' }]),
+            keyOf(0),
+          );
+          await quiet(page, COMMITS, 300);
+          const after = await read();
+          console.log(
+            `${where}: ${String(width)} px wide, one more under the pointer: ${JSON.stringify([before.at, after])}`,
+          );
+          count(A.lane);
+          if (before.at !== after.at || !says.test(after.text))
+            fail(
+              A.lane,
+              where,
+              `${String(width)} px: under the pointer it went from ${JSON.stringify(before)} to ${JSON.stringify(after)}`,
+            );
+        }
       },
     );
   }

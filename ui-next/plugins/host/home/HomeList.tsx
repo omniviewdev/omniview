@@ -27,13 +27,16 @@ import {
   useState,
   type KeyboardEvent,
   type ReactElement,
+  type ReactNode,
 } from 'react';
-import { CutName } from '../../../shell/CutName';
+import { platformOf } from '../../../shell';
 import type { HomeBy } from '../../../shell/organization/types';
 import { Cancel } from './Cancel';
+import { ConnectionName } from './ConnectionName';
 import { EnvironmentMark } from './EnvironmentMark';
 import { StateOf } from './StateOf';
 import type { HomeConnectionRow, HomeProps } from './Home';
+import { placesOf, shownIn } from './selection';
 import {
   firstOf,
   firstShown,
@@ -42,11 +45,12 @@ import {
   headingsIn,
   isHeading,
   rowMenuKey,
+  rowOfMenu,
   saidOf,
   tableRowsOf,
   type HomeTableRow,
 } from './homeRows';
-import { environmentWidth, PartButtons, type HomePart } from './parts';
+import { detailsWidth, environmentWidth, PartButtons, type HomePart } from './parts';
 import { onShowApp } from './showApp';
 import styles from './Home.module.css';
 
@@ -65,17 +69,25 @@ type HomeListProps = Pick<
   | 'onSignIn'
   | 'pageMenu'
   | 'reading'
+  | 'selection'
+  | 'underWay'
 > & {
   readonly model: HomeProps['model'];
-  /** How many columns there is no room for. */
+  /** How many columns there is no room for: when it was opened, then its app, then its environment, and at last its details. */
   readonly gone: number;
   /** The text size, 1 for 100 %. */
   readonly scale: number;
+  /** What the lane has room for (`useRoom`). */
+  readonly own: Parameters<typeof PartButtons>[0]['own'];
+  readonly snug: boolean;
   /** The parts that have no column. */
   readonly parts: readonly HomePart[];
 };
 
 type Column = DataTableColumn<HomeTableRow>;
+
+const FIELD = '[data-page-entry]';
+const MAC = platformOf(navigator) === 'mac';
 
 const BY: ReadonlyArray<{ readonly value: HomeBy; readonly label: string }> = [
   { value: 'folder', label: 'Group by folder' },
@@ -94,14 +106,14 @@ const text =
     isHeading(row) ? '' : say(row);
 
 /** So many characters of a name are given room; a longer one is cut where there is no more than that. */
-const NAME_ROOM = 18;
+const NAME_ROOM = 28;
 
-const NAME: Column = {
+/** The name. `withMark`: there is no column for the environment, which then stands beside the name. `withDetails`: there is none for the details either, which are said when the name is pointed at. */
+const nameColumn = (withMark: boolean, withDetails = false): Column => ({
   id: 'name',
   header: 'Name',
   fit: 'id',
   lead: 28,
-  trail: 20,
   // A few names that are very long do not take the room of what stands beside all of them.
   text: text((row) => row.name.slice(0, NAME_ROOM)),
   cell: cell((row) => (
@@ -113,24 +125,12 @@ const NAME: Column = {
       aria-busy={row.busy === true ? 'true' : undefined}
     >
       <Avatar identity={row.identity} size={20} />
-      <span
-        className={styles.line}
-        data-home-part="name"
-        data-ov-clip=""
-        {...(row.given === undefined ? {} : tip(row.name))}
-      >
-        {row.given === undefined ? (
-          <Text variant="title" tone={row.closed === true ? 'muted' : undefined}>
-            {row.name}
-          </Text>
-        ) : (
-          <CutName
-            text={row.name}
-            variant="title"
-            tone={row.closed === true ? 'muted' : undefined}
-          />
-        )}
-      </span>
+      <ConnectionName row={row} more={withDetails ? saidOf(row) : undefined} />
+      {withMark && row.environment !== undefined ? (
+        <span className={styles.whole}>
+          <EnvironmentMark environment={row.environment} isNarrow />
+        </span>
+      ) : null}
       {row.favourite === true ? (
         <span className={styles.star} role="img" aria-label="Favorite" {...tip('Favorite')}>
           <Icon name="star" />
@@ -138,7 +138,10 @@ const NAME: Column = {
       ) : null}
     </span>
   )),
-};
+});
+const NAME = nameColumn(false);
+const MARKED_NAME = nameColumn(true);
+const TOLD_NAME = nameColumn(true, true);
 const environmentColumn = (scale: number): Column => ({
   id: 'environment',
   header: 'Environment',
@@ -179,15 +182,15 @@ const STATE: Column = {
   )),
 };
 
-/** The columns that leave where there is less room, the least useful first (`parts.tsx`). */
-const LEAVES: readonly string[] = [OPENED.id, APP.id, 'environment'];
-
 export function HomeList({
   model,
   gone,
   scale,
+  own,
+  snug,
   connections,
   reading,
+  selection,
   menu,
   pageMenu,
   parts,
@@ -198,6 +201,7 @@ export function HomeList({
   onOpenPlugin,
   onRetry,
   onSignIn,
+  underWay,
 }: HomeListProps) {
   const [query, setQuery] = useState('');
   const table = useRef<DataTableHandle>(null);
@@ -300,6 +304,33 @@ export function HomeList({
   };
 
   const apps = new Set(groups.map(({ plugin }) => plugin)).size;
+  /** The button that answers what a connection needs. */
+  const answerOf = useCallback(
+    (row: HomeConnectionRow): ReactNode => (
+      <>
+        {row.signIn === undefined || onSignIn === undefined ? null : (
+          <Button
+            size="row"
+            description={row.name}
+            onClick={() => {
+              onSignIn(row.plugin, row.key);
+            }}
+          >
+            {row.signIn}
+          </Button>
+        )}
+        {row.busy === true && onCancel !== undefined ? (
+          <Cancel
+            name={row.name}
+            onCancel={() => {
+              onCancel(row.plugin, row.key);
+            }}
+          />
+        ) : null}
+      </>
+    ),
+    [onSignIn, onCancel],
+  );
   /** What tells a connection from another, or why it failed, and then the button that answers it. */
   const details = useMemo(
     (): Column => ({
@@ -316,41 +347,45 @@ export function HomeList({
               row.reason
             )}
           </span>
-          {row.signIn === undefined || onSignIn === undefined ? null : (
-            <Button
-              size="row"
-              description={row.name}
-              onClick={() => {
-                onSignIn(row.plugin, row.key);
-              }}
-            >
-              {row.signIn}
-            </Button>
-          )}
-          {row.busy === true && onCancel !== undefined ? (
-            <Cancel
-              name={row.name}
-              onCancel={() => {
-                onCancel(row.plugin, row.key);
-              }}
-            />
-          ) : null}
+          {answerOf(row)}
         </span>
       )),
     }),
-    [onSignIn, onCancel],
+    [answerOf],
   );
   const columns = useMemo((): readonly Column[] => {
-    const left = LEAVES.slice(0, gone);
     return [
-      NAME,
-      environmentColumn(scale),
-      ...(apps > 1 ? [APP] : []),
-      details,
-      OPENED,
-      STATE,
-    ].filter(({ id }) => !left.includes(id));
-  }, [apps, gone, scale, details]);
+      ...(gone < 3 ? [NAME, environmentColumn(scale)] : [gone < 4 ? MARKED_NAME : TOLD_NAME]),
+      ...(gone < 2 && apps > 1 ? [APP] : []),
+      // Here the name gives way, and the details do not.
+      ...(gone < 3 ? [details] : []),
+      ...(gone === 3 ? [{ ...details, fit: 'fixed' as const, width: detailsWidth(scale) }] : []),
+      ...(gone < 1 ? [OPENED] : []),
+      gone < 4
+        ? STATE
+        : {
+            ...STATE,
+            // The longest word whole, in larger text too: here it does not run on below the menu.
+            width: Math.ceil(100 + 72 * scale),
+            cell: cell((row) => (
+              <span className={styles.details} data-home-part="state">
+                {row.signIn === undefined || onSignIn === undefined ? (
+                  <span className={styles.line}>
+                    <StateOf row={row} />
+                  </span>
+                ) : (
+                  // The button says it: the word and the button have no room together.
+                  <span {...tip(row.word)}>
+                    <StatusMark role={row.role} />
+                    <span className={styles.said}>{row.word}</span>
+                  </span>
+                )}
+                {answerOf(row)}
+              </span>
+            )),
+          },
+    ];
+  }, [apps, gone, scale, details, answerOf, onSignIn]);
 
   const heading = useCallback(
     (row: HomeTableRow): DataTableHeading | undefined => {
@@ -359,6 +394,8 @@ export function HomeList({
       }
 
       const { name, icon, colour, count, texts, failed, closed, folder, plugin } = row;
+      // Its rows say it themselves while they are to be seen.
+      const at = closed && failed !== undefined ? texts.indexOf(failed) : -1;
       return {
         name,
         picture:
@@ -380,13 +417,18 @@ export function HomeList({
           count === undefined
             ? undefined
             : `${String(count)} ${count === 1 ? 'connection' : 'connections'}`,
-        text: (
-          <>
-            {/* Its rows say it themselves while they are to be seen. */}
-            {closed && failed ? <StatusMark role="error" /> : null}
-            {texts.join(' · ')}
-          </>
-        ),
+        text:
+          at < 0 ? (
+            texts.join(' · ')
+          ) : (
+            <>
+              {[...texts.slice(0, at), ''].join(' · ')}
+              <span className={styles.failed}>
+                <StatusMark role="error" />
+              </span>
+              {texts.slice(at).join(' · ')}
+            </>
+          ),
         commands:
           folder?.ruled !== true && (folder?.noted !== true || onNote === undefined) ? undefined : (
             <>
@@ -412,6 +454,66 @@ export function HomeList({
     },
     [onNote, onOpenPlugin],
   );
+
+  // What is ticked and is not to be seen, for it is in a closed heading or was not found, stays ticked and is said.
+  const visible = useMemo(() => shownIn(rows, open), [rows, open]);
+  const chosen = selection?.selected.size ?? 0;
+  const onShown = selection?.onShown;
+  useLayoutEffect(() => {
+    onShown?.(visible);
+  }, [onShown, visible]);
+  const unseen =
+    selection === undefined ? 0 : [...selection.selected].filter((id) => !visible.has(id)).length;
+  const isAll = visible.size > 0 && chosen - unseen === visible.size;
+  /** The first row takes the focus that a control of the selection leaves with it. */
+  const toRows = (): void => {
+    if (rows.length > 0) {
+      table.current?.reveal(rows[0].id, { focus: true });
+    } else {
+      root.current?.querySelector<HTMLElement>('[data-page-entry]')?.focus();
+    }
+  };
+
+  const [said, setSaid] = useState('');
+  const onKeys = (event: KeyboardEvent<HTMLElement>): void => {
+    if (
+      selection === undefined ||
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      !(event.target instanceof Element)
+    ) {
+      return;
+    }
+
+    const { key, altKey, shiftKey } = event;
+    const row = event.target.closest('tbody tr');
+    if (key === 'Escape' && chosen > 0 && (row !== null || event.target.matches(FIELD))) {
+      event.preventDefault();
+      selection.onClear();
+      return;
+    }
+
+    if (row === null) {
+      return;
+    }
+
+    const isCommand = (MAC ? event.metaKey : event.ctrlKey) && !altKey && !shiftKey;
+    if (isCommand && key.toLowerCase() === 'a') {
+      event.preventDefault();
+      selection.onSelect([...visible], true);
+    } else if (
+      selection.onTakeOut !== undefined &&
+      (MAC ? isCommand && key === 'Backspace' : key === 'Delete' && !event.ctrlKey && !altKey)
+    ) {
+      event.preventDefault();
+      // A key that is held takes out no more than the first press did.
+      const { id, folder } = rowOfMenu(row.getAttribute('data-ov-menu-key') ?? '');
+      const one = groups.flatMap((group) => group.rows).find((connection) => connection.id === id);
+      if (!event.repeat && one !== undefined && folder !== undefined) {
+        selection.onTakeOut(one, folder);
+      }
+    }
+  };
 
   const shown = found === undefined ? total : found.rows.length;
   const connected = groups.reduce(
@@ -458,7 +560,11 @@ export function HomeList({
       className={styles.list}
       data-home-part="list"
       aria-busy={connections === 'loading'}
-      onKeyDown={giveBack}
+      onKeyDown={(event) => {
+        // The text of a search goes first, and what is ticked with the next one.
+        giveBack(event);
+        onKeys(event);
+      }}
     >
       <DataView<HomeTableRow>
         label="Connections"
@@ -478,31 +584,33 @@ export function HomeList({
               )
             }
           >
-            <span className={styles.search} onKeyDown={search}>
-              <SearchField
-                label="Search connections"
-                placeholder="Find a connection"
-                value={query}
-                onValueChange={setQuery}
-                onSubmit={() => {
-                  if (best !== undefined) {
-                    activate(best, undefined);
-                  }
+            <span className={styles.lane} data-home-part="lane">
+              <span className={styles.search} data-snug={snug ? '' : undefined} onKeyDown={search}>
+                <SearchField
+                  label="Search connections"
+                  placeholder="Find a connection"
+                  value={query}
+                  onValueChange={setQuery}
+                  onSubmit={() => {
+                    if (best !== undefined) {
+                      activate(best, undefined);
+                    }
+                  }}
+                  data-home-part="search"
+                  data-page-entry=""
+                />
+              </span>
+              <Select
+                label="Group by"
+                value={by}
+                options={BY}
+                onValueChange={(next) => {
+                  onLook({ by: BY.find(({ value }) => value === next)!.value });
                 }}
-                data-home-part="search"
-                data-page-entry=""
+                data-home-part="group-by"
               />
+              <PartButtons parts={parts} own={own} />
             </span>
-            <Select
-              label="Group by"
-              value={by}
-              options={BY}
-              onValueChange={(next) => {
-                onLook({ by: BY.find(({ value }) => value === next)!.value });
-              }}
-              data-home-part="group-by"
-            />
-            <PartButtons parts={parts} />
           </WorkspaceToolbar>
         }
         state={viewState}
@@ -513,19 +621,38 @@ export function HomeList({
           total: { kind: 'exact', value: total },
           noun: 'connection',
           plural: 'connections',
+          selection:
+            selection === undefined
+              ? undefined
+              : {
+                  count: chosen,
+                  onClear: () => {
+                    selection.onClear();
+                    toRows();
+                  },
+                  onFocusLost: toRows,
+                  actions: selection.actions,
+                },
           status:
-            connections === 'failed'
-              ? {
-                  text: 'Connections could not be read.',
-                  action: { label: 'Retry', onSelect: onRetry },
-                }
-              : connections === 'loading'
-                ? { text: 'Reading connections…', busy: true }
-                : reading !== undefined
-                  ? { text: `Reading connections of ${reading}…`, busy: true }
-                  : connected > 0
-                    ? { text: `${String(connected)} connected` }
-                    : undefined,
+            underWay !== undefined
+              ? { text: underWay, busy: true }
+              : connections === 'failed'
+                ? {
+                    text: 'Connections could not be read.',
+                    action: { label: 'Retry', onSelect: onRetry },
+                  }
+                : connections === 'loading'
+                  ? { text: 'Reading connections…', busy: true }
+                  : reading !== undefined
+                    ? {
+                        text: `${unseen > 0 ? `${String(unseen)} not shown · ` : ''}Reading connections of ${reading}…`,
+                        busy: true,
+                      }
+                    : unseen > 0
+                      ? { text: `${String(unseen)} not shown` }
+                      : connected > 0
+                        ? { text: `${String(connected)} connected` }
+                        : undefined,
         }}
         table={{
           rows,
@@ -534,6 +661,35 @@ export function HomeList({
           rowsAreImmutable: true,
           rowGlyph: 20,
           current: best?.id,
+          selection:
+            selection === undefined
+              ? undefined
+              : {
+                  selected: selection.selected,
+                  onToggle: (row) => {
+                    const on = !selection.selected.has(row.id);
+                    const places = placesOf(rows, row.id);
+                    setSaid(on && places.length > 0 ? `Also ticked in ${places.join(', ')}` : '');
+                    selection.onSelect([row.id], on);
+                  },
+                  onRange: (some, on) => {
+                    selection.onSelect(
+                      some.map(({ id }) => id),
+                      on,
+                    );
+                  },
+                  view: `${by}\n${query}`,
+                  boxes: 'near',
+                  keys: 'space',
+                  label: (row) => `Select ${row.name}`,
+                  all: {
+                    state: isAll ? true : chosen > unseen ? 'mixed' : false,
+                    label: 'Select all shown',
+                    onToggle: () => {
+                      selection.onSelect([...visible], !isAll);
+                    },
+                  },
+                },
           handle: table,
           onRowActivate: activate,
           nest: { children: childrenOf, open, onOpenChange: fold, heading },
@@ -543,6 +699,9 @@ export function HomeList({
           rowMenuShown: 'near',
         }}
       />
+      <span className={styles.said} role="status">
+        {said}
+      </span>
     </div>
   );
 }

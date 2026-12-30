@@ -252,7 +252,7 @@ func TestAChangeThatIsTooLargeToKeepSaysSo(t *testing.T) {
 	r := newRig(t)
 	small := r.must("ann", r.sets("c", "owner", "red"))
 	steps := func(text string) []Step {
-		out := make([]Step, 300)
+		out := make([]Step, keptUndoBytes/maxNoteBytes+44)
 		for i := range out {
 			out[i] = r.sets(fmt.Sprint("n", i), "note", strings.Repeat(text, maxNoteBytes))
 		}

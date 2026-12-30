@@ -77,10 +77,12 @@ describe('the overlap of contexts', () => {
 
 describe('the defaults', () => {
   it('are canonical chords of known contexts, and every one is inside the list the SDK reserves for the host', () => {
+    // Those two are left to an editor and a terminal, and so the SDK leaves them free too.
+    const free = new Set(['host.tab.back', 'host.tab.forward']);
     for (const row of DEFAULT_ROWS) {
       expect(parseChord(row.chord), `${row.command} ${row.chord}`).toBeDefined();
       expect(CONTEXTS, row.command).toContain(row.context);
-      expect(isHostChord(row.chord), `${row.command} ${row.chord}`).toBe(true);
+      expect(isHostChord(row.chord), `${row.command} ${row.chord}`).toBe(!free.has(row.command));
     }
   });
 
@@ -211,6 +213,35 @@ describe("a person's choice", () => {
     expect(keymap.route('palette', { ...key('KeyV'), key: 'k' })?.command).toBe('host.search');
     expect(keymap.route('palette', { ...key('KeyK'), key: 'v' })).toBeUndefined();
     expect(keymap.route('tabs', { ...key('KeyW'), key: 'z' })?.command).toBe('host.tab.close');
+  });
+
+  it("gives a key to what the person bound it to before the host had a use for it, and leaves the host's others", () => {
+    const bracket = { ...key('BracketLeft'), key: '[' };
+    const theirs = createKeymap({
+      platform: 'mac',
+      nativeWindow: true,
+      commands: new Map([['host.tab.previous', { chords: ['Mod+['] }]]),
+    });
+    expect(theirs.route('tabs', bracket)?.command).toBe('host.tab.previous');
+    expect(theirs.route('tabs', { ...key('BracketRight'), key: ']' })?.command).toBe(
+      'host.tab.forward',
+    );
+
+    const action = createKeymap({
+      platform: 'mac',
+      nativeWindow: true,
+      actions: [{ command: 'action:x', chord: 'Mod+[', contexts: ['list'] }],
+    });
+    expect(action.route('tabs', bracket)).toBeUndefined();
+    expect(action.find(bracket, ['list'])?.command).toBe('action:x');
+
+    // The panel's own Command W, chosen again, takes nothing from the tabs: the two are never asked together.
+    const panel = createKeymap({
+      platform: 'mac',
+      nativeWindow: true,
+      commands: new Map([['host.panel.session.close', { chords: ['Mod+W'] }]]),
+    });
+    expect(panel.route('tabs', key('KeyW'))?.command).toBe('host.tab.close');
   });
 
   it("is told what holds a chord, and refuses what is not a chord, or is not the person's to take", () => {
