@@ -96,6 +96,7 @@ func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Pri
 		RepeatedAt:  s.repeats[stored.Record.ID].at,
 		Via:         viaOf(&stored),
 		Page:        s.pages[stored.Record.ID],
+		Lender:      s.lenderLocked(stored.Record.ID),
 	}
 	if out.Origin != nil {
 		out.Origin.EvidenceHash = ""

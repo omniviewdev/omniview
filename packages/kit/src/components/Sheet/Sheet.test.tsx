@@ -11,6 +11,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SearchField } from '../SearchField';
 import { Sheet, type SheetProps } from './Sheet';
+import { SheetMarkProvider } from './SheetMark';
 
 // The sheet is a modal surface that is open while it is mounted. jsdom has no modal dialog: a stand-in opens the element, as the attribute does, exactly as the palette's tests do
 // (`ui-next/plugins/host/PluginHost.palette.test.tsx`). What a modal does in a real engine (the top layer, an inert page, the focus it takes, Escape) is checked in WebKit and Chromium.
@@ -1093,5 +1094,35 @@ describe('a sheet that holds its top edge', () => {
       '40px',
     ]);
     vi.restoreAllMocks();
+  });
+});
+
+describe('the mark of the place that a dialog is about', () => {
+  it('stands in the title row, is read before the description, and is none of the name', () => {
+    render(
+      <SheetMarkProvider mark={<b>Production</b>}>
+        <Sheet title="Uninstall web" describedBy="what" onClose={() => undefined}>
+          <p id="what">Deletes 3 objects.</p>
+        </Sheet>
+      </SheetMarkProvider>,
+    );
+    const dialog = screen.getByRole('dialog', {
+      name: 'Uninstall web',
+      description: 'Production Deletes 3 objects.',
+    });
+    expect(dialog.querySelector('[data-ov-part="header"]')?.textContent).toContain('Production');
+  });
+
+  it('is not there where nothing marks the place', () => {
+    render(
+      <SheetMarkProvider mark={undefined}>
+        <Sheet title="Uninstall web" onClose={() => undefined}>
+          body
+        </Sheet>
+      </SheetMarkProvider>,
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Uninstall web' });
+    expect(dialog.querySelector('[data-ov-part="mark"]')).toBeNull();
+    expect(dialog.hasAttribute('aria-describedby')).toBe(false);
   });
 });

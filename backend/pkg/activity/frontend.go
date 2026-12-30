@@ -144,6 +144,8 @@ type Record struct {
 	Via string `json:"via,omitempty"`
 	// Page is the plugin that a page says it is of. Code in a window says so, which is no proof.
 	Page string `json:"page,omitempty"`
+	// Lender is the plugin and the connection that the run borrowed, where Source names none. It is held in memory only.
+	Lender *sdk.Source `json:"lender,omitempty"`
 }
 
 type Snapshot struct {

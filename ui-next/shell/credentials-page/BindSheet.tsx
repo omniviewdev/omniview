@@ -9,9 +9,9 @@ import {
   SectionCard,
   SegmentedControl,
   Select,
-  Sheet,
   type KeyValueRow,
 } from '@omniviewdev/kit';
+import { ConnectionSheet } from '../organization/environment';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ConnectionLabel } from '../ConnectionLabel';
 import { boundTo, credentialsFor, replacesWords, slotsFor } from './core/bindings';
@@ -135,6 +135,7 @@ export function BindSheet({
           : undefined
         : choices.find((choice) => choice.key === connection)
       : undefined;
+  const reached = use?.connection ?? chosenConnection?.key;
   const chosenSlot =
     mode.kind === 'bind'
       ? slot === ''
@@ -310,7 +311,8 @@ export function BindSheet({
   const moved = changedMeanwhile || told !== undefined;
 
   return (
-    <Sheet
+    <ConnectionSheet
+      of={reached === undefined ? undefined : { plugin, key: reached }}
       title={words.title}
       icon={mode.kind === 'clear' ? 'unplug' : 'plug'}
       size="narrow"
@@ -428,6 +430,6 @@ export function BindSheet({
           {refused}
         </Notice>
       )}
-    </Sheet>
+    </ConnectionSheet>
   );
 }

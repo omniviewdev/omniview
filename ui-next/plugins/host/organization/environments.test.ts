@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { OrganizationStore } from '../../../shell/organization/contracts';
 import type { SaidCard } from '../../../shell/organization/types';
 import { card } from './cardTesting';
+import { shownOf, UNKNOWN } from '../../../shell/doubt';
 import { createEnvironments } from './environments';
 
 const WORDS = [
@@ -31,7 +32,6 @@ describe('the environments of the connections on screen', () => {
     const { source, tell } = made();
     const heard = vi.fn();
     source.follow('acme', 'north', heard);
-    expect(source.of('acme', 'north')).toBeUndefined();
     tell('acme/north', marked('w1'));
     expect(source.of('acme', 'north')).toMatchObject({ word: 'Live', production: true });
     tell('acme/north', marked('w2'));
@@ -77,33 +77,63 @@ describe('the environments of the connections on screen', () => {
     },
   );
 
-  it('says that it is not known, and never that nothing is marked, where nobody can read it', () => {
+  it('says that it is not known from the first moment, and never that nothing is marked, until somebody read it', () => {
+    const { source, tell } = made();
+    const heard = vi.fn();
+    expect(source.of('acme', 'north')).toEqual(UNKNOWN);
+    source.follow('acme', 'north', heard);
+    expect(source.of('acme', 'north')).toEqual(UNKNOWN);
+    tell('acme/north', undefined);
+    expect(source.of('acme', 'north')).toEqual(UNKNOWN);
+    tell('acme/north', marked('w2'));
+    expect(source.of('acme', 'north')?.word).toBe('Staging');
+    tell('acme/north', card());
+    expect(source.of('acme', 'north')).toBeUndefined();
+    // It was not marked then: nobody can say that it is not now.
+    tell('acme/north', undefined);
+    expect(source.of('acme', 'north')).toEqual(UNKNOWN);
+
+    source.follow('acme', 'south', () => undefined);
+    tell('acme/south', card({ kept: true, says: { unread: true } }));
+    expect(source.of('acme', 'south')).toEqual(UNKNOWN);
+  });
+
+  it('has nothing to show until the first answer, or for a second without one, while a question says that it is not known', () => {
     vi.useFakeTimers();
     try {
-      const unknown = { word: 'Not known here', production: undefined, doubt: 'unread' };
       const { source, tell } = made();
       const heard = vi.fn();
+      const shown = (key: string) => shownOf(source.of('acme', key));
       source.follow('acme', 'north', heard);
-      vi.advanceTimersByTime(900);
-      expect(source.of('acme', 'north')).toBeUndefined();
-      vi.advanceTimersByTime(200);
-      expect(source.of('acme', 'north')).toEqual(unknown);
+      expect(shown('north')).toBeUndefined();
+      vi.advanceTimersByTime(999);
+      expect(shown('north')).toBeUndefined();
+      expect(heard).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(shown('north')).toEqual(UNKNOWN);
       expect(heard).toHaveBeenCalledOnce();
-      tell('acme/north', marked('w2'));
-      expect(source.of('acme', 'north')?.word).toBe('Staging');
       tell('acme/north', card());
-      expect(source.of('acme', 'north')).toBeUndefined();
-      tell('acme/north', undefined);
-      expect(source.of('acme', 'north')).toEqual(unknown);
+      expect(shown('north')).toBeUndefined();
 
-      source.follow('acme', 'south', () => undefined);
-      tell('acme/south', undefined);
-      expect(source.of('acme', 'south')).toEqual(unknown);
+      // An answer that says that it cannot be read is one, and an answer ends the wait.
+      source.follow('acme', 'south', heard);
       tell('acme/south', card({ kept: true, says: { unread: true } }));
-      expect(source.of('acme', 'south')).toEqual(unknown);
+      expect(shown('south')).toEqual(UNKNOWN);
+      source.follow('acme', 'east', heard);
+      tell('acme/east', card());
+      expect(source.of('acme', 'east')).toBeUndefined();
+      vi.advanceTimersByTime(5000);
+      expect(source.of('acme', 'east')).toBeUndefined();
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('says that a word which is not there is not known, as Home does', () => {
+    const { source, tell } = made();
+    source.follow('acme', 'north', () => undefined);
+    tell('acme/north', marked('gone'));
+    expect(source.of('acme', 'north')).toMatchObject({ word: UNKNOWN.word, production: undefined });
   });
 
   it('follows a connection once for all who draw it, and until the last of them goes', () => {

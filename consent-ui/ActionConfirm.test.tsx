@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { ActionConfirm } from '../ui-next/consent/ActionConfirm';
 import { ConsentPage, type ActionConfirmProps } from './ConsentPage';
 import batchOf20 from '../backend/pkg/actions/testdata/bulk/consent-20.json?raw';
+import stopBorrowed from '../backend/pkg/actions/testdata/stop-borrowed.json?raw';
 import batchOf21 from '../backend/pkg/actions/testdata/bulk/consent-21.json?raw';
 
 // jsdom has no modal top layer. Keep its open state so the real controls can receive focus.
@@ -1727,6 +1728,15 @@ describe('next consent window', () => {
     expect(factOf(shared.prompt, 'Connection name')).toHaveTextContent(/^prod$/);
     await leave();
 
+    // A name of a connection is one whole text, however long: the region in its middle may be all that tells it from another.
+    const long = 'orchard-payments-production-eu-central-1-primary-cluster-01';
+    const named = await show({
+      subject: { name: 'web', kind: '', meta: long },
+      target: { ...target, Connection: 'c1' },
+    });
+    expect(within(factOf(named.prompt, 'Connection')).getByText(long)).toBeVisible();
+    await leave();
+
     // Where the host has no name to say, the id stands alone, as an id. A long one keeps both of its ends.
     const id = `${'h'.repeat(60)}/${'t'.repeat(60)}`;
     const unnamed = await show({
@@ -2081,6 +2091,47 @@ describe('next consent window', () => {
     ).toBeNull();
   });
 
+  it('says the environment that the host sent beside every connection that a question names, with a tile or without', async () => {
+    const environment = { word: 'Production', production: true };
+    const said = (row: HTMLElement) => row.querySelector('[data-shell-part="plate"]')?.textContent;
+    const { prompt } = await show({
+      connectionEnvironment: environment,
+      facts: [
+        {
+          label: 'Its connection',
+          values: [
+            {
+              text: 'orders',
+              tile: { letters: 'OR' },
+              environment: { word: 'Staging', production: false },
+            },
+          ],
+        },
+        {
+          label: 'Whose names',
+          values: [{ text: 'europe', environment: { word: 'Not known here', doubt: 'unread' } }],
+        },
+      ],
+    });
+    expect(said(factOf(prompt, 'Connection'))).toBe('Production');
+    expect(factOf(prompt, 'Connection')).toHaveTextContent('Sample connection Production');
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription(/Production/);
+    expect(said(factOf(prompt, 'Its connection')), 'only what may be production').toBeUndefined();
+    expect(said(factOf(prompt, 'Whose names'))).toBe('Not known here');
+  });
+
+  it.each([
+    { word: '' },
+    { production: true },
+    { word: 'Production', production: 'yes' },
+    { word: 'Production', doubt: 'some' },
+    { word: 'Production', extra: true },
+  ])('shows no question with the environment %j', async (connectionEnvironment) => {
+    privateChannel(Response.json({ request: { ...request, connectionEnvironment }, challenge }));
+    render(<ConsentPage Confirm={ActionConfirm} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available');
+  });
+
   it.each([
     { letters: 7 },
     { letters: 'A', src: 'https://elsewhere.example/a.png' },
@@ -2340,9 +2391,8 @@ describe('a question with none of the new members', () => {
                 svg aria-hidden="true" class="Icon-module_root" data-ov-glyph="server" data-ov-size="16" viewBox="0 0 24 24"
                 "Connection"
               dd
-                span class="_clip"
-                  bdi
-                    "Sample connection"
+                bdi
+                  "Sample connection"
             div class="_row"
               dt
                 svg aria-hidden="true" class="Icon-module_root" data-ov-glyph="user" data-ov-size="16" viewBox="0 0 24 24"
@@ -2408,9 +2458,8 @@ describe('a question with none of the new members', () => {
                 svg aria-hidden="true" class="Icon-module_root" data-ov-glyph="server" data-ov-size="16" viewBox="0 0 24 24"
                 "Connection"
               dd
-                span class="_clip"
-                  bdi
-                    "Sample connection"
+                bdi
+                  "Sample connection"
             div class="_row"
               dt
                 svg aria-hidden="true" class="Icon-module_root" data-ov-glyph="user" data-ov-size="16" viewBox="0 0 24 24"
@@ -2601,6 +2650,21 @@ async function showWire(wire: Record<string, unknown>) {
   render(<ConsentPage Confirm={ActionConfirm} />);
   return { fetch, prompt: within(await findPrompt()) };
 }
+
+// What the host asks before it stops a run on a borrowed connection (`stop_any_window_test.go` holds the request to this file).
+it.each([
+  [{ word: 'Production', production: true }, 'Production'],
+  [
+    { word: 'Production', production: true, doubt: 'replaced' },
+    'Production? May be another system now',
+  ],
+])('says the environment of the lender before a run is stopped: %j', async (word, said) => {
+  const { prompt } = await showWire({
+    ...(JSON.parse(stopBorrowed) as Record<string, unknown>),
+    connectionEnvironment: word,
+  });
+  expect(factOf(prompt, 'Connection')).toHaveTextContent(`north ${said}`);
+});
 
 const follows = (first: Element, second: Element) =>
   (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;

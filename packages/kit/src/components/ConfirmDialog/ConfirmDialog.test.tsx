@@ -287,3 +287,27 @@ it('takes a phrase that has spaces at its ends as it takes what is typed: withou
   fireEvent.keyDown(field, { key: 'Enter' });
   expect(screen.getByRole('button', { name: 'Delete' }).getAttribute('aria-disabled')).toBeNull();
 });
+
+describe('what is said of the place', () => {
+  const asked = { title: 'Remove', confirmLabel: 'Remove', onConfirm: vi.fn(), onCancel: vi.fn() };
+
+  it('draws the mark beside the name, and reads it before the message', () => {
+    render(
+      <ConfirmDialog
+        {...asked}
+        subject={{ name: 'Connection A', mark: <span>Production</span> }}
+        message="It leaves the list."
+      />,
+    );
+    expect(
+      screen.getByRole('dialog', { description: 'Connection A Production It leaves the list.' }),
+    ).toBeDefined();
+  });
+
+  it('reads the place, and describes the dialog by the message alone without either', () => {
+    const { rerender } = render(<ConfirmDialog {...asked} place={<span>Connection A</span>} />);
+    expect(screen.getByRole('dialog', { description: 'Connection A' })).toBeDefined();
+    rerender(<ConfirmDialog {...asked} subject={{ name: 'Connection A' }} message="Gone." />);
+    expect(screen.getByRole('dialog', { description: 'Gone.' })).toBeDefined();
+  });
+});

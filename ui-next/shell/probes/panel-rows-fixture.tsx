@@ -19,6 +19,7 @@ import { GoneSession } from '../panel/SessionRow';
 import { TerminalRow } from '../panel/terminal/TerminalRow';
 import { BodyFrame, staticPanel } from '../panel/testing';
 import { staticTabs } from '../testing';
+import { EnvironmentsContext } from '../organization/environment';
 
 type Case = {
   readonly kind: 'log' | 'terminal' | 'gone';
@@ -182,12 +183,10 @@ function draw(given: Case) {
         ...(context === undefined ? {} : { context }),
       })),
     }),
-    environments: {
-      of: () => (told ? (given.unknown === true ? UNKNOWN : PRODUCTION) : undefined),
-      follow: (_: string, __: string, listener: () => void) => {
-        return addListener(listeners, listener);
-      },
-    },
+  };
+  const environments = {
+    of: () => (told ? (given.unknown === true ? UNKNOWN : PRODUCTION) : undefined),
+    follow: (_: string, __: string, listener: () => void) => addListener(listeners, listener),
   };
   if (paired) {
     panel.store.showBeside('logs', 'terminal');
@@ -212,15 +211,17 @@ function draw(given: Case) {
   const feed = feedOf(given);
   const at = (size: number) => (
     <ThemeProvider themeId="dark" key={drawn}>
-      <PanelProvider panel={panel}>
-        <BodyFrame tabs={tabs}>
-          <div data-fixture="box" data-kind={kind} style={{ '--_width': `${String(size)}px` }}>
-            <div data-fixture="body">
-              <Body id={id} feed={feed} given={given} />
+      <EnvironmentsContext value={environments}>
+        <PanelProvider panel={panel}>
+          <BodyFrame tabs={tabs}>
+            <div data-fixture="box" data-kind={kind} style={{ '--_width': `${String(size)}px` }}>
+              <div data-fixture="body">
+                <Body id={id} feed={feed} given={given} />
+              </div>
             </div>
-          </div>
-        </BodyFrame>
-      </PanelProvider>
+          </BodyFrame>
+        </PanelProvider>
+      </EnvironmentsContext>
       <TooltipHost />
     </ThemeProvider>
   );

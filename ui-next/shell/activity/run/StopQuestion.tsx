@@ -1,8 +1,8 @@
-import { ConfirmDialog } from '@omniviewdev/kit';
 import { useEffect, useEffectEvent, useState } from 'react';
 import type { Operation, Operations } from '../../panel/operations/types';
 import { stopLabel } from '../../panel/operations/words';
 import { nameOf } from '../model';
+import { Question, type Of } from '../../Question';
 
 export const placeOf = ({ target, scope }: Operation): string =>
   [target, scope].filter((part) => part !== undefined).join(' / ');
@@ -50,13 +50,19 @@ export function StopQuestion({
     };
   }, [operations, row.id, attempt]);
   const label = stopLabel(row);
+  const of: Of = row.on ?? (row.source.isHost === true ? 'own work' : 'not known');
   const effect = row.leavesWork === true ? 'What has begun goes on.' : 'What is done stays.';
   return !isHere ? null : (
-    <ConfirmDialog
+    <Question
+      of={of}
       title={`${label} “${nameOf(row)}”?`}
       icon="octagon-x"
       tone="danger"
-      subject={{ name: row.object ?? row.title, meta: placeOf(row) }}
+      // The connection has a line of its own.
+      subject={{
+        name: row.object ?? row.title,
+        meta: typeof of === 'string' ? placeOf(row) : row.scope,
+      }}
       message={ended ? 'It has ended.' : effect}
       phase={ended ? 'result' : undefined}
       confirmLabel={label}

@@ -1,5 +1,4 @@
 import {
-  ConfirmDialog,
   FileButton,
   FormActions,
   IconButton,
@@ -19,6 +18,7 @@ import { schemeList } from '../../../shell/core/keymap/schemes';
 import type { KeymapDocument } from '../../../shell/core/keymap/document';
 import { useHeldDraft } from '../../../shell/useHeldDraft';
 import styles from './KeymapPage.module.css';
+import { Question } from '../../../shell/Question';
 
 const BUILTIN = 'Built in';
 const MINE = 'Mine';
@@ -212,7 +212,8 @@ export function SchemeBar({
         </Sheet>
       ) : null}
       {dialog === 'delete' ? (
-        <ConfirmDialog
+        <Question
+          of="shortcuts"
           title="Delete scheme"
           message={`Schemes based on ${active.title} keep the shortcuts it gave them.`}
           confirmLabel="Delete"

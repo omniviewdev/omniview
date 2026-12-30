@@ -874,6 +874,7 @@ export type ConfirmDialogProps = ConfirmBase & ({
 export type ConfirmSubject = {
     readonly name: string;
     readonly identity?: IdentityRef | undefined;
+    readonly mark?: ReactNode;
     readonly kind?: string | undefined;
     readonly meta?: string | undefined;
     readonly status?: {
@@ -5644,6 +5645,15 @@ export type ShapeInput = {
 
 // @public
 export function Sheet(input: SheetProps): JSX.Element;
+
+// @public
+export function SheetMarkProvider(input: SheetMarkProviderProps): JSX.Element;
+
+// @public (undocumented)
+export type SheetMarkProviderProps = {
+    readonly mark: ReactNode;
+    readonly children?: ReactNode;
+};
 
 // @public (undocumented)
 export type SheetProps = {

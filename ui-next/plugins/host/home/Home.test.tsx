@@ -554,6 +554,28 @@ describe('a connection in the list', () => {
     ]);
   });
 
+  it('gives its environments more room with larger text, and takes it from the columns that leave', async () => {
+    const groups = [group('acme', 'Acme', [eu]), group('beta', 'Beta', named('b'))];
+    wide(1100);
+    mount({ by: 'none', groups });
+    const width = () =>
+      Number.parseFloat(
+        document.querySelectorAll<HTMLElement>('col')[1].style.getPropertyValue('--_width'),
+      );
+    // "NOT KNOWN HERE", the longest word of ours, is 100 px, and its cell has 24 px beside it.
+    expect(width()).toBeGreaterThanOrEqual(124);
+    expect(screen.getByRole('columnheader', { name: 'Last opened' })).toBeInTheDocument();
+    try {
+      await act(async () => {
+        document.documentElement.setAttribute('data-ov-text-size', '125');
+      });
+      expect(width()).toBeGreaterThanOrEqual(149);
+      expect(screen.queryByRole('columnheader', { name: 'Last opened' })).toBeNull();
+    } finally {
+      document.documentElement.removeAttribute('data-ov-text-size');
+    }
+  });
+
   it('says why it failed in place of its details, and each state in words', () => {
     mount({
       groups: [

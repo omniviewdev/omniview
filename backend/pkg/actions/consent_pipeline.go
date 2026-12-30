@@ -472,6 +472,15 @@ func (h *Hub) connectionLabel(plugin, connection string) (string, bool) {
 	return names.ConsentConnectionLabel(plugin, connection)
 }
 
+// namedConnection is connectionLabel as one text, with the id behind a name that does not say which connection it is.
+func (h *Hub) namedConnection(plugin, connection string) string {
+	label, showID := h.connectionLabel(plugin, connection)
+	if showID && label != connection {
+		label += " (" + connection + ")"
+	}
+	return label
+}
+
 // shownTypeName is the name of a type as a question says it.
 func shownTypeName(typ *resourcev2.ResourceType) string {
 	name, _ := apperror.PublicText(typ.DisplayName, subjectLabelRunes)

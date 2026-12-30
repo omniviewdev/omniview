@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/organization"
 	"github.com/omniviewdev/omniview/backend/pkg/organization/imports"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/data"
@@ -72,6 +73,25 @@ func Stage(source, staging string) (bool, error) {
 	case organization.StateSound, organization.StateNewer:
 	}
 	return true, nil
+}
+
+// Environments answers for the host's questions what the windows say of the environment of a connection. The service is asked for at each
+// question, and without one nothing of a connection can be read.
+func Environments(service func() *organization.Service) func(connection access.ConnectionRef) *access.ConnectionEnvironment {
+	return func(connection access.ConnectionRef) *access.ConnectionEnvironment {
+		said := organization.KeptWord{Word: organization.UnknownWord, Production: nil, Doubt: "", Unread: true}
+		if from := service(); from != nil {
+			said = from.Environment(connection.Plugin, connection.Connection)
+		}
+		if said.Word == "" {
+			return nil
+		}
+		doubt := string(said.Doubt)
+		if said.Unread {
+			doubt = access.DoubtUnread
+		}
+		return &access.ConnectionEnvironment{Word: said.Word, Production: said.Production, Doubt: doubt}
+	}
 }
 
 // listedConnections is what the resource controller tells of the systems behind its connections.
@@ -311,8 +331,9 @@ func (k *Kept) readLocked() {
 			failed = failed || err != nil
 		}
 	}
-	k.retry(failed)
 	rows, report := imports.Read(documents)
+	// What says nothing, as a file that somebody edits by hand, is read again as well: nobody tells when it is mended.
+	k.retry(failed || len(rows.Unreadable) != 0 || slices.ContainsFunc(report, func(kind organization.Kind) bool { return kind.Refused == imports.RefusedMalformed }))
 	k.service.Lay(pluginID, rows, report)
 	if said := fmt.Sprintf("%+v", report); said != k.told {
 		k.told = said

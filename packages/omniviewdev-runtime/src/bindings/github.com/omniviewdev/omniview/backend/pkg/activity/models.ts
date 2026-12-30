@@ -241,6 +241,11 @@ export class Record {
      */
     "page"?: string;
 
+    /**
+     * Lender is the plugin and the connection that the run borrowed, where Source names none. It is held in memory only.
+     */
+    "lender"?: activity$0.Source | null;
+
     /** Creates a new Record instance. */
     constructor($$source: Partial<Record> = {}) {
         if (!("id" in $$source)) {
@@ -288,6 +293,7 @@ export class Record {
         const $$createField17_0 = $$createType13;
         const $$createField22_0 = $$createType15;
         const $$createField31_0 = $$createType17;
+        const $$createField39_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
             $$parsedSource["source"] = $$createField2_0($$parsedSource["source"]);
@@ -319,6 +325,9 @@ export class Record {
         if ("run" in $$parsedSource) {
             $$parsedSource["run"] = $$createField31_0($$parsedSource["run"]);
         }
+        if ("lender" in $$parsedSource) {
+            $$parsedSource["lender"] = $$createField39_0($$parsedSource["lender"]);
+        }
         return new Record($$parsedSource as Partial<Record>);
     }
 }
@@ -343,7 +352,7 @@ export class RunDetail {
      * Creates a new RunDetail instance from a string or object.
      */
     static createFrom($$source: any = {}): RunDetail {
-        const $$createField1_0 = $$createType19;
+        const $$createField1_0 = $$createType20;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("run" in $$parsedSource) {
             $$parsedSource["run"] = $$createField1_0($$parsedSource["run"]);
@@ -424,7 +433,7 @@ export class Snapshot {
      * Creates a new Snapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): Snapshot {
-        const $$createField1_0 = $$createType21;
+        const $$createField1_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("records" in $$parsedSource) {
             $$parsedSource["records"] = $$createField1_0($$parsedSource["records"]);
@@ -450,8 +459,8 @@ export class StopAnswer {
      * Creates a new StopAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): StopAnswer {
-        const $$createField0_0 = $$createType22;
-        const $$createField1_0 = $$createType24;
+        const $$createField0_0 = $$createType23;
+        const $$createField1_0 = $$createType25;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
             $$parsedSource["record"] = $$createField0_0($$parsedSource["record"]);
@@ -513,7 +522,7 @@ export class Subscription {
      * Creates a new Subscription instance from a string or object.
      */
     static createFrom($$source: any = {}): Subscription {
-        const $$createField1_0 = $$createType25;
+        const $$createField1_0 = $$createType26;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("snapshot" in $$parsedSource) {
             $$parsedSource["snapshot"] = $$createField1_0($$parsedSource["snapshot"]);
@@ -541,11 +550,12 @@ const $$createType14 = resourcev2$0.TypeActionTarget.createFrom;
 const $$createType15 = $Create.Nullable($$createType14);
 const $$createType16 = RunSummary.createFrom;
 const $$createType17 = $Create.Nullable($$createType16);
-const $$createType18 = resourcev2$0.ActivityRun.createFrom;
-const $$createType19 = $Create.Nullable($$createType18);
-const $$createType20 = Record.createFrom;
-const $$createType21 = $Create.Array($$createType20);
-const $$createType22 = $Create.Nullable($$createType20);
-const $$createType23 = StopQuestion.createFrom;
-const $$createType24 = $Create.Nullable($$createType23);
-const $$createType25 = Snapshot.createFrom;
+const $$createType18 = $Create.Nullable($$createType1);
+const $$createType19 = resourcev2$0.ActivityRun.createFrom;
+const $$createType20 = $Create.Nullable($$createType19);
+const $$createType21 = Record.createFrom;
+const $$createType22 = $Create.Array($$createType21);
+const $$createType23 = $Create.Nullable($$createType21);
+const $$createType24 = StopQuestion.createFrom;
+const $$createType25 = $Create.Nullable($$createType24);
+const $$createType26 = Snapshot.createFrom;

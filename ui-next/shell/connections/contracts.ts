@@ -7,6 +7,7 @@ import type { TabsStore, TabId } from '..';
 import type { PluginSource } from '../../plugins/loader/pluginSource';
 import type { PanelStore } from '../core/panel';
 import type { IconName, ButtonTone, ConfirmSubject } from '@omniviewdev/kit';
+import type { NamedKey } from '../organization/environment';
 import type {
   OrganizationStore,
   EnvironmentSource,
@@ -156,6 +157,8 @@ export type Question = {
   readonly icon: IconName;
   readonly tone: ButtonTone;
   readonly subject: ConfirmSubject;
+  /** The connection that it is about, whose environment the dialog says. */
+  readonly of: NamedKey;
   readonly message: string;
   /** How many of the tabs it reaches hold unsaved changes: drawn as a mark under the message. */
   readonly unsaved?: number | undefined;

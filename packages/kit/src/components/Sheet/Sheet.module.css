@@ -106,6 +106,19 @@
     overflow-wrap: anywhere;
   }
 
+  /* In the middle of the title's row, which is as high as Close. A mark that says nothing takes no gap. */
+  .mark {
+    display: flex;
+    flex: 0 1 auto;
+    max-inline-size: 60%;
+    align-items: center;
+    min-height: var(--ov-row-target);
+  }
+
+  .mark:empty {
+    display: none;
+  }
+
   /* A meta line puts the title and the line in one column (the mock's `.identity-header`): the icon and Close stay on the title's row, which is as high as Close, and the line is 4 px under it. */
   .header[data-ov-meta='true'] {
     align-items: flex-start;

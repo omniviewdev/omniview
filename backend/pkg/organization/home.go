@@ -347,8 +347,7 @@ func (m *making) marks(key AddressKey, row *Row) Marks {
 	var marks Marks
 	if laid, itself := m.known.laid[key.Plugin]; itself || slices.Contains(m.Keepers, key.Plugin) {
 		marks = laid.Marks[key.Connection]
-		says := m.known.says(key, m.doc.Addresses[key])
-		row.Word, row.Production, row.Doubt, row.Unread = says.Word, says.Production, says.Doubt, says.Unread
+		row.says(m.known.says(key, m.doc.Addresses[key]))
 		return marks
 	}
 	id, there := m.doc.at[key]
@@ -357,16 +356,41 @@ func (m *making) marks(key AddressKey, row *Row) Marks {
 	}
 	marks = m.doc.Marks[rowKey[ThingID]{ID: id, Source: Person}]
 	row.ID = id
-	if marks.Environment.Set {
-		row.Word = unknownWord
-		if word := m.doc.wordOf(marks.Environment.Value); word.Label != "" {
-			row.Word, row.Production = shortWord(word.Label), new(word.Production)
-		}
-	}
-	if marks.Environment.Set {
-		row.Doubt = m.doc.Addresses[key].doubtSince(marks.Environment.Stamp.Said)
-	}
+	row.says(m.doc.says(key, marks.Environment))
 	return marks
+}
+
+func (r *Row) says(environment *KeptWord) {
+	r.Word, r.Production, r.Doubt, r.Unread = environment.Word, environment.Production, environment.Doubt, environment.Unread
+}
+
+// says is what a person said of the environment of a connection whose card the host keeps.
+func (d *document) says(key AddressKey, environment Field[WordID]) *KeptWord {
+	out := &KeptWord{Word: "", Production: nil, Doubt: "", Unread: false}
+	if !environment.Set {
+		return out
+	}
+	out.Word, out.Doubt = UnknownWord, d.Addresses[key].doubtSince(environment.Stamp.Said)
+	if word := d.wordOf(environment.Value); word.Label != "" {
+		out.Word, out.Production = shortWord(word.Label), new(word.Production)
+	}
+	return out
+}
+
+// Environment is the word of a connection for its environment, as Home shows it beside its name. It waits for nothing. Where nobody can read
+// now whether there is a word, it is the one that says so.
+func (s *Service) Environment(plugin, connection string) KeptWord {
+	key, doc, known := AddressKey{Plugin: plugin, Connection: connection}, s.Snapshot().doc, s.around.Load()
+	said := &KeptWord{Word: "", Production: nil, Doubt: "", Unread: false}
+	if _, itself := known.laid[plugin]; itself || s.keeps(plugin) {
+		said = known.says(key, doc.Addresses[key])
+	} else if id, there := doc.at[key]; there {
+		said = doc.says(key, doc.Marks[rowKey[ThingID]{ID: id, Source: Person}].Environment)
+	}
+	if said.Unread && said.Word == "" {
+		said.Word = UnknownWord
+	}
+	return *said
 }
 
 // nameless has the row of a connection without a name, unless its plugin is about to say it. One that never said any is not, once the host has started them all.

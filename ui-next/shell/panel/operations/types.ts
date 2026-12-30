@@ -87,6 +87,10 @@ export type Operation = {
   readonly reads?: boolean;
   /** The connection of the work, when the window knows it. */
   readonly connection?: Extract<Subject, { readonly kind: 'connection' }> | undefined;
+  /** The connection that it changes, also one of another plugin that it borrowed or one that the window has no name of. Absent: nobody says which. */
+  readonly on?:
+    | { readonly plugin: string; readonly key: string; readonly name: string }
+    | undefined;
   /** Its question is open: a person has to answer before it begins. */
   readonly asks?: boolean;
   /** The place of its question in the host's line, the lowest first. */

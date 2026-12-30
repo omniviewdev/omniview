@@ -1,0 +1,14 @@
+@layer ov.shell {
+  /* The word of the environment goes to a line of its own before the name is cut. */
+  .line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+  }
+
+  .line > :first-child {
+    min-width: 0;
+  }
+}

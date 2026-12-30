@@ -12,7 +12,8 @@ import type {
   HomeFolder,
   HomeShelf,
 } from './Home';
-import { environmentOf, sameEnvironment } from '../organization/environments';
+import { sameEnvironment } from '../../../shell/doubt';
+import { environmentOf } from '../organization/environments';
 import { canDisconnect, faceOf, loginActOf } from '../../../shell/connections/words';
 import { type HostConnection } from '../../../shell/connections/types';
 import { type ConnectionsState } from '../../../shell/connections/types';

@@ -1,0 +1,50 @@
+{
+  "id": "question",
+  "mcpName": "",
+  "pluginID": "p1",
+  "pluginName": "",
+  "connectionID": "",
+  "connectionName": "",
+  "titleParts": [
+    {
+      "text": "Stop "
+    },
+    {
+      "text": "Copy",
+      "value": true
+    },
+    {
+      "text": "?"
+    }
+  ],
+  "argumentsJSON": "",
+  "requestedAt": "0001-01-01T00:00:00Z",
+  "kind": "window",
+  "credentialID": "",
+  "sessionID": "session",
+  "invocationID": "invocation",
+  "target": {
+    "Provider": "p1",
+    "Connection": "",
+    "ResourceType": "",
+    "Object": "",
+    "Action": "stop",
+    "Scope": null
+  },
+  "policyRevision": 0,
+  "catalogRevision": 0,
+  "stage": "exact",
+  "title": "Stop “Copy”?",
+  "message": "What is done stays.",
+  "label": "Stop",
+  "effect": "write",
+  "providerDeclared": false,
+  "descriptorDigest": "",
+  "generation": "",
+  "incarnation": "",
+  "subject": {
+    "name": "web",
+    "kind": "widget",
+    "meta": "north"
+  }
+}

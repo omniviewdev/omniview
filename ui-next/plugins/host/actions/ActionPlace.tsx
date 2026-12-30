@@ -8,6 +8,7 @@ import type {
   ResourceAddress,
 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import { connectionNameOf, type ConnectionNames } from '../../../shell/connections/connectionName';
+import { ConnectionInWords } from '../../../shell/organization/environment';
 import { drawnText } from '../../../consent/words';
 import { actionTitle, counted } from './title';
 import type { ActionItemV1 } from './types';
@@ -183,6 +184,7 @@ export function ActionPlace({
               undefined,
               connectionIdentity({ plugin: owner, key: connection, name }),
             )}
+      {connection === '' ? null : <ConnectionInWords of={{ plugin: owner, key: connection }} />}
       {chosen.length === 0 ? (
         type === undefined || type === '' ? null : (
           chip('type', drawnText(type))

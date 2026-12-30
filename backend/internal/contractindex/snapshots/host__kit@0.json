@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 87,
+  "revision": 88,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:459f43102317c26cda63a1e0fd9f4d45d91351b3fff0cd083afc2328c93946a1",
+  "digest": "sha256:53db9f365ac0c3e37083588f377b668155d268b30d42fb25014b522ee4a24c73",
   "items": [
     {
       "key": "export:AccessChip",
@@ -2900,6 +2900,14 @@
     {
       "key": "export:Sheet",
       "since": 0
+    },
+    {
+      "key": "export:SheetMarkProvider",
+      "since": 88
+    },
+    {
+      "key": "export:SheetMarkProviderProps",
+      "since": 88
     },
     {
       "key": "export:SheetProps",
@@ -5824,6 +5832,10 @@
     {
       "key": "member:ConfirmSubject.kind",
       "since": 0
+    },
+    {
+      "key": "member:ConfirmSubject.mark",
+      "since": 88
     },
     {
       "key": "member:ConfirmSubject.meta",
@@ -15956,6 +15968,14 @@
     {
       "key": "member:ShapedGraph.reductions",
       "since": 0
+    },
+    {
+      "key": "member:SheetMarkProviderProps.children",
+      "since": 88
+    },
+    {
+      "key": "member:SheetMarkProviderProps.mark",
+      "since": 88
     },
     {
       "key": "member:SheetProps.actions",
