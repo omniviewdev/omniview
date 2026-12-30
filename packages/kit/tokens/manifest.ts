@@ -376,6 +376,7 @@ export const CHOSEN_INKS: readonly ColorRole[] = [
   'error-fg',
   ...coreColorRoleGroups.glyph.filter((role) => role !== 'icon-warning-mark'),
   ...roleKeys(colorSources.status).filter((role) => !role.endsWith('-tint')),
+  ...roleKeys(dataSources),
 ];
 
 /**

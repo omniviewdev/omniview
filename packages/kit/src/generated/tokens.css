@@ -1952,6 +1952,15 @@
     --ov-status-error: var(--ov-selection-fg);
     --ov-status-stopped: var(--ov-selection-fg);
     --ov-status-info: var(--ov-selection-fg);
+    --ov-data-blue: var(--ov-selection-fg);
+    --ov-data-green: var(--ov-selection-fg);
+    --ov-data-amber: var(--ov-selection-fg);
+    --ov-data-red: var(--ov-selection-fg);
+    --ov-data-purple: var(--ov-selection-fg);
+    --ov-data-cyan: var(--ov-selection-fg);
+    --ov-data-gray: var(--ov-selection-fg);
+    --ov-chart-grid: var(--ov-selection-fg);
+    --ov-chart-axis: var(--ov-selection-fg);
     --ov-fg-faint: var(--ov-selection-fg);
     --ov-link-text: var(--ov-selection-fg);
   }
