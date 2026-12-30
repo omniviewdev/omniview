@@ -349,6 +349,11 @@
     align-items: center;
   }
 
+  /* As wide as the arrow, an icon button. */
+  .addRoom {
+    inline-size: var(--ov-control-height);
+  }
+
   .actions {
     display: flex;
     flex: 0 0 auto;

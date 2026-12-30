@@ -71,8 +71,9 @@ const open = () => {
 
 describe('the `+` with a choice', () => {
   it('draws only the `+` for a tool that offers no choice, and for one whose choice is empty', () => {
-    mount(undefined);
+    const { container } = mount(undefined);
     expect(screen.queryByRole('button', { name: 'Choose a shell' })).toBeNull();
+    expect(container.querySelector('[data-shell-part="sessionAddRoom"]')).toBeNull();
     cleanup();
     mount(changing([]).menu);
     expect(screen.queryByRole('button', { name: 'Choose a shell' })).toBeNull();
@@ -105,11 +106,14 @@ describe('the `+` with a choice', () => {
 
   it('shows the items the tool has when the menu is opened, and draws the arrow when the tool first has some', () => {
     const tool = changing([]);
-    mount(tool.menu);
+    const { container } = mount(tool.menu);
+    const room = () => container.querySelector('[data-shell-part="sessionAddRoom"]');
     expect(screen.queryByRole('button', { name: 'Choose a shell' })).toBeNull();
+    expect(room(), 'its room is kept, so that the + stays where it is').not.toBeNull();
     act(() => {
       tool.set([action('fish', 'fish')]);
     });
+    expect(room()).toBeNull();
     open();
     expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual([
       'fish',

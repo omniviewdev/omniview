@@ -438,7 +438,7 @@ export function SessionTabs({ tool, prefix, controls, scroller }: SessionTabsPro
 
 /**
  * The `+` of a tool that can start a session: a ghost icon button, last in the strip, which starts the tool's default. A tool that offers a choice of what to start (the Terminal tool's shells) has an arrow beside it, which
- * opens the choice on the window's menu host; a tool whose choice is empty draws no arrow.
+ * opens the choice on the window's menu host; a tool whose choice is empty draws no arrow, and keeps its room.
  */
 export function NewSession({
   label,
@@ -468,8 +468,9 @@ export function NewSession({
 function NewSessionChoice({ menu }: { readonly menu: PanelNewSessionMenu }) {
   const items = useSyncExternalStore(menu.subscribe, menu.getSnapshot);
   const id = useMenu(items, items);
+  // The choice may come after the panel is drawn: the `+` does not leave its place for it, or the arrow would come under the pointer.
   if (items.length === 0) {
-    return null;
+    return <span className={styles.addRoom} data-shell-part="sessionAddRoom" />;
   }
 
   return (
