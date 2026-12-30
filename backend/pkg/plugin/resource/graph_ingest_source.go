@@ -99,6 +99,9 @@ type ingestSource struct {
 	// nothing of what the history holds, and its first listing sends the facts kept as last known as they are then.
 	members map[string]ingestMember
 	units   map[string]bool
+	// closed are the units whose coverage a reset of the source ended and that no whole listing of it has opened again, of a type whose coverage a listing of another connection opens too
+	// (see [GraphIngest.listAgainBesides]).
+	closed map[string]bool
 	// ended is the reason that the units were reset for when the source last ended or began again (see [ingestSource.leaveKeys]).
 	ended graphhistory.ResetReason
 	// keysExhaustive says that the session enumerated everything when the feed of keys was last given a listing, and keysSaid is what the session had said by then of how much it lists.
@@ -374,6 +377,22 @@ func (s *ingestSource) covers(population graphhistory.Population) bool {
 	return len(s.observed.units) == 0 || slices.Contains(s.observed.units, population.Scope) || slices.Contains(s.observed.writing, population.Scope)
 }
 
+// listInstead asks the source to list its type in place of another that stopped observing what both record. It is this source's turn until it has listed or lost its own session, and
+// the listing says of each resource the facts kept as last known as the session holds them now: the other may have written newer ones than this one last sent.
+func (s *ingestSource) listInstead() {
+	s.watching.Lock()
+	s.observed.turn, s.observed.asNow = true, true
+	s.watching.Unlock()
+	s.relistSoon()
+}
+
+// hasTurn says that the source was asked to list in place of another and has that listing still to write.
+func (s *ingestSource) hasTurn() bool {
+	s.watching.Lock()
+	defer s.watching.Unlock()
+	return s.observed.turn
+}
+
 // relistSoon asks the source to list the type again as soon as it can, because the history asked. It never waits. What the
 // source observed ends at once, and not when it next looks: the history no longer holds the baseline that a read of the
 // connection rests on, and a listing that is being written now is outdated too (see [ingestSource.listingTaken]).
@@ -417,6 +436,8 @@ type ingestObserved struct {
 	// whole says that the session enumerated everything it was asked to and no row it listed was uncertain: the listing is not
 	// partial. A source that follows its type from a listing that was partial observes none of it.
 	whole bool
+	// turn and asNow are of a listing that the source was asked for in place of another (see [ingestSource.listInstead]).
+	turn, asNow bool
 	// action is the admission of the native interest this listing was taken from.
 	action graphActionSource
 }
@@ -990,7 +1011,9 @@ func keyMemberOf(upsert *graphhistory.Upsert) graphextract.KeyMember {
 // enumeration was exhaustive, the type is not written scope by scope as its members name them, and no member was
 // uncertain: a row the session kept as stale is not part of what it listed.
 func (s *ingestSource) list(ctx context.Context, snapshot *sourceReadSnapshot, exhaustive bool) error {
-	asked := s.requested()
+	s.watching.Lock()
+	asked, asNow := s.observed.asked, s.observed.asNow
+	s.watching.Unlock()
 	if err := s.vouch(ctx, snapshot, exhaustive); err != nil {
 		return err
 	}
@@ -1021,7 +1044,7 @@ func (s *ingestSource) list(ctx context.Context, snapshot *sourceReadSnapshot, e
 			uncertain = true
 			return nil
 		}
-		projected, ok, err := s.project(row.member)
+		projected, ok, err := s.project(row.member, asNow)
 		if err != nil || !ok {
 			return err
 		}
@@ -1055,6 +1078,14 @@ func (s *ingestSource) list(ctx context.Context, snapshot *sourceReadSnapshot, e
 		s.conn.index.End(s.typ.typ)
 		s.conn.index.Cover(s.typ.typ, s.coverage(units))
 	}
+	s.watching.Lock()
+	if s.observed.asked == asked {
+		s.observed.turn, s.observed.asNow = false, false
+	}
+	s.watching.Unlock()
+	if whole {
+		clear(s.closed)
+	}
 	s.listingTaken(asked, units, whole)
 	return nil
 }
@@ -1087,8 +1118,9 @@ type ingestProjected struct {
 // name or scope is past them is left out.
 //
 // A member that is a repeat of what the source last sent for it carries the facts kept as last known that were sent then,
-// so that a listing that names it again says what the history holds and opens no version for facts that moved since.
-func (s *ingestSource) project(member sourceMember) (ingestProjected, bool, error) {
+// so that a listing that names it again says what the history holds and opens no version for facts that moved since. With
+// asNow it carries the facts of now instead, for what the history holds may be what another connection wrote since.
+func (s *ingestSource) project(member sourceMember, asNow bool) (ingestProjected, bool, error) {
 	var none ingestProjected
 	upsert, held, changing, ok := s.typ.upsertOf(member)
 	if !ok {
@@ -1103,7 +1135,7 @@ func (s *ingestSource) project(member sourceMember) (ingestProjected, bool, erro
 	}
 	held.digest = digestOf(&upsert, changing)
 	projected := ingestProjected{upsert: upsert, member: held, repeat: false}
-	if earlier, known := s.members[member.header.key]; known && earlier.digest == held.digest {
+	if earlier, known := s.members[member.header.key]; known && earlier.digest == held.digest && !asNow {
 		projected.member.latest = earlier.latest
 		projected.upsert.Attributes = joinAttributes(changing, earlier.latest)
 		projected.repeat = true
@@ -1378,7 +1410,7 @@ func (s *ingestSource) projectRow(row sourceReadMember) (ingestProjected, bool, 
 		var none ingestProjected
 		return none, false, nil
 	}
-	return s.project(row.member)
+	return s.project(row.member, false)
 }
 
 // collectRemoves names the removals of the members that went, from what the source recorded of them: a source reports
@@ -1421,7 +1453,8 @@ func (s *ingestSource) sinkError(err error) error {
 // resetUnits tells the history, when the type is recorded, that the source stopped observing every unit it wrote, and why.
 // A reset ends coverage and no fact: the resources are still the last state that was seen.
 func (s *ingestSource) resetUnits(reason graphhistory.ResetReason) {
-	wrote := s.typ.recorded() && !s.typ.polled && len(s.units) > 0
+	// A polled type has a gap after every list, and the listing of a type whose scopes its members name opens no coverage: another's listing would add nothing to either.
+	shared := s.typ.recorded() && !s.typ.polled && s.typ.scopes.mode != ingestScopeMember
 	for _, unit := range slices.Sorted(maps.Keys(s.units)) {
 		if s.typ.recorded() {
 			if err := s.conn.ingest.sink.Reset(s.population(unit), reason); err != nil {
@@ -1429,11 +1462,23 @@ func (s *ingestSource) resetUnits(reason graphhistory.ResetReason) {
 			}
 		}
 	}
+	if shared && len(s.units) > 0 {
+		if s.closed == nil {
+			s.closed = make(map[string]bool, len(s.units))
+		}
+		maps.Copy(s.closed, s.units)
+	}
 	clear(s.units)
-	// A reset for overflow is followed by this source's own listing. After any other, another connection's listing is what opens the coverage again. A polled type has a gap
-	// after every list: to ask for another after it would have two connections ask each other forever.
-	if wrote && reason != graphhistory.ResetOverflow {
-		s.conn.ingest.listAgainBesides(s)
+	// A reset for overflow is followed by this source's own listing. After any other, another connection's listing is what opens the coverage again.
+	if reason == graphhistory.ResetOverflow {
+		return
+	}
+	s.watching.Lock()
+	s.observed.turn = false
+	s.watching.Unlock()
+	if len(s.closed) > 0 {
+		s.conn.ingest.listAgainBesides(s, s.closed)
+		clear(s.closed)
 	}
 }
 

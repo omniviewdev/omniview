@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -564,18 +565,40 @@ func (g *GraphIngest) onSinkEvent(event graphhistory.Event) {
 	}
 }
 
-// listAgainBesides asks the other sources that record what the ended one recorded, one type of one environment, to list it again: two connections to one cluster or account
-// record one history, which ends its coverage when either stops observing, and only a listing opens it again. A history that is being cleared is listed when the clearing
-// ends, and a connection that was left out of the recording is about to be ended and writes nothing more.
-func (g *GraphIngest) listAgainBesides(ended *ingestSource) {
+// listAgainBesides asks another source to list what the ended one closed, units of one type of one environment: two connections to one cluster or account record one history,
+// which ends its coverage when either stops observing, and only a listing opens it again. Two listings of one population at once have the history record as gone what one of
+// them has not named yet, so one source is asked: the one whose turn it is already, else one that observes. Only when there is neither are those asked that have yet to list.
+// A history that is being cleared is listed when the clearing ends, and a connection that was left out of the recording is about to be ended and writes nothing more.
+func (g *GraphIngest) listAgainBesides(ended *ingestSource, closed map[string]bool) {
 	if g.clearing(ended.env) {
 		return
 	}
+	var due, observer *ingestSource
+	var waiting []*ingestSource
 	g.each(func(other *ingestSource) {
-		if other != ended && other.env == ended.env && other.typ.typ == ended.typ.typ && g.settings.Enabled(other.conn.key.pluginID, other.conn.key.connection) {
-			other.relistSoon()
+		if other == ended || other.env != ended.env || other.typ.typ != ended.typ.typ || other.ctx.Err() != nil ||
+			!g.settings.Enabled(other.conn.key.pluginID, other.conn.key.connection) {
+			return
+		}
+		units, observing := other.observing()
+		switch {
+		case other.hasTurn():
+			due = other
+		case observing && slices.ContainsFunc(units, func(unit string) bool { return closed[unit] }):
+			observer = other
+		default:
+			waiting = append(waiting, other)
 		}
 	})
+	if due != nil {
+		observer = due
+	}
+	if observer != nil {
+		waiting = []*ingestSource{observer}
+	}
+	for _, other := range waiting {
+		other.listInstead()
+	}
 }
 
 // each calls visit on every source the ingest holds.

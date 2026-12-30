@@ -589,3 +589,166 @@ func TestTwoConnectionsToTheSameClusterDoNotAskEachOtherToListAPolledTypeAgain(t
 
 	assert.False(t, sources[reachFull].busy(), "the gap after the list of the second connection asked the first for no list")
 }
+
+// sourceOf is the source that follows a type of a connection.
+func (r *reachRig) sourceOf(t *testing.T, connection, typ string) *ingestSource {
+	t.Helper()
+	_, _, sources := r.ingest.connection("p1", connection).decided()
+	require.NotNil(t, sources[typ], "%s follows %s", connection, typ)
+	return sources[typ]
+}
+
+// alsoRecords connects another connection to the same cluster, which lists no node and no pod.
+func (r *reachRig) alsoRecords(t *testing.T, connection string) {
+	t.Helper()
+	r.ingest.connectionReady("p1", connection)
+	nodes, pods := r.session(t, connection, "nodes"), r.session(t, connection, "pods")
+	ingestSnapshot(nodes, resourcev2.EnumerationExhausted)
+	ingestSnapshot(pods, resourcev2.EnumerationExhausted)
+	r.observes(t, connection, "nodes")
+	r.observes(t, connection, "pods")
+}
+
+// leaves turns the recording off for a connection, and returns when its sources have written their resets and ended.
+func (r *reachRig) leaves(t *testing.T, connection string) {
+	t.Helper()
+	sources := []*ingestSource{r.sourceOf(t, connection, "nodes"), r.sourceOf(t, connection, "pods")}
+	r.settings.silence("p1", connection, true)
+	r.ingest.SettingsChanged()
+	for _, source := range sources {
+		select {
+		case <-source.done:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("a source of %s did not end", connection)
+		}
+	}
+}
+
+// requestsOfPods is how often each connection's source of pods was asked to list again.
+func (r *reachRig) requestsOfPods(t *testing.T, connections ...string) map[string]uint64 {
+	t.Helper()
+	requests := make(map[string]uint64, len(connections))
+	for _, connection := range connections {
+		requests[connection] = r.sourceOf(t, connection, "pods").requested()
+	}
+	return requests
+}
+
+// askedOf splits the connections into those whose source of pods was asked to list since the count was taken, and the others.
+func (r *reachRig) askedOf(t *testing.T, before map[string]uint64) (asked, others []string) {
+	t.Helper()
+	now := r.requestsOfPods(t, slices.Collect(maps.Keys(before))...)
+	for _, connection := range slices.Sorted(maps.Keys(before)) {
+		if now[connection] != before[connection] {
+			asked = append(asked, connection)
+		} else {
+			others = append(others, connection)
+		}
+	}
+	return asked, others
+}
+
+// Two listings of one population at once have the history record as gone what one of them has not named yet, so one connection alone lists in place of one that left, and a
+// second that leaves before that listing is written asks the same one again.
+func TestOneConnectionAloneListsAgainInPlaceOfThoseThatLeave(t *testing.T) {
+	t.Parallel()
+	rig := newReachRig(t, resourcev2.QueryScope{})
+	rig.recordFull(t)
+	for _, connection := range []string{"conn-2", "conn-3", "conn-4"} {
+		rig.alsoRecords(t, connection)
+	}
+	before := rig.requestsOfPods(t, "conn-2", "conn-3", "conn-4")
+	// The listings that are asked for find the history refusing them, and wait: they are not written when the next connection leaves.
+	rig.history.sink.failNext("begin", graphhistory.ErrRelist)
+	rig.history.sink.failNext("begin", graphhistory.ErrRelist)
+
+	rig.leaves(t, reachFull)
+
+	asked, others := rig.askedOf(t, before)
+	require.Len(t, asked, 1, "one connection lists, not every one")
+	require.Eventually(t, rig.sourceOf(t, asked[0], "pods").retrying.Load, 10*time.Second, time.Millisecond)
+	before = rig.requestsOfPods(t, append(asked, others[1:]...)...)
+
+	rig.leaves(t, others[0])
+
+	again, _ := rig.askedOf(t, before)
+	assert.Equal(t, asked, again, "the one whose listing is not written yet is asked again, and no second one lists beside it")
+}
+
+// A source that the history asked to list again has ended its own coverage and not opened it yet. When it leaves in that time, the others still have to list.
+func TestAConnectionThatLeavesBeforeItListedAgainStillAsksTheOtherToList(t *testing.T) {
+	t.Parallel()
+	rig := newReachRig(t, resourcev2.QueryScope{})
+	rig.ingest.connectionReady("p1", reachFull)
+	nodes, pods := rig.session(t, reachFull, "nodes"), rig.session(t, reachFull, "pods")
+	ingestSnapshot(nodes, resourcev2.EnumerationExhausted)
+	ingestSnapshot(pods, resourcev2.EnumerationExhausted)
+	rig.observes(t, reachFull, "pods")
+	rig.ingest.connectionReady("p1", reachRestricted)
+	rig.session(t, reachRestricted, "nodes")
+	second := rig.session(t, reachRestricted, "pods")
+	ingestSnapshot(second, resourcev2.EnumerationExhausted)
+	rig.observes(t, reachRestricted, "pods")
+	rig.history.sink.failNext("update", graphhistory.ErrRelist)
+	ingestChanged(second, ingestObservation(second, "pod-2", "uid-2", ingestNodeName("node-1"), nil))
+	source := rig.sourceOf(t, reachRestricted, "pods")
+	require.Eventually(t, source.retrying.Load, 10*time.Second, time.Millisecond, "the second connection waits to list again")
+	before := rig.requestsOfPods(t, reachFull)
+
+	rig.settings.silence("p1", reachRestricted, true)
+	rig.ingest.SettingsChanged()
+	<-source.done
+
+	asked, _ := rig.askedOf(t, before)
+	assert.Equal(t, []string{reachFull}, asked)
+}
+
+// The listing that another connection is asked for says of each resource what that connection's session knows now: the one that left may have written newer facts than the
+// ones this connection last sent, and old ones must not be written over them.
+func TestTheListingAskedOfAConnectionSendsTheFactsAsTheyAreNow(t *testing.T) {
+	t.Parallel()
+	rig := newReachRig(t, resourcev2.QueryScope{})
+	rig.provider.declare("pods", ingestPodFacts(), nil)
+	sessions := make(map[string]scriptedSourceOpen)
+	for _, connection := range []string{reachFull, reachRestricted} {
+		rig.ingest.connectionReady("p1", connection)
+		nodes, pods := rig.session(t, connection, "nodes"), rig.session(t, connection, "pods")
+		ingestSnapshot(nodes, resourcev2.EnumerationExhausted)
+		ingestSnapshot(pods, resourcev2.EnumerationExhausted, ingestPod(pods, "pod-1", nil, ingestFactsOfAPod("Running", 1, "")))
+		rig.observes(t, connection, "pods")
+		sessions[connection] = pods
+	}
+	// The counter moves, which by itself sends nothing; the pod beside it says when the change was read.
+	ingestChanged(sessions[reachFull], ingestPod(sessions[reachFull], "pod-1", nil, ingestFactsOfAPod("Running", 50, "")),
+		ingestPod(sessions[reachFull], "pod-9", nil, ingestFactsOfAPod("Running", 0, "")))
+	require.Eventually(t, func() bool { return len(rig.history.sink.of("update", "pods")) == 1 }, 10*time.Second, time.Millisecond)
+	listings := len(rig.history.sink.of("end", "pods"))
+
+	rig.leaves(t, reachRestricted)
+
+	require.Eventually(t, func() bool { return len(rig.history.sink.of("end", "pods")) > listings }, 10*time.Second, time.Millisecond)
+	parts := rig.history.sink.of("part", "pods")
+	assert.JSONEq(t, `{"phase":"Running","restarts":50}`, string(ingestUpsertNamed(t, parts[len(parts)-1].upserts, "pod-1").Attributes))
+}
+
+// The listing of a type whose scopes are those its members name is never complete for the history, so it opens no coverage: nobody is asked for one.
+func TestNoListingIsAskedOfATypeWhoseScopesItsMembersName(t *testing.T) {
+	t.Parallel()
+	names := []string{"a"}
+	rig := newReachRig(t, resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeOneOf, Values: &names}, {Dimension: "zone", Match: resourcev2.ScopeAny}}, "namespace", "zone")
+	for _, connection := range []string{reachFull, reachRestricted} {
+		rig.ingest.connectionReady("p1", connection)
+		nodes, pods := rig.session(t, connection, "nodes"), rig.session(t, connection, "pods")
+		pod := ingestObservation(pods, "pod-1", "uid-1", ingestNodeName("node-1"), nil)
+		pod.Record.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "a"}, {Dimension: "zone", Value: "z"}}
+		ingestSnapshot(nodes, resourcev2.EnumerationExhausted)
+		ingestSnapshot(pods, resourcev2.EnumerationExhausted, pod)
+		require.Eventually(t, rig.sourceOf(t, connection, "pods").following, 10*time.Second, time.Millisecond)
+	}
+	before := rig.requestsOfPods(t, reachFull)
+
+	rig.leaves(t, reachRestricted)
+
+	asked, _ := rig.askedOf(t, before)
+	assert.Empty(t, asked)
+}
