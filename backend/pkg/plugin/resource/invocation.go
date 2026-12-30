@@ -48,20 +48,20 @@ func finishResource(ctx context.Context, err *error) {
 	failure := apperror.ForResource(*err, request.ID())
 	*err = failure
 	if request.Principal().Kind() == invocation.KindWindow && ctx.Err() == nil && passes(failure) {
-		if c, ok := ctx.Value(admittedByKey{}).(*controller); ok {
+		if observer, ok := ctx.Value(failedCallObserverKey{}).(failedCallObserver); ok {
 			session, _ := sdkresource.SessionFromContext(ctx)
 			if session.Connection != nil {
-				c.healthShown(session.PluginID, session.Connection.ID)
+				observer.healthShown(session.PluginID, session.Connection.ID)
 				if failure.Class == apperror.ClassOffline { // a person got no answer: the check does not wait for its turn
-					c.healthSuspect(session.PluginID, session.Connection.ID)
+					observer.healthSuspect(session.PluginID, session.Connection.ID)
 				}
 			}
 		}
 	}
 }
 
-// admittedByKey is the controller that admitted a call, which its end is told to.
-type admittedByKey struct{}
+// failedCallObserverKey is the context key of the failedCallObserver of an admitted call.
+type failedCallObserverKey struct{}
 
 // passes says that the failure of a call can end with an outage of its connection.
 func passes(failure *apperror.AppError) bool {
@@ -75,8 +75,8 @@ func passes(failure *apperror.AppError) bool {
 	return false
 }
 
-func (c *controller) admit(ctx context.Context, operation string, target invocation.Target) (context.Context, error) {
-	ctx, err := c.boundary.Admit(ctx, operation, target)
+func (g *generations) admit(ctx context.Context, operation string, target invocation.Target) (context.Context, error) {
+	ctx, err := g.boundary.Admit(ctx, operation, target)
 	if err != nil {
 		return ctx, err
 	}
@@ -85,7 +85,7 @@ func (c *controller) admit(ctx context.Context, operation string, target invocat
 	if target.Connection != "" {
 		session.Connection = &sdktypes.Connection{ID: target.Connection}
 	}
-	return context.WithValue(sdkresource.WithSession(ctx, session), admittedByKey{}, c), nil
+	return context.WithValue(sdkresource.WithSession(ctx, session), failedCallObserverKey{}, g.failedCalls), nil
 }
 
 type actionHost struct{ ctrl *controller }

@@ -186,7 +186,7 @@
   },
   "ui-next/shell/probes/home-perf-probe.mjs": {
     "probe": true,
-    "controls": ["late-change", "second-row", "key-commits", "idle-timer", "push-out"]
+    "controls": ["late-change", "second-row", "key-commits", "idle-timer", "push-out", "lane-wraps"]
   },
   "ui-next/shell/probes/logs-open-probe.mjs": {
     "probe": true,

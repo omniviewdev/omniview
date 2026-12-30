@@ -3,6 +3,11 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { TabsStore } from '../../../shell';
 import type { HostConnection } from '../../../shell/connections/types';
+import type { LoadFailure } from '../../loader/failure';
+import type { PluginEntry } from '../../loader/pluginStore';
+import { createActivityFeed } from '../../../shell/panel/activity';
+import { createOperations } from '../../../shell/panel/operations';
+import { followNeeds } from './followNeeds';
 import { HomeContent, homePage } from './homePage';
 import {
   connection,
@@ -48,12 +53,15 @@ type Mounted = {
   readonly plugins: FakePlugins;
   readonly host: FakeHost;
   readonly openPlugin: Mock<(plugin: string, event: unknown) => void>;
+  readonly load: Mock<(plugin: string) => void>;
+  readonly settings: Mock<(target: string) => void>;
 };
 
 /** What the window knows: `connections: null` is a window with no connection API; `menu: false` mounts no menu host. */
 type Options = {
   readonly connections?: readonly HostConnection[] | null;
   readonly loaded?: boolean;
+  readonly entries?: readonly PluginEntry[];
   readonly failed?: boolean;
   readonly menu?: boolean;
   readonly reading?: readonly string[];
@@ -63,7 +71,7 @@ type Options = {
 
 /** Home in the surface, over fake stores. */
 function mount(surface: Surface, options: Options = {}): Mounted {
-  const plugins = pluginSource([acme, beta]);
+  const plugins = pluginSource(options.entries ?? [acme, beta]);
   const host = hostConnections(
     connectionStore(options.connections ?? STARTING, {
       loaded: options.loaded ?? true,
@@ -72,6 +80,8 @@ function mount(surface: Surface, options: Options = {}): Mounted {
     }),
   );
   const openPlugin = vi.fn<(plugin: string, event: unknown) => void>();
+  const load = vi.fn<(plugin: string) => void>();
+  const settings = vi.fn<(target: string) => void>();
   const connections = options.connections === null ? undefined : host;
   const { Page } = homePage;
   const tabs = options.tabs ?? pageTabs();
@@ -81,7 +91,8 @@ function mount(surface: Surface, options: Options = {}): Mounted {
         tabs={tabs}
         tabId="tab-1"
         plugins={plugins}
-        onRetry={vi.fn()}
+        onRetry={load}
+        openSettings={settings}
         openPlugin={openPlugin}
         connections={connections}
       />
@@ -89,13 +100,15 @@ function mount(surface: Surface, options: Options = {}): Mounted {
       <NoTabs
         plugins={plugins}
         connections={connections}
+        onRetry={load}
+        openSettings={settings}
         onOpen={(id) => {
           openPlugin(id, undefined);
         }}
       />
     );
   render(options.menu === false ? content : <MenuHost>{content}</MenuHost>);
-  return { plugins, host, openPlugin };
+  return { plugins, host, openPlugin, load, settings };
 }
 
 const connections = () => screen.getByRole('region', { name: 'Connections' });
@@ -156,6 +169,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   shown.remove();
+  window.localStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -269,7 +283,7 @@ describe('several connections at once', () => {
     expect(boxes('staging')[0]).toBeChecked();
   });
 
-  it('are what the menu of a ticked row is for, and no other row', () => {
+  it('are what the menu of a ticked row is for, and no other row', async () => {
     const { host } = several({}, { keepers: ['beta'] });
     fireEvent.click(boxes('staging')[0]);
     fireEvent.click(boxes('production')[0]);
@@ -288,6 +302,8 @@ describe('several connections at once', () => {
       expect.objectContaining({ key: 'a1' }),
       expect.objectContaining({ key: 'a2' }),
     ]);
+    // One change ends before the next one begins.
+    await act(async () => Promise.resolve());
     rightClick(row('staging'));
     fireEvent.click(item('Add to favorites'));
     expect(host.cards.favourites).toHaveBeenCalledWith(
@@ -301,6 +317,37 @@ describe('several connections at once', () => {
     fireEvent.click(boxes('staging')[0]);
     rightClick(row('sandbox'));
     expect(item('Open')).toBeInTheDocument();
+  });
+
+  it('that are taken out say so after half a second, and no second change begins until that has ended', async () => {
+    const { host } = several();
+    const list = () => document.querySelector('[data-home-part="list"]');
+    const answer = Promise.withResolvers<boolean>();
+    vi.mocked(host.folders.remove).mockReturnValue(answer.promise);
+    vi.useFakeTimers();
+    try {
+      const first = row('staging');
+      fireEvent.keyDown(first, { key: 'Delete' });
+      fireEvent.keyDown(first, { key: 'Delete' });
+      expect(host.folders.remove).toHaveBeenCalledOnce();
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+      expect(list()).not.toHaveTextContent('Removing');
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(list()).toHaveTextContent('Removing staging from Payments…');
+      expect(announced()).toBe('Removing staging from Payments…');
+      await act(async () => {
+        answer.resolve(true);
+      });
+      expect(list()).not.toHaveTextContent('Removing');
+      fireEvent.keyDown(first, { key: 'Delete' });
+      expect(host.folders.remove).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('are taken by the keys: Space, all, and Escape gives them back', () => {
@@ -383,7 +430,89 @@ describe('several connections at once', () => {
   });
 });
 
+describe('what the person puts away', () => {
+  const bad = (failure: string) => connection('acme', 'a', 'one', 'failed', { failure });
+  const needs = () => screen.queryByRole('region', { name: 'Needs you' });
+
+  it('stays away in the next page and window, and comes back when another start fails', () => {
+    const { host } = mount('tab', { connections: [bad('r1')] });
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss one' }));
+    expect(needs()).toBeNull();
+    cleanup();
+    const next = mount('window', { connections: [bad('r1')] });
+    expect(needs()).toBeNull();
+    act(() => {
+      next.host.store.set({ connections: [bad('r2')] });
+    });
+    expect(needs()).toHaveTextContent('one');
+    expect(host.store.startOver).not.toHaveBeenCalled();
+  });
+
+  it('keeps a plugin that did not load away in this window, whatever another window has of it', () => {
+    const failure = { kind: 'broken', message: '', detail: '' } as const;
+    mount('tab', { entries: [acme, { id: 'beta', name: 'Beta', phase: 'failed', failure }] });
+    fireEvent.click(screen.getByRole('button', { name: /^Dismiss Beta/ }));
+    expect(needs()).toBeNull();
+    // Another window, where it runs.
+    vi.useFakeTimers();
+    const done = async (): Promise<undefined> => Promise.resolve(undefined);
+    const operations = createOperations({
+      feed: createActivityFeed({ cancel: done, markRead: done, clear: done, restore: done }).feed,
+      resolve: { plugin: (id) => ({ id: id ?? 'host', name: 'A' }), connection: () => undefined },
+    });
+    const stop = followNeeds(pluginSource([acme, beta]), undefined, operations)(vi.fn());
+    vi.runAllTimers();
+    stop();
+    vi.useRealTimers();
+    expect(window.localStorage.getItem('ov.home.away')).toBeNull();
+  });
+
+  it('is said when a press failed again', async () => {
+    const { host } = mount('tab', { connections: [bad('r1')] });
+    vi.mocked(host.store.startOver).mockResolvedValue({
+      status: 'failed',
+      state: 'failed',
+      reason: 'No route.',
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await act(async () => Promise.resolve());
+    expect(announced()).toBe('one failed again. No route.');
+  });
+});
+
 describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
+  it('solves what waits: signs in, starts, loads a plugin, and tells the host that a loss is known', () => {
+    const waiting = [
+      connection('acme', 'a1', 'staging', 'unauthorized'),
+      connection('acme', 'a2', 'production', 'forbidden'),
+    ];
+    const failure: LoadFailure = { kind: 'broken', message: '', detail: '' };
+    const { host, plugins, load, settings } = mount(surface, { connections: waiting });
+    act(() => {
+      host.organization.say(saidOf(waiting, { asks: [{ state: 'lost', noted: 7 }] }));
+      plugins.set([acme, { id: 'beta', name: 'Beta', phase: 'failed', failure }]);
+    });
+    const needs = screen.getByRole('region', { name: 'Needs you' });
+    const press = (name: string, at = 0) => {
+      const verbs = within(needs).queryAllByRole('button', { name });
+      const more = within(needs).queryByRole('button', { name: /more$/ });
+      if (verbs[at] === undefined && more !== null) {
+        fireEvent.click(more);
+      }
+
+      fireEvent.click(within(needs).getAllByRole('button', { name })[at]);
+    };
+
+    press('Sign in');
+    expect(host.store.startOver).toHaveBeenLastCalledWith('acme', 'a1');
+    press('Settings');
+    expect(settings).toHaveBeenCalledExactlyOnceWith('/settings?section=plugins&plugin=acme');
+    press('Retry');
+    expect(load).toHaveBeenCalledExactlyOnceWith('beta');
+    press('Dismiss');
+    expect(host.organization.confirm).toHaveBeenCalledExactlyOnceWith(7);
+  });
+
   it('has the window read again when the host lists what the window does not hold, and once for each thing that the host says', () => {
     const { host } = mount(surface, { connections: [STARTING[0]] });
     act(() => {

@@ -2,7 +2,7 @@ import type { PageHeaderCommands } from '@omniviewdev/kit';
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ConnectionsState } from '../connections/types';
 import { type HostPageDefinition, type HostPageProps } from '../hostPages';
-import { HOST_PLUGIN } from '../hostPages';
+import { CREDENTIALS_PAGE, HOST_PLUGIN } from '../hostPages';
 import { pageMemoryOf, usePageMemory } from '../pageMemory';
 import { isPlainObject } from '../core/tabs/json';
 import { useMaybeNotices } from '../notices/context';
@@ -35,8 +35,6 @@ import {
 // confirmation of its own (enter, replace, rename, delete) and one binding at a time behind the form of its own (bind, change, clear: it applies at the next start unless the person chooses to restart the connection): no secret comes back from the host (the service answers metadata only; what a person types goes in the one call that keeps it). The page keeps its store (`store.ts`) for as long as the tab lives, and the store listens
 // to the host only while the page is on screen.
 
-/** The id of the page in a route: `{ plugin: 'host', contribution: 'credentials' }`. */
-export const CREDENTIALS_PAGE = 'credentials';
 export const CREDENTIALS_ROUTE = { plugin: HOST_PLUGIN, contribution: CREDENTIALS_PAGE } as const;
 
 /** What the page reads of the host. The real one is `service.ts`; a test or a probe gives the in-memory one (`testing.ts`). */

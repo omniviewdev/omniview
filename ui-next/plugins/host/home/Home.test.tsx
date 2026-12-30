@@ -15,6 +15,7 @@ import {
   type HomeShelf,
 } from './Home';
 import { rowOfMenu } from './homeRows';
+import type { Need } from './needs';
 import { showApp } from './showApp';
 
 // The Home page on its own: plain data in, what was chosen out. jsdom lays nothing out, so which columns stand and whether there is room beside the list is said by the width that a test gives the page. The rows are made by the host (`homeModel.ts`), and the menu, the Retry and the announcements are the
@@ -70,13 +71,20 @@ const group = (
 const named = (...names: readonly string[]): HomeConnectionRow[] =>
   names.map((name) => connection(name, name));
 
+const need = (id: string): Need => ({
+  id,
+  text: `text ${id}`,
+  detail: `why ${id}`,
+  verb: `Solve ${id}`,
+  act: { do: 'load', plugin: id },
+});
+
 const NONE: HomeShelf = { rows: [], waiting: 0, unlisted: 0 };
 const shelf = (...rows: readonly HomeConnectionRow[]): HomeShelf => ({ ...NONE, rows });
 
 /** The blocks are given by their names, beside the other props. */
 type Over = Partial<Omit<HomeProps, 'model'>> & Partial<HomeProps['model']>;
 const propsOf = ({
-  asks = [],
   favourites = NONE,
   folders = [],
   recent = [],
@@ -91,7 +99,7 @@ const propsOf = ({
   ...over
 }: Over = {}): HomeProps => ({
   entries: [entry('acme', 'Acme'), entry('beta', 'Beta')],
-  model: { by, asks, favourites, folders, loose, recent, groups, notes },
+  model: { by, favourites, folders, loose, recent, groups, notes },
   connections: 'ready',
   onOpenPlugin: vi.fn(),
   onOpenConnection: vi.fn(),
@@ -168,6 +176,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const seven = ['harbour', 'meadow', 'summit', 'valley', 'north', 'south', 'west'] as const;
@@ -199,9 +208,9 @@ describe('the page', () => {
     expect(screen.getByRole('searchbox')).toBeInTheDocument();
   });
 
-  it('has the list, and beside it what waits for an answer, what was opened last, the plugins and what comes late, in this order', () => {
+  it('has the list, and beside it what waits for the person, what was opened last, the plugins and what comes late, in this order', () => {
     mount({
-      asks: [{ state: 'recovered', noted: 4 }],
+      needs: [need('a')],
       recent: [connection('a', 'orchard')],
       groups: [group('acme', 'Acme', named(...seven))],
       late: [{ id: 'x', title: 'Late', body: <section aria-label="Late" /> }],
@@ -209,7 +218,7 @@ describe('the page', () => {
 
     expect(
       screen.getAllByRole('region').map((region) => region.getAttribute('aria-label')),
-    ).toEqual(['Home', 'Connections', 'Needs an answer', 'Recent', 'Plugins you can open', 'Late']);
+    ).toEqual(['Home', 'Connections', 'Needs you', 'Recent', 'Plugins you can open', 'Late']);
   });
 
   it('has the parts beside the list where the list keeps 960 px, and else as buttons above it', async () => {
@@ -235,6 +244,27 @@ describe('the page', () => {
     expect(screen.getByText('late words')).toBeInTheDocument();
   });
 
+  it('has fewer buttons in less room, what needs the person last to lose its own, and the number never', async () => {
+    const faces = (width: number) => {
+      wide(width);
+      const { user } = mount({ needs: [need('a')], recent: [connection('a', 'orchard')] });
+      const lane = within(screen.getByRole('group', { name: 'Find and group connections' }));
+      return { user, said: lane.getAllByRole('button').map((button) => button.textContent) };
+    };
+
+    expect(faces(1000).said).toEqual(['Needs you 1', 'Recent', 'Plugins']);
+    cleanup();
+    expect(faces(700).said).toEqual(['Needs you 1', 'More']);
+    cleanup();
+    const { user, said } = faces(560);
+    expect(said).toEqual(['More 1']);
+    await user.click(screen.getByRole('button', { name: /^More/ }));
+    // jsdom shows no popover, so what is in it is found as hidden.
+    for (const name of ['Needs you', 'Recent', 'Plugins you can open']) {
+      expect(screen.getByRole('region', { name, hidden: true })).toBeInTheDocument();
+    }
+  });
+
   it('keeps the list and the focus where they are when something comes late, narrow and wide', () => {
     for (const width of [900, 1400]) {
       wide(width);
@@ -242,10 +272,7 @@ describe('the page', () => {
       const [first, second] = rowsOf(connections());
       focus(second);
       const table = connections();
-      again({
-        asks: [{ state: 'lost', noted: 1 }],
-        late: [{ id: 'x', title: 'Late', body: <p>late words</p> }],
-      });
+      again({ needs: [need('a')], late: [{ id: 'x', title: 'Late', body: <p>late words</p> }] });
 
       expect(connections()).toBe(table);
       expect(rowsOf(connections())).toEqual([first, second]);
@@ -287,17 +314,6 @@ describe('the page', () => {
     );
   });
 
-  it('asks about a loss, and tells the host the answer', async () => {
-    const onConfirm = vi.fn();
-    const { user } = mount({ asks: [{ state: 'lost', noted: 7 }], onConfirm });
-
-    expect(
-      screen.getByText('What you organized could not be read. The damaged file is kept.'),
-    ).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(7);
-  });
-
   it('says what could not be read, and asks again when the host could say nothing', async () => {
     const onReadAgain = vi.fn();
     const { user } = mount({
@@ -309,6 +325,181 @@ describe('the page', () => {
     expect(screen.getByText("Acme: 2 saved folders can't be read here.")).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Read again' }));
     expect(onReadAgain).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('what waits for the person', () => {
+  const needs = () => screen.getByRole('region', { name: 'Needs you' });
+  const lines = () => [...needs().querySelectorAll('li')].map((line) => line.textContent);
+  const six = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => need(id));
+
+  it('has a line for each with its one press, five at first and the others in place', async () => {
+    const onNeed = vi.fn();
+    const { user } = mount({ needs: six, onNeed });
+    expect(within(needs()).getByRole('heading', { level: 2 })).toHaveTextContent('Needs you');
+    expect(needs()).toHaveTextContent(/^Needs you6/);
+    expect(lines()).toHaveLength(5);
+    await user.click(within(needs()).getByRole('button', { name: '1 more' }));
+    expect(lines()).toHaveLength(6);
+    await user.click(within(needs()).getByRole('button', { name: 'Solve f' }));
+    expect(onNeed).toHaveBeenCalledExactlyOnceWith(six[5]);
+  });
+
+  const point = (where: HTMLElement) => fireEvent.pointerOver(where);
+
+  it('moves no line for one that comes late: it stands below, and while the pointer is there behind a number', () => {
+    const { again } = mount({ needs: [six[1], six[2]] });
+    point(needs());
+    again({ needs: six.slice(0, 3) });
+    expect(lines().map((line) => line?.slice(0, 6))).toEqual(['text b', 'text c']);
+    expect(needs()).toHaveTextContent(/^Needs you3.*1 more/);
+    point(connections());
+    expect(lines().map((line) => line?.slice(0, 6))).toEqual(['text b', 'text c', 'text a']);
+    expect(within(needs()).queryByRole('button', { name: /more$/ })).toBeNull();
+  });
+
+  it('keeps the place of one that goes while the pointer is over the parts, and says what became of it', () => {
+    const own = connection('o', 'orchard');
+    const act = { do: 'start', plugin: 'acme', key: 'k' } as const;
+    const three: Need[] = [
+      { ...six[0], act, of: [own.id] },
+      { ...six[1], act, of: ['acme/removed'] },
+      { ...six[2], act, away: [{ of: 'c', as: '' }] },
+    ];
+    const onDismiss = vi.fn();
+    const endOf = ({ id }: Need) => (id === 'a' ? 'Done' : 'Gone');
+    const { again } = mount({
+      needs: three,
+      recent: [own],
+      groups: [group('acme', 'Acme', [own])],
+      onDismiss,
+      endOf,
+    });
+    point(rowsOf(screen.getByRole('region', { name: 'Recent' }))[0]);
+    fireEvent.click(within(needs()).getByRole('button', { name: 'Dismiss text c' }));
+    expect(onDismiss).toHaveBeenCalledExactlyOnceWith(three[2]);
+    again({ needs: [] });
+    expect(lines()).toEqual([
+      expect.stringMatching(/Done$/),
+      expect.stringMatching(/Gone$/),
+      expect.stringMatching(/Dismissed$/),
+    ]);
+    expect(within(needs()).queryByRole('button')).toBeNull();
+    point(connections());
+    expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull();
+  });
+
+  it('says that a line was dismissed only for that time: one that came back and was solved is done', () => {
+    const one: Need = { ...six[0], away: [{ of: 'a', as: '' }] };
+    const { again } = mount({ needs: [one], onDismiss: vi.fn(), endOf: () => 'Done' });
+    point(needs());
+    fireEvent.click(within(needs()).getByRole('button', { name: 'Dismiss text a' }));
+    again({ needs: [] });
+    expect(lines()).toEqual([expect.stringMatching(/Dismissed$/)]);
+    again({ needs: [one] });
+    again({ needs: [] });
+    expect(lines()).toEqual([expect.stringMatching(/Done$/)]);
+  });
+
+  it('says what became of a line as it is now, until that is that it is done', () => {
+    let end = 'Disconnected';
+    const { again } = mount({ needs: [six[0]], endOf: () => end });
+    point(needs());
+    again({ needs: [] });
+    expect(lines()).toEqual([expect.stringMatching(/Disconnected$/)]);
+    end = 'Done';
+    again({ needs: [], endOf: () => end });
+    end = 'Disconnected';
+    again({ needs: [], endOf: () => end });
+    expect(lines()).toEqual([expect.stringMatching(/Done$/)]);
+  });
+
+  it('puts no button under the pointer that is on another one, and none under one that is in what it opened', async () => {
+    wide(700);
+    const { again, user } = mount({ recent: [connection('r', 'orchard')] });
+    const lane = within(screen.getByRole('group', { name: 'Find and group connections' }));
+    const faces = () => lane.getAllByRole('button').map((button) => button.textContent);
+    expect(faces()).toEqual(['More']);
+    const more = lane.getByRole('button');
+    point(more);
+    again({ needs: [six[0]] });
+    expect(faces()).toEqual(['More 1']);
+    expect(lane.getByRole('button')).toBe(more);
+    await user.click(more);
+    point(screen.getByRole('region', { name: 'Recent', hidden: true }));
+    expect(faces()).toEqual(['More 1']);
+    point(connections());
+    expect(faces()).toEqual(['Needs you 1', 'More']);
+  });
+
+  it('forgets the pointer when the page is hidden, so that nothing that is over hides what is new', () => {
+    const sizes: Array<() => void> = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        readonly observe = vi.fn();
+        readonly unobserve = vi.fn();
+        readonly disconnect = vi.fn();
+
+        constructor(run: () => void) {
+          sizes.push(run);
+        }
+      },
+    );
+    vi.stubGlobal('requestAnimationFrame', (run: () => void) => {
+      run();
+      return 1;
+    });
+    const { again } = mount({ needs: [six[0]] });
+    point(needs());
+    again({ needs: [] });
+    expect(lines()).toHaveLength(1);
+    wide(0);
+    act(() => {
+      for (const run of sizes) {
+        run();
+      }
+    });
+    again({ needs: [six[1]] });
+    expect(lines().map((line) => line?.slice(0, 6))).toEqual(['text b']);
+  });
+
+  it('stands first, also where it comes last, unless the pointer is there', () => {
+    const names = () =>
+      [...part('side').querySelectorAll('section')].map((one) => one.getAttribute('aria-label'));
+    const { again } = mount({ recent: [connection('r', 'orchard')] });
+    point(part('side'));
+    again({ needs: [six[0]] });
+    expect(names()).toEqual(['Recent', 'Plugins you can open', 'Needs you']);
+    point(connections());
+    expect(names()).toEqual(['Needs you', 'Recent', 'Plugins you can open']);
+  });
+
+  it('gives the focus to the next line and not to its button, and after the last to the field', () => {
+    const { again } = mount({ needs: six.slice(0, 3) });
+    focus(within(needs()).getByRole('button', { name: 'Solve b' }));
+    again({ needs: [six[0], six[2]] });
+    expect(needs().querySelectorAll('li')[1]).toHaveFocus();
+    again({ needs: [six[0]] });
+    expect(needs().querySelector('li')).toHaveFocus();
+    again({ needs: [] });
+    expect(search()).toHaveFocus();
+  });
+
+  it('gives the focus past the lines that are over and stand while the pointer is there', () => {
+    const { again } = mount({ needs: six.slice(0, 4) });
+    point(needs());
+    focus(within(needs()).getByRole('button', { name: 'Solve b' }));
+    again({ needs: [six[0], six[3]] });
+    expect(needs().querySelectorAll('li')).toHaveLength(4);
+    expect(needs().querySelectorAll('li')[3]).toHaveFocus();
+  });
+
+  it('does nothing twice while a press is under way', async () => {
+    const onNeed = vi.fn();
+    const { user } = mount({ needs: [{ ...six[0], busy: true }], onNeed });
+    await user.click(screen.getByRole('button', { name: 'Solve a' }));
+    expect(onNeed).not.toHaveBeenCalled();
   });
 });
 
@@ -416,10 +607,12 @@ describe('the headings', () => {
 
   it('warn of a failure only while the row that says it is not to be seen', () => {
     const { again } = mount({ groups: [acme, beta] });
-    const warned = () => heading('Acme').querySelector('[data-ov-role="error"]');
-    expect(warned()).toBeNull();
+    const warned = () => heading('Acme').querySelector('[data-ov-role="error"]')?.parentElement;
+    expect(warned()).toBeUndefined();
     again({ groups: [{ ...acme, closed: true }, beta] });
-    expect(warned()).not.toBeNull();
+    // At what failed, and not at what is well before it.
+    expect(warned()?.previousSibling?.textContent).toBe('1 connected · ');
+    expect(warned()?.nextSibling?.textContent).toBe('1 failed');
   });
 
   it('have the favorites first, also those that stand in a closed one', () => {
@@ -580,6 +773,53 @@ describe('a connection in the list', () => {
     } finally {
       document.documentElement.removeAttribute('data-ov-text-size');
     }
+  });
+
+  it('keeps the longest word of a state whole beside the menu, in larger text too', async () => {
+    wide(650);
+    mount({ groups: [group('acme', 'Acme', [eu])] });
+    const width = () =>
+      Number.parseFloat(
+        document.querySelectorAll<HTMLElement>('col')[1].style.getPropertyValue('--_width'),
+      );
+    // "Certificate problem" with its mark is 152 px, and 168 px at 125 %; its cell has 20 px beside it.
+    expect(width()).toBeGreaterThanOrEqual(172);
+    try {
+      await act(async () => {
+        document.documentElement.setAttribute('data-ov-text-size', '125');
+      });
+      expect(width()).toBeGreaterThanOrEqual(188);
+    } finally {
+      document.documentElement.removeAttribute('data-ov-text-size');
+    }
+  });
+
+  it('has no column for details that nobody could read in what is left, says them with the name when pointed at, and keeps the button', () => {
+    const waiting = connection('w', 'orchard', {
+      reason: 'The token expired.',
+      word: 'Needs sign-in',
+      role: 'attention',
+      signIn: 'Sign in',
+    });
+    const onSignIn = vi.fn();
+    wide(650);
+    mount({
+      groups: [group('acme', 'Acme', [{ ...eu, detail: '1.31 · eu-west-1' }, waiting])],
+      onSignIn,
+    });
+    expect(
+      screen
+        .getAllByRole('columnheader')
+        .map((one) => one.textContent)
+        .join(' '),
+    ).toBe('Name State');
+    const tipOf = (name: string) =>
+      row(name).querySelector('[data-home-part="name"]')?.getAttribute('data-ov-tip');
+    expect(tipOf('prod-eu')).toBe('prod-eu\n1.31 · eu-west-1');
+    expect(tipOf('orchard')).toBe('orchard\nThe token expired.');
+    expect(row('orchard')).toHaveTextContent('Needs sign-in');
+    fireEvent.click(within(row('orchard')).getByRole('button', { name: 'Sign in' }));
+    expect(onSignIn).toHaveBeenCalledExactlyOnceWith('acme', 'w');
   });
 
   it('has the whole word of production and of what nobody knows at every width, and the letter of a harmless one alone', () => {
@@ -1090,6 +1330,24 @@ describe('what the connections are drawn as', () => {
     expect(
       rowsOf(document.body)[0]?.querySelector('[data-ov-letters]')?.getAttribute('data-ov-letters'),
     ).toBe('A');
+  });
+});
+
+describe('a connection of Recent', () => {
+  it('has its name on a line of its own, its state and its environment below, and no sign-in', () => {
+    const one = connection('r', 'orchard', {
+      environment: { word: 'Production', production: true },
+      role: 'attention',
+      word: 'Needs sign-in',
+      signIn: 'Sign in',
+    });
+    mount({ recent: [one], onSignIn: vi.fn() });
+    const drawn = rowsOf(screen.getByRole('region', { name: 'Recent' }))[0];
+    expect(nameOf(drawn)).toBe('orchard');
+    expect(drawn.querySelector('[data-home-part="name"]')?.nextElementSibling).toHaveTextContent(
+      /^Needs sign-in Production Acme/,
+    );
+    expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
   });
 });
 

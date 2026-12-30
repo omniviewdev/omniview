@@ -331,6 +331,7 @@ func (s *pluginState) closeSource(provider ResourceProvider) error {
 
 // controller manages resource plugins on the engine side.
 type controller struct {
+	generations
 	*actions.Hub
 	// ownershipWait is how long a delete's question waits for the ownership walk; zero is [actions.CountWait].
 	ownershipWait    time.Duration
@@ -359,8 +360,6 @@ type controller struct {
 	// retirement. Take it before subordinate state locks; never hold pluginsMu
 	// across cancellation, action delivery retirement, or graph cleanup.
 	lifecycleMu sync.Mutex
-	pluginsMu   sync.RWMutex
-	plugins     map[string]*pluginState
 
 	connsMu     sync.RWMutex
 	connections map[string][]types.Connection
@@ -428,7 +427,6 @@ type controller struct {
 	viewOwners viewOwners
 	// unobserveSources ends the sampling of the source sessions by the metrics, which the service registers when it starts (source_diagnostics.go).
 	unobserveSources func()
-	boundary         *invocation.Boundary
 	actionWarmups    chan struct{}
 	finite           finiteState
 	inventory        inventorySubscriptions
@@ -450,7 +448,6 @@ type controller struct {
 	graphMetadata sourceMemberLedger
 	graphResults  sourceMemberLedger
 
-	onCrashCallback  func(pluginID string, backend plugintypes.PluginBackend)
 	onFatalTransport func(string, plugintypes.PluginBackend, func(func()) bool)
 	// targets is what the connections reach (connection_target.go).
 	targets connectionTargets
@@ -519,15 +516,11 @@ func NewController(
 		logger:              logger.Named("ResourceController"),
 		settingsProvider:    sp,
 		emitter:             nil,
-		pluginsMu:           sync.RWMutex{},
-		plugins:             make(map[string]*pluginState),
 		connsMu:             sync.RWMutex{},
 		connections:         make(map[string][]types.Connection),
 		autoConnectMu:       sync.Mutex{},
 		autoConnectAttempts: make(map[string]string),
-		boundary:            boundary,
 		actionWarmups:       make(chan struct{}, actionWarmupWorkers),
-		onCrashCallback:     nil,
 		pluginStoreFn:       pluginStoreFn,
 		lastKnown:           newLastKnownMetadata(logger.Named("ResourceController"), pluginStoreFn),
 		schemas:             resourcecatalog.NewCatalog(resourcecatalog.DefaultPolicy()),
@@ -538,6 +531,15 @@ func NewController(
 	}
 	// The names keep their file in the same store as the profiles: the function is read when it is called.
 	c.identities = newConnectionIdentities(c, logger.Named("ResourceController"))
+	c.generations = generations{
+		logger:          c.logger,
+		boundary:        boundary,
+		failedCalls:     c,
+		onProcessLost:   func(pluginID string) { c.PluginGone(pluginID, false) },
+		onCrashCallback: nil,
+		pluginsMu:       sync.RWMutex{},
+		plugins:         make(map[string]*pluginState),
+	}
 	c.sources = newSourceCoordinator(c)
 	c.schemas.OnResolved(c.schemaResolved)
 	c.schemaViews = newSchemaViewOwner(c)
@@ -580,8 +582,8 @@ func joined[B viewdata.Binding, P any](c *controller, arm *viewdata.AnswerArm[B,
 }
 
 // SetCrashCallback sets the function called when a plugin crash is detected, with the backend of the process that crashed.
-func (c *controller) SetCrashCallback(cb func(pluginID string, backend plugintypes.PluginBackend)) {
-	c.onCrashCallback = cb
+func (g *generations) SetCrashCallback(cb func(pluginID string, backend plugintypes.PluginBackend)) {
+	g.onCrashCallback = cb
 }
 
 // ============================================================================
@@ -978,35 +980,37 @@ func (c *controller) OnPluginDestroy(pluginID string, _ config.PluginMeta) error
 	return nil
 }
 
-func (c *controller) ListPlugins(ctx context.Context) (_result []string, retErr error) {
+//nolint:nonamedreturns // Deferred span completion observes the returned error.
+func (g *generations) ListPlugins(ctx context.Context) (_result []string, retErr error) {
 	ctx, end := h3StartOperation(ctx, "resource.ListPlugins")
 	defer end(&retErr)
-	ctx, admissionErr := c.admit(ctx, "resource.ListPlugins", invocation.Target{})
+	ctx, admissionErr := g.admit(ctx, "resource.ListPlugins", invocation.Target{Provider: "", Connection: "", ResourceType: "", Object: "", Action: "", Scope: nil})
 	if admissionErr != nil {
 		return _result, admissionErr
 	}
 	defer finishResource(ctx, &retErr)
-	c.pluginsMu.RLock()
-	defer c.pluginsMu.RUnlock()
-	plugins := make([]string, 0, len(c.plugins))
-	for id := range c.plugins {
+	g.pluginsMu.RLock()
+	defer g.pluginsMu.RUnlock()
+	plugins := make([]string, 0, len(g.plugins))
+	for id := range g.plugins {
 		plugins = append(plugins, id)
 	}
 	return plugins, nil
 
 }
 
-func (c *controller) HasPlugin(ctx context.Context, pluginID string) (_result bool, retErr error) {
+//nolint:nonamedreturns // Deferred span completion observes the returned error.
+func (g *generations) HasPlugin(ctx context.Context, pluginID string) (_result bool, retErr error) {
 	ctx, end := h3StartOperation(ctx, "resource.HasPlugin", attribute.String("plugin_id", pluginID))
 	defer end(&retErr)
-	ctx, admissionErr := c.admit(ctx, "resource.HasPlugin", invocation.Target{Provider: pluginID})
+	ctx, admissionErr := g.admit(ctx, "resource.HasPlugin", invocation.Target{Provider: pluginID, Connection: "", ResourceType: "", Object: "", Action: "", Scope: nil})
 	if admissionErr != nil {
 		return _result, admissionErr
 	}
 	defer finishResource(ctx, &retErr)
-	c.pluginsMu.RLock()
-	defer c.pluginsMu.RUnlock()
-	ps, ok := c.plugins[pluginID]
+	g.pluginsMu.RLock()
+	defer g.pluginsMu.RUnlock()
+	ps, ok := g.plugins[pluginID]
 	return ok && ps.provider != nil, nil
 
 }
@@ -1015,25 +1019,25 @@ func (c *controller) HasPlugin(ctx context.Context, pluginID string) (_result bo
 // Provider Access
 // ============================================================================
 
-func (c *controller) getProvider(pluginID string) (ResourceProvider, error) {
-	c.pluginsMu.RLock()
-	defer c.pluginsMu.RUnlock()
-	ps, ok := c.plugins[pluginID]
+func (g *generations) getProvider(pluginID string) (ResourceProvider, error) {
+	g.pluginsMu.RLock()
+	defer g.pluginsMu.RUnlock()
+	ps, ok := g.plugins[pluginID]
 	if !ok || ps.provider == nil {
 		return nil, apperror.PluginNotFound(pluginID)
 	}
 	return ps.provider, nil
 }
 
-func (c *controller) providerFeatures(ctx context.Context, pluginID string, provider ResourceProvider) (resource.FeatureSet, error) {
-	c.pluginsMu.RLock()
-	state := c.plugins[pluginID]
+func (g *generations) providerFeatures(ctx context.Context, pluginID string, provider ResourceProvider) (resource.FeatureSet, error) {
+	g.pluginsMu.RLock()
+	state := g.plugins[pluginID]
 	if state != nil && state.featuresReady {
 		features := state.features
-		c.pluginsMu.RUnlock()
+		g.pluginsMu.RUnlock()
 		return features, nil
 	}
-	c.pluginsMu.RUnlock()
+	g.pluginsMu.RUnlock()
 	return resource.DetectFeatures(ctx, provider)
 }
 
@@ -1407,10 +1411,10 @@ func (c *controller) startConnection(
 // made for: the start made another client. A start that joins none, and one whose client was replaced, keep what they
 // answered for the next to compare with. It is kept here and not read from the host's list, which a failed load empties and
 // which may have been read again since the client was made.
-func (c *controller) clientReplaced(pluginID, connectionID string, answered types.Connection, joins bool) bool {
-	c.pluginsMu.Lock()
-	defer c.pluginsMu.Unlock()
-	state := c.plugins[pluginID]
+func (g *generations) clientReplaced(pluginID, connectionID string, answered types.Connection, joins bool) bool {
+	g.pluginsMu.Lock()
+	defer g.pluginsMu.Unlock()
+	state := g.plugins[pluginID]
 	if state == nil {
 		return false
 	}
@@ -1482,19 +1486,19 @@ func askWhichClient(
 }
 
 // heldClient is the ID of the client that the host takes to run for a connection, empty where the plugin named none.
-func (c *controller) heldClient(pluginID, connectionID string) string {
-	c.pluginsMu.RLock()
-	defer c.pluginsMu.RUnlock()
-	if state := c.plugins[pluginID]; state != nil {
+func (g *generations) heldClient(pluginID, connectionID string) string {
+	g.pluginsMu.RLock()
+	defer g.pluginsMu.RUnlock()
+	if state := g.plugins[pluginID]; state != nil {
 		return state.clientIDs[connectionID]
 	}
 	return ""
 }
 
-func (c *controller) holdClient(pluginID, connectionID, clientID string) {
-	c.pluginsMu.Lock()
-	defer c.pluginsMu.Unlock()
-	state := c.plugins[pluginID]
+func (g *generations) holdClient(pluginID, connectionID, clientID string) {
+	g.pluginsMu.Lock()
+	defer g.pluginsMu.Unlock()
+	state := g.plugins[pluginID]
 	if state == nil {
 		return
 	}
@@ -1505,10 +1509,10 @@ func (c *controller) holdClient(pluginID, connectionID, clientID string) {
 }
 
 // forgetRunningClient takes a connection out of those the host takes to have a client that runs: the next start makes one.
-func (c *controller) forgetRunningClient(pluginID, connectionID string) {
-	c.pluginsMu.Lock()
-	defer c.pluginsMu.Unlock()
-	if state := c.plugins[pluginID]; state != nil {
+func (g *generations) forgetRunningClient(pluginID, connectionID string) {
+	g.pluginsMu.Lock()
+	defer g.pluginsMu.Unlock()
+	if state := g.plugins[pluginID]; state != nil {
 		delete(state.borrowableStarts, connectionID)
 	}
 }
@@ -2678,9 +2682,9 @@ func isConnectionError(err error) bool {
 
 // checkConnectionError triggers crash recovery if the error is a connection error. generation is the plugin state that
 // the failed call was made on.
-func (c *controller) checkConnectionError(pluginID string, generation *pluginState, err error) {
+func (g *generations) checkConnectionError(pluginID string, generation *pluginState, err error) {
 	if isConnectionError(err) {
-		c.triggerCrashRecovery(pluginID, generation, err, "rpc")
+		g.triggerCrashRecovery(pluginID, generation, err, "rpc")
 	}
 }
 
@@ -2688,19 +2692,19 @@ func (c *controller) checkConnectionError(pluginID string, generation *pluginSta
 // generation that failed, which may no longer be the one the plugin runs.
 // The "plugin/crash" event is emitted by HandlePluginCrash (the callback)
 // to avoid duplicate notifications when multiple listeners detect the same crash.
-func (c *controller) triggerCrashRecovery(pluginID string, generation *pluginState, err error, listener string) {
-	c.logger.Errorw(context.Background(), "plugin event stream died — plugin process may have crashed",
+func (g *generations) triggerCrashRecovery(pluginID string, generation *pluginState, err error, listener string) {
+	g.logger.Errorw(context.Background(), "plugin event stream died — plugin process may have crashed",
 		"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err), "listener", listener)
 
-	if generation != nil && c.onCrashCallback != nil {
+	if generation != nil && g.onCrashCallback != nil {
 		generation.crashOnce.Do(func() {
-			c.pluginsMu.RLock()
-			current := c.plugins[pluginID] == generation
-			c.pluginsMu.RUnlock()
+			g.pluginsMu.RLock()
+			current := g.plugins[pluginID] == generation
+			g.pluginsMu.RUnlock()
 			if current {
-				c.PluginGone(pluginID, false) // Now, before a start that joins finds the client gone. The death itself is the manager's to tell.
+				g.onProcessLost(pluginID) // Now, before a start that joins finds the client gone. The death itself is the manager's to tell.
 			}
-			go c.onCrashCallback(pluginID, generation.backend)
+			go g.onCrashCallback(pluginID, generation.backend)
 		})
 	}
 }

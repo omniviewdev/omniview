@@ -18,7 +18,7 @@ func TestHealthAWindowsCallThatGetsNoAnswerIsCheckedAtOnce(t *testing.T) {
 	admitted, err := h.ctrl.admit(newWindow().Context(t.Context()), "resource.Get", invocation.Target{Provider: failurePlugin, Connection: "c1"})
 	require.NoError(t, err)
 	ctx := sdkresource.WithSession(admitted, sdkresource.Session{PluginID: failurePlugin, Connection: &types.Connection{ID: "c1"}})
-	ctx = context.WithValue(ctx, admittedByKey{}, h.ctrl)
+	ctx = context.WithValue(ctx, failedCallObserverKey{}, h.ctrl)
 	fails := func(code string) {
 		failure := sdkresource.NewError(code, "")
 		finishResource(ctx, &failure)

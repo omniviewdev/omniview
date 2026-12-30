@@ -72,7 +72,19 @@ export const connection = (
   over: Partial<
     Pick<
       HostConnection,
-      'detail' | 'reason' | 'code' | 'labels' | 'busy' | 'face' | 'loggingIn' | 'sourceName'
+      | 'detail'
+      | 'reason'
+      | 'code'
+      | 'labels'
+      | 'busy'
+      | 'face'
+      | 'loggingIn'
+      | 'sourceName'
+      | 'moved'
+      | 'since'
+      | 'failure'
+      | 'held'
+      | 'unanswered'
     >
   > = {},
 ): HostConnection => ({ plugin, key, name, state, reason: undefined, ...over });

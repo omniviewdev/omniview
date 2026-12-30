@@ -2,6 +2,7 @@ import type { HostConnections } from '../../../shell/connections/contracts';
 import type { PluginSource } from '../../loader/pluginSource';
 import { HomeContent } from '../home/homePage';
 import { type HomeProblems } from '../../../shell/panel/problems/hostProblems';
+import type { HostPageProps } from '../../../shell/hostPages';
 import styles from './NoTabs.module.css';
 
 // What the island shows when no tab is open and the plugins have settled: the Home page (`homePage.tsx`, the same content the Home tab draws) (ch16 S8, amended by decision A17: the window is empty,
@@ -21,6 +22,10 @@ type NoTabsProps = {
   readonly onBrowsePlugins?: (() => void) | undefined;
   /** What resolved. Absent: the window has no list of problems. */
   readonly problems?: HomeProblems | undefined;
+  /** The same two as the page in a tab is given. */
+  readonly runs?: HostPageProps['runs'];
+  readonly onRetry?: HostPageProps['onRetry'] | undefined;
+  readonly openSettings?: HostPageProps['openSettings'];
 };
 
 /**
@@ -34,6 +39,9 @@ export function NoTabs({
   onAddPlugin,
   onBrowsePlugins,
   problems,
+  runs,
+  onRetry,
+  openSettings,
 }: NoTabsProps) {
   return (
     <div className={styles.window} data-shell-part="home">
@@ -41,6 +49,9 @@ export function NoTabs({
         plugins={plugins}
         connections={connections}
         problems={problems}
+        runs={runs}
+        onRetry={onRetry}
+        openSettings={openSettings}
         onAddPlugin={onAddPlugin}
         onBrowsePlugins={onBrowsePlugins}
         onOpenPlugin={(id) => {

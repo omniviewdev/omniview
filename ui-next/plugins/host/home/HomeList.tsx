@@ -29,6 +29,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactElement,
+  type ReactNode,
 } from 'react';
 import { platformOf } from '../../../shell';
 import type { HomeBy } from '../../../shell/organization/types';
@@ -71,12 +72,16 @@ type HomeListProps = Pick<
   | 'pageMenu'
   | 'reading'
   | 'selection'
+  | 'underWay'
 > & {
   readonly model: HomeProps['model'];
-  /** How many columns there is no room for: when it was opened, then its app, then its environment, and at last whole details. */
+  /** How many columns there is no room for: when it was opened, then its app, then its environment, and at last its details. */
   readonly gone: number;
   /** The text size, 1 for 100 %. */
   readonly scale: number;
+  /** What the lane has room for (`useRoom`). */
+  readonly own: Parameters<typeof PartButtons>[0]['own'];
+  readonly snug: boolean;
   /** The parts that have no column. */
   readonly parts: readonly HomePart[];
 };
@@ -110,11 +115,12 @@ const opensNow = (row: HomeConnectionRow): boolean => row.busy !== true && row.c
 
 /**
  * The name opens the connection, as the name does in every list. One that cannot be opened now is its words. `withMark`: there is no column for the environment, which then stands beside
- * the name.
+ * the name. `withDetails`: there is none for the details either, which are said when the name is pointed at.
  */
 const nameColumn = (
   open: (row: HomeConnectionRow, event: MouseEvent) => void,
   withMark: boolean,
+  withDetails: boolean,
 ): Column => ({
   id: 'name',
   header: 'Name',
@@ -140,10 +146,10 @@ const nameColumn = (
             open(row, event);
           }}
         >
-          <ConnectionName row={row} />
+          <ConnectionName row={row} more={withDetails ? saidOf(row) : undefined} />
         </button>
       ) : (
-        <ConnectionName row={row} />
+        <ConnectionName row={row} more={withDetails ? saidOf(row) : undefined} />
       )}
       {withMark && row.environment !== undefined ? (
         <span className={styles.whole}>
@@ -203,6 +209,8 @@ export function HomeList({
   model,
   gone,
   scale,
+  own,
+  snug,
   connections,
   reading,
   selection,
@@ -216,6 +224,7 @@ export function HomeList({
   onOpenPlugin,
   onRetry,
   onSignIn,
+  underWay,
 }: HomeListProps) {
   const [query, setQuery] = useState('');
   const table = useRef<DataTableHandle>(null);
@@ -317,6 +326,33 @@ export function HomeList({
   };
 
   const apps = new Set(groups.map(({ plugin }) => plugin)).size;
+  /** The button that answers what a connection needs. */
+  const answerOf = useCallback(
+    (row: HomeConnectionRow): ReactNode => (
+      <>
+        {row.signIn === undefined || onSignIn === undefined ? null : (
+          <Button
+            size="row"
+            description={row.name}
+            onClick={() => {
+              onSignIn(row.plugin, row.key);
+            }}
+          >
+            {row.signIn}
+          </Button>
+        )}
+        {row.busy === true && onCancel !== undefined ? (
+          <Cancel
+            name={row.name}
+            onCancel={() => {
+              onCancel(row.plugin, row.key);
+            }}
+          />
+        ) : null}
+      </>
+    ),
+    [onSignIn, onCancel],
+  );
   /** What tells a connection from another, or why it failed, and then the button that answers it. */
   const details = useMemo(
     (): Column => ({
@@ -333,48 +369,58 @@ export function HomeList({
               row.reason
             )}
           </span>
-          {row.signIn === undefined || onSignIn === undefined ? null : (
-            <Button
-              size="row"
-              description={row.name}
-              onClick={() => {
-                onSignIn(row.plugin, row.key);
-              }}
-            >
-              {row.signIn}
-            </Button>
-          )}
-          {row.busy === true && onCancel !== undefined ? (
-            <Cancel
-              name={row.name}
-              onCancel={() => {
-                onCancel(row.plugin, row.key);
-              }}
-            />
-          ) : null}
+          {answerOf(row)}
         </span>
       )),
     }),
-    [onSignIn, onCancel],
+    [answerOf],
   );
   const isMarked = gone >= 3;
+  const isTold = gone >= 4;
   const name = useMemo(
     () =>
-      nameColumn((row, event) => {
-        onOpenConnection(row.plugin, row.key, event);
-      }, isMarked),
-    [onOpenConnection, isMarked],
+      nameColumn(
+        (row, event) => {
+          onOpenConnection(row.plugin, row.key, event);
+        },
+        isMarked,
+        isTold,
+      ),
+    [onOpenConnection, isMarked, isTold],
   );
   const columns = useMemo((): readonly Column[] => {
     return [
       ...(!isMarked ? [name, environmentColumn(scale)] : [name]),
       ...(gone < 2 && apps > 1 ? [APP] : []),
       // Here the name gives way, and the details do not.
-      gone === 3 ? { ...details, fit: 'fixed', width: detailsWidth(scale) } : details,
+      ...(gone < 3 ? [details] : []),
+      ...(gone === 3 ? [{ ...details, fit: 'fixed' as const, width: detailsWidth(scale) }] : []),
       ...(gone < 1 ? [OPENED] : []),
-      STATE,
+      gone < 4
+        ? STATE
+        : {
+            ...STATE,
+            // The longest word whole, in larger text too: here it does not run on below the menu.
+            width: Math.ceil(100 + 72 * scale),
+            cell: cell((row) => (
+              <span className={styles.details} data-home-part="state">
+                {row.signIn === undefined || onSignIn === undefined ? (
+                  <span className={styles.line}>
+                    <StateOf row={row} />
+                  </span>
+                ) : (
+                  // The button says it: the word and the button have no room together.
+                  <span {...tip(row.word)}>
+                    <StatusMark role={row.role} />
+                    <span className={styles.said}>{row.word}</span>
+                  </span>
+                )}
+                {answerOf(row)}
+              </span>
+            )),
+          },
     ];
-  }, [apps, gone, scale, name, details]);
+  }, [apps, gone, isMarked, scale, name, details, answerOf, onSignIn]);
 
   const heading = useCallback(
     (row: HomeTableRow): DataTableHeading | undefined => {
@@ -383,6 +429,8 @@ export function HomeList({
       }
 
       const { name, icon, colour, count, texts, failed, closed, folder, plugin } = row;
+      // Its rows say it themselves while they are to be seen.
+      const at = closed && failed !== undefined ? texts.indexOf(failed) : -1;
       return {
         name,
         picture:
@@ -404,13 +452,18 @@ export function HomeList({
           count === undefined
             ? undefined
             : `${String(count)} ${count === 1 ? 'connection' : 'connections'}`,
-        text: (
-          <>
-            {/* Its rows say it themselves while they are to be seen. */}
-            {closed && failed ? <StatusMark role="error" /> : null}
-            {texts.join(' · ')}
-          </>
-        ),
+        text:
+          at < 0 ? (
+            texts.join(' · ')
+          ) : (
+            <>
+              {[...texts.slice(0, at), ''].join(' · ')}
+              <span className={styles.failed}>
+                <StatusMark role="error" />
+              </span>
+              {texts.slice(at).join(' · ')}
+            </>
+          ),
         commands:
           folder?.ruled !== true && (folder?.noted !== true || onNote === undefined) ? undefined : (
             <>
@@ -567,31 +620,33 @@ export function HomeList({
               )
             }
           >
-            <span className={styles.search} onKeyDown={search}>
-              <SearchField
-                label="Search connections"
-                placeholder="Find a connection"
-                value={query}
-                onValueChange={setQuery}
-                onSubmit={() => {
-                  if (best !== undefined) {
-                    activate(best, undefined);
-                  }
+            <span className={styles.lane} data-home-part="lane">
+              <span className={styles.search} data-snug={snug ? '' : undefined} onKeyDown={search}>
+                <SearchField
+                  label="Search connections"
+                  placeholder="Find a connection"
+                  value={query}
+                  onValueChange={setQuery}
+                  onSubmit={() => {
+                    if (best !== undefined) {
+                      activate(best, undefined);
+                    }
+                  }}
+                  data-home-part="search"
+                  data-page-entry=""
+                />
+              </span>
+              <Select
+                label="Group by"
+                value={by}
+                options={BY}
+                onValueChange={(next) => {
+                  onLook({ by: BY.find(({ value }) => value === next)!.value });
                 }}
-                data-home-part="search"
-                data-page-entry=""
+                data-home-part="group-by"
               />
+              <PartButtons parts={parts} own={own} />
             </span>
-            <Select
-              label="Group by"
-              value={by}
-              options={BY}
-              onValueChange={(next) => {
-                onLook({ by: BY.find(({ value }) => value === next)!.value });
-              }}
-              data-home-part="group-by"
-            />
-            <PartButtons parts={parts} />
           </WorkspaceToolbar>
         }
         state={viewState}
@@ -615,23 +670,25 @@ export function HomeList({
                   actions: selection.actions,
                 },
           status:
-            connections === 'failed'
-              ? {
-                  text: 'Connections could not be read.',
-                  action: { label: 'Retry', onSelect: onRetry },
-                }
-              : connections === 'loading'
-                ? { text: 'Reading connections…', busy: true }
-                : reading !== undefined
-                  ? {
-                      text: `${unseen > 0 ? `${String(unseen)} not shown · ` : ''}Reading connections of ${reading}…`,
-                      busy: true,
-                    }
-                  : unseen > 0
-                    ? { text: `${String(unseen)} not shown` }
-                    : connected > 0
-                      ? { text: `${String(connected)} connected` }
-                      : undefined,
+            underWay !== undefined
+              ? { text: underWay, busy: true }
+              : connections === 'failed'
+                ? {
+                    text: 'Connections could not be read.',
+                    action: { label: 'Retry', onSelect: onRetry },
+                  }
+                : connections === 'loading'
+                  ? { text: 'Reading connections…', busy: true }
+                  : reading !== undefined
+                    ? {
+                        text: `${unseen > 0 ? `${String(unseen)} not shown · ` : ''}Reading connections of ${reading}…`,
+                        busy: true,
+                      }
+                    : unseen > 0
+                      ? { text: `${String(unseen)} not shown` }
+                      : connected > 0
+                        ? { text: `${String(connected)} connected` }
+                        : undefined,
         }}
         table={{
           rows,

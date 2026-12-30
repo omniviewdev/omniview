@@ -21,26 +21,29 @@ import {
   memo,
   type FocusEvent,
   type KeyboardEvent,
+  type PointerEvent,
   type RefObject,
   useLayoutEffect,
   useRef,
+  useState,
 } from 'react';
 import type { ModifierEvent } from '../../../shell';
 import { AddPlugin } from '../pages/AddPlugin';
 import { Middle } from '../pages/Middle';
 import type { HomeModel } from './homeModel';
-import { asOfWords } from './asOf';
 import { Cancel } from './Cancel';
 import { ConnectionName } from './ConnectionName';
 import { EnvironmentMark } from './EnvironmentMark';
 import { HomeList } from './HomeList';
+import { DISMISSED, NeedsYou, useStandingNeeds } from './NeedsYou';
+import type { Need } from './needs';
 import { saidOf } from './homeRows';
 import { StateOf } from './StateOf';
-import { PartsColumn, useRoom, useStanding, type HomePart } from './parts';
-import type { Environment, HomeLook, SaidAsk } from '../../../shell/organization/types';
+import { NEEDS_YOU, PartsColumn, useRoom, useStanding, type HomePart } from './parts';
+import type { Environment, HomeLook } from '../../../shell/organization/types';
 import styles from './Home.module.css';
 
-// The Home page: every connection in one list, under the folders or the apps (`HomeList.tsx`), and beside it the parts (`parts.tsx`): what needs an answer, the connections opened last, the plugins you can open, and under them what was left open and what resolved. The host says
+// The Home page: every connection in one list, under the folders or the apps (`HomeList.tsx`), and beside it the parts (`parts.tsx`): what needs the person, the connections opened last, the plugins you can open, and under them what was left open and what resolved. The host says
 // what there is and in what order (`organization/types.ts`); a part with nothing in it is not drawn.
 //
 // It draws what it is given: plain data in, what was chosen out. It reads no store of its own (its connections' tiles follow the window's visual store through the kit's `Avatar`) and knows no plugin; the host makes the rows (`homeModel.ts`), owns the menu a row opens, and does what a choice means (`homePage.tsx`).
@@ -145,7 +148,7 @@ export type HomeProps = {
   /** The blocks of the page. One with nothing in it is not drawn. */
   readonly model: Pick<
     HomeModel,
-    'by' | 'asks' | 'favourites' | 'folders' | 'loose' | 'recent' | 'groups' | 'notes'
+    'by' | 'favourites' | 'folders' | 'loose' | 'recent' | 'groups' | 'notes'
   >;
   /**
    * What the host knows of the connections: `loading` while it has not read them yet (the section says so, and is busy), `failed` when it could not (the section says so and offers a Retry); the rows, when there are any, stay.
@@ -185,8 +188,15 @@ export type HomeProps = {
   readonly unread?: boolean | undefined;
   /** Asks the host again for it. */
   readonly onReadAgain?: (() => void) | undefined;
-  /** The person knows of a loss, by its number. */
-  readonly onConfirm?: ((noted: number) => void) | undefined;
+  /** What waits for the person, each with its one press. */
+  readonly needs?: readonly Need[] | undefined;
+  readonly onNeed?: ((need: Need) => void) | undefined;
+  /** Puts one away until it is another. */
+  readonly onDismiss?: ((need: Need) => void) | undefined;
+  /** The change of many connections that is under way, in words, once it takes long. */
+  readonly underWay?: string | undefined;
+  /** What became of one that waits no longer. */
+  readonly endOf?: ((need: Need) => string) | undefined;
   /** The host's parts that come after the page is drawn: what was left open and what resolved. They stand last, so that nothing that is there leaves its place. */
   readonly late?: readonly HomePart[] | undefined;
   /** Signs in to a connection whose login was refused, its plugin and its key. Absent: no row offers it. */
@@ -252,27 +262,20 @@ const Plugins = memo(function Plugins({ entries, onOpen }: PluginsProps) {
 
 type RowProps = {
   readonly row: HomeConnectionRow;
-  readonly onSignIn: HomeProps['onSignIn'];
   readonly onCancel: HomeProps['onCancel'];
   readonly menu: string | undefined;
   readonly onOpen: HomeProps['onOpenConnection'];
 };
 
 /**
- * One connection: ONE native button, never an interactive element inside another (the mock's `H.listrow`, core.js:1092): its tile, the name in the title weight with the word of its environment beside it and the plugin's secondary text under it in the
- * muted caption (the host's reason for the last failed start takes that line), and the state at the end. Both lines are one line and give way to the state, which never shrinks; a line that is cut says its whole text when it is pointed at (`data-ov-clip`).
+ * One connection opened last: ONE native button, never an interactive element inside another: its tile, and beside it its name, which has a line to itself, and below it the state, the word of its environment and the plugin's secondary text in the muted caption (the host's reason for the
+ * last failed start takes that place). What it needs of the person stands in the list and under Needs you, with its press. A line that is cut says its whole text when it is pointed at (`data-ov-clip`).
  * The row is named by its text, the spaces between its parts standing where a flex container draws none. A start under way is `aria-busy`, and a press on it does nothing; neither does one on a connection that cannot be opened now, which says so, and has its menu all the same. With a menu it is a
  * context trigger of it, by its record.
  *
  * It is `memo`ised, and it is a function of its props alone: no hook of its own. It is drawn again only when its row is another object, which the host makes it only when the connection changed, or when its handlers or menu changed.
  */
-const ConnectionRow = memo(function ConnectionRow({
-  row,
-  menu,
-  onOpen,
-  onSignIn,
-  onCancel,
-}: RowProps) {
+const ConnectionRow = memo(function ConnectionRow({ row, menu, onOpen, onCancel }: RowProps) {
   const busy = row.busy === true;
   const closed = row.closed === true;
   const secondary = [row.app, saidOf(row)].filter(Boolean).join(' · ');
@@ -297,7 +300,8 @@ const ConnectionRow = memo(function ConnectionRow({
       <Avatar identity={row.identity} size={20} />
       <span className={styles.text}>
         <ConnectionName row={row} variant="title" />{' '}
-        <span className={styles.name}>
+        <span className={styles.below}>
+          <StateOf row={row} />{' '}
           {row.environment === undefined ? null : (
             <>
               <EnvironmentMark environment={row.environment} />{' '}
@@ -309,27 +313,13 @@ const ConnectionRow = memo(function ConnectionRow({
             </Text>
           </span>
         </span>
-      </span>{' '}
-      <span className={styles.whole}>
-        <StateOf row={row} />
       </span>
     </button>
   );
   // A button cannot hold another, so it stands beside the row. The row stays the same element whether it has one or not, and keeps the focus.
   return (
-    <div className={row.signIn !== undefined || busy ? styles.signIn : undefined}>
+    <div className={busy ? styles.signIn : undefined}>
       {opens}
-      {row.signIn === undefined || onSignIn === undefined ? null : (
-        <Button
-          size="compact"
-          description={row.name}
-          onClick={() => {
-            onSignIn(row.plugin, row.key);
-          }}
-        >
-          {row.signIn}
-        </Button>
-      )}
       {busy && onCancel !== undefined ? (
         <Cancel
           name={row.name}
@@ -341,57 +331,6 @@ const ConnectionRow = memo(function ConnectionRow({
     </div>
   );
 });
-
-/** What was lost, and what the person's word does. */
-function askWords({ state, asOf }: SaidAsk): { readonly text: string; readonly answer: string } {
-  if (state === 'recovered') {
-    const when = asOfWords(asOf, new Date());
-    return {
-      text:
-        when === undefined
-          ? 'What you organized comes from an older copy. Later changes are lost.'
-          : `What you organized comes from a copy of ${when}. Later changes are lost.`,
-      answer: 'Keep this copy',
-    };
-  }
-
-  return {
-    text:
-      state === 'lost'
-        ? 'What you organized could not be read. The damaged file is kept.'
-        : 'What you organized in the other channel was not copied to this one.',
-    answer: 'Dismiss',
-  };
-}
-
-/** What needs an answer of the person, each with its one answer. */
-function Asks({
-  asks,
-  onConfirm,
-}: Pick<HomeProps['model'], 'asks'> & Pick<HomeProps, 'onConfirm'>) {
-  return (
-    <section aria-label="Needs an answer">
-      <SectionCard title="Needs an answer">
-        {asks.map((ask) => {
-          const { text, answer } = askWords(ask);
-          return (
-            <div key={ask.noted} className={styles.ask}>
-              <Text as="p">{text}</Text>
-              <Button
-                size="compact"
-                onClick={() => {
-                  onConfirm?.(ask.noted);
-                }}
-              >
-                {answer}
-              </Button>
-            </div>
-          );
-        })}
-      </SectionCard>
-    </section>
-  );
-}
 
 /** What could not be read of what the person organized. */
 function Notes({
@@ -478,58 +417,98 @@ export function Home({
   onCancel,
   unread,
   onReadAgain,
-  onConfirm,
+  needs = NO_NEEDS,
+  onNeed,
+  onDismiss,
+  endOf = () => 'Gone',
   late = [],
   ...list
 }: HomeProps) {
   const page = useRef<HTMLDivElement>(null);
   const keepFocus = useKeptFocus(page);
-  const { wide, gone, scale } = useRoom(page);
-  const { asks, recent, notes } = model;
-  const row = { menu, onOpen: onOpenConnection, onSignIn, onCancel };
+  const { recent, notes } = model;
+  const [isPointed, setPointed] = useState(false);
+  const point = (isOver: boolean): void => {
+    if (isOver !== isPointed) {
+      setPointed(isOver);
+    }
+  };
+
+  // A page that is hidden is not told that the pointer left it.
+  const { wide, gone, scale, own, snug } = useRoom(page, () => {
+    point(false);
+  });
+  const [dismissed, setDismissed] = useState<Need>();
+  const waiting = useStandingNeeds(needs, isPointed, (need) =>
+    need.id === dismissed?.id ? DISMISSED : endOf(need),
+  );
+  // It is said of the line that left then, and not of one that comes back and leaves again.
+  if (dismissed !== undefined && !needs.some(({ id }) => id === dismissed.id)) {
+    setDismissed(undefined);
+  }
+
+  const row = { menu, onOpen: onOpenConnection, onCancel };
   // One that comes late stands after those that are there: what a person is about to press keeps its place.
-  const parts = useStanding([
-    ...(asks.length === 0
-      ? []
-      : [
-          {
-            id: 'host/asks',
-            title: 'Needs an answer',
-            count: asks.length,
-            body: <Asks asks={asks} onConfirm={onConfirm} />,
-          },
-        ]),
-    ...(recent.length === 0
-      ? []
-      : [
-          {
-            id: 'host/recent',
-            title: 'Recent',
-            body: (
-              <section aria-label="Recent">
-                <SectionCard title="Recent">
-                  <RovingGroup label="Recent connections" kind="column" gap={2}>
-                    {recent.map((one) => (
-                      <ConnectionRow key={one.id} row={one} {...row} />
-                    ))}
-                  </RovingGroup>
-                </SectionCard>
-              </section>
-            ),
-          },
-        ]),
-    ...(entries.length === 0
-      ? []
-      : [
-          {
-            id: 'host/plugins',
-            title: 'Plugins you can open',
-            face: 'Plugins',
-            body: <Plugins entries={entries} onOpen={onOpenPlugin} />,
-          },
-        ]),
-    ...late,
-  ]);
+  const parts = useStanding(
+    [
+      ...(waiting.lines.length === 0
+        ? []
+        : [
+            {
+              id: NEEDS_YOU,
+              title: 'Needs you',
+              count: waiting.count,
+              body: (
+                <NeedsYou
+                  needs={waiting}
+                  onAct={(need) => {
+                    onNeed?.(need);
+                  }}
+                  onDismiss={
+                    onDismiss === undefined
+                      ? undefined
+                      : (need) => {
+                          setDismissed(need);
+                          onDismiss(need);
+                        }
+                  }
+                />
+              ),
+            },
+          ]),
+      ...(recent.length === 0
+        ? []
+        : [
+            {
+              id: 'host/recent',
+              title: 'Recent',
+              body: (
+                <section aria-label="Recent">
+                  <SectionCard title="Recent">
+                    <RovingGroup label="Recent connections" kind="column" gap={2}>
+                      {recent.map((one) => (
+                        <ConnectionRow key={one.id} row={one} {...row} />
+                      ))}
+                    </RovingGroup>
+                  </SectionCard>
+                </section>
+              ),
+            },
+          ]),
+      ...(entries.length === 0
+        ? []
+        : [
+            {
+              id: 'host/plugins',
+              title: 'Plugins you can open',
+              face: 'Plugins',
+              body: <Plugins entries={entries} onOpen={onOpenPlugin} />,
+            },
+          ]),
+      ...late,
+    ],
+    isPointed,
+  );
   const isListed = list.connections !== 'absent';
   const aside = wide && isListed && parts.length > 0;
   // With no plugin and nothing of one there is nothing to search or to list: the way to the first plugin is the page.
@@ -547,6 +526,12 @@ export function Home({
       data-home-part="page"
       onKeyDown={typeIntoField}
       onFocus={keepFocus}
+      onPointerOver={({ target }: PointerEvent) => {
+        point(target instanceof Element && target.closest(PARTS) !== null);
+      }}
+      onPointerLeave={() => {
+        point(false);
+      }}
     >
       {isListed && !isFirst ? null : (
         <h1 className={styles.said} tabIndex={-1}>
@@ -570,6 +555,8 @@ export function Home({
                   model={model}
                   gone={gone}
                   scale={scale}
+                  own={own}
+                  snug={snug}
                   menu={menu}
                   parts={wide ? NO_PARTS : parts}
                   onOpenPlugin={onOpenPlugin}
@@ -605,3 +592,6 @@ export function Home({
 }
 
 const NO_PARTS: readonly HomePart[] = [];
+const NO_NEEDS: readonly Need[] = [];
+/** Where something that leaves moves what stands below it. */
+const PARTS = '[data-home-part="side"], [data-home-part="opened"], [data-home-part="part"]';

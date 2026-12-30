@@ -391,6 +391,7 @@ import {
   type TabNavigation,
 } from './window/useViewNavigation';
 import { sayNewTabs } from './window/tabsSaid';
+import { followNeeds } from './home/followNeeds';
 import { homePage } from './home/homePage';
 import { showApp } from './home/showApp';
 import { type HomeProblems } from '../../shell/panel/problems/hostProblems';
@@ -1862,6 +1863,7 @@ function createHost(
       openSettings: settings.open,
       pageLayouts,
       sourceNeeds,
+      homeNeeds: followNeeds(plugins, connections, operations),
       updates,
       ...(openReportWindow === undefined
         ? {}
@@ -2315,6 +2317,10 @@ type EmptyInputs = Pick<FrameInputs, 'entries' | 'coming'> &
     readonly connections: HostConnections | undefined;
     /** The window's problems, of which Home shows what resolved. */
     readonly findings: Omit<FindingsSlotProps, 'subject'>;
+    /** The window's runs, and its Retry for a plugin that did not load. */
+    readonly runs: Parameters<typeof NoTabs>[0]['runs'];
+    readonly openSettings: Parameters<typeof NoTabs>[0]['openSettings'];
+    readonly onRetry: (id: string) => void;
     /** Opens the Plugins page: what an installation with no plugin offers. */
     readonly onBrowse: () => void;
     /** What the connection shows whose last page was closed. Absent: the window is in none. */
@@ -2379,6 +2385,9 @@ function EmptyWindow({
   plugins,
   connections,
   findings,
+  runs,
+  openSettings,
+  onRetry,
   noPages,
 }: EmptyInputs): ReactNode {
   // Home that was shown stays while the plugins are asked for again, as after a host that ended: what a person has open on it would be gone.
@@ -2457,6 +2466,9 @@ function EmptyWindow({
         onAddPlugin={addPlugin}
         onBrowsePlugins={onBrowse}
         problems={findings}
+        runs={runs}
+        openSettings={openSettings}
+        onRetry={onRetry}
       />
       <Settled />
     </>
@@ -7465,6 +7477,9 @@ export function PluginHost({
                   plugins={plugins}
                   connections={hostConnections}
                   findings={host.findings}
+                  runs={host.operationsPage}
+                  openSettings={host.settings.open}
+                  onRetry={onRetry}
                 />
               </PageTileProvider>
             }

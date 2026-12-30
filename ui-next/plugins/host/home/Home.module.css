@@ -53,11 +53,36 @@
     flex: none;
   }
 
+  /* The lane above the list is one row at every width: what has no room is behind a button (`parts.tsx`), and what comes late never makes it two. */
+  .lane {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .lane > * {
+    flex: none;
+  }
+
   /* The field sizes itself for a row (a basis and a floor on the inline axis), so it stands in one. */
-  .search {
+  .lane > .search {
     display: flex;
     flex: 0 1 280px;
-    min-inline-size: 180px;
+    min-inline-size: 0;
+  }
+
+  /* As much as leaves the room of the buttons free, before the first of them comes. */
+  .lane > .search[data-snug] {
+    flex-basis: 180px;
+  }
+
+  /* The mark at the words that say how many failed, on their line and with a gap to them. */
+  .failed {
+    display: inline-flex;
+    margin-inline-end: var(--ov-spacing-4);
+    vertical-align: text-bottom;
   }
 
   /* What is said of a connection, and the button that answers it. The words give way, and a row with a button is as tall as the others. */
@@ -87,13 +112,60 @@
     color: var(--ov-fg-muted);
   }
 
-  /* What was lost, and the person's word beside it. */
-  .ask {
+  .needs {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* What waits, where, and the press that solves it. Every line is as high as the others, so that one that takes the place of another moves none. */
+  .need {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: center;
+    align-items: center;
+    gap: 0 var(--ov-spacing-8);
+    min-block-size: calc(2 * var(--ov-lh-16));
+    padding: var(--ov-spacing-4) var(--ov-spacing-12);
+  }
+
+  .need:focus-visible {
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
+  }
+
+  .need > .text {
+    flex-basis: 0;
+  }
+
+  .press {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--ov-spacing-12);
-    padding: var(--ov-spacing-8) var(--ov-spacing-12);
+    gap: var(--ov-spacing-4);
+  }
+
+  /* Why, below the name and the presses and as wide as both, in two lines at most: pointed at, it says the rest. */
+  .why {
+    display: -webkit-box;
+    flex: 0 0 calc(100% - 20px - var(--ov-spacing-8));
+    order: 1;
+    margin-inline-start: auto;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  /* The state of a connection of Recent, and what else there is room for: the name has the line above to itself. */
+  .below {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+    block-size: var(--ov-lh-20);
+  }
+
+  .below > :not(:last-child) {
+    flex: none;
   }
 
   .notes {

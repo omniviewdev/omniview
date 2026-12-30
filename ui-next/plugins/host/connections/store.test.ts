@@ -2272,6 +2272,31 @@ describe('a loss of health the host found', () => {
     expect(connection(world, 'acme', 'main')).not.toHaveProperty('since');
   });
 
+  it('names the failure of a start, and not the error of a read that was not answered, which is another each time', async () => {
+    const world = build();
+    const named = envelope({ code: 'FORBIDDEN', status: 403, requestId: 'r-1' });
+    await loadedWith(world, {
+      acme: [
+        record('main', 'Main', 'FAILED', named),
+        { ...record('other', 'Other', 'FAILED', named), unanswered: true },
+      ],
+    });
+    expect(connection(world, 'acme', 'main')).toMatchObject({ failure: 'r-1' });
+    expect(connection(world, 'acme', 'other')).not.toHaveProperty('failure');
+
+    const before = connection(world, 'acme', 'main');
+    const again = world.store.refresh();
+    world.reads[1].resolve({
+      acme: [
+        record('main', 'Main', 'FAILED', { ...named, requestId: 'r-2' }),
+        { ...record('other', 'Other', 'FAILED', named), unanswered: true },
+      ],
+    });
+    await again;
+    expect(connection(world, 'acme', 'main')).not.toBe(before);
+    expect(connection(world, 'acme', 'main')).toMatchObject({ failure: 'r-2' });
+  });
+
   it('says a server that answered with an error as a connection that failed, not as a silent one', async () => {
     const world = build();
     const failing = envelope({

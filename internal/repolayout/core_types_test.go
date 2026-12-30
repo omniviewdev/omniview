@@ -11,13 +11,13 @@ import (
 )
 
 // Each of these types is nearly its whole package (row S3 of docs/codebase/violations.md). Their methods and fields may only get fewer;
-// taking them apart is a project of its own.
+// they are being split into modules.
 func TestCoreTypesDoNotGrow(t *testing.T) {
 	for _, core := range []struct {
 		dir, name       string
 		methods, fields int
 	}{
-		{dir: "backend/pkg/plugin/resource", name: "controller", methods: 645, fields: 84},
+		{dir: "backend/pkg/plugin/resource", name: "controller", methods: 620, fields: 81},
 		{dir: "backend/pkg/plugin", name: "pluginManager", methods: 523, fields: 83},
 	} {
 		methods, fields := sizeOfType(t, filepath.Join("..", "..", core.dir), core.name)
