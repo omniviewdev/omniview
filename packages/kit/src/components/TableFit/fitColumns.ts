@@ -47,6 +47,8 @@ export type FitColumnDeclaration = {
   readonly draws?: boolean | undefined;
   /** The header draws its owner's mark before the word. A `fixed` column with one is at least as wide as its header. */
   readonly mark?: boolean | undefined;
+  /** A `fixed` column of words, whose text is measured: it is never narrower than `width`, and has room for its longest text before any other column has more than it needs. */
+  readonly words?: boolean | undefined;
   /** A flexible column: what sits between the cell inset and the text (a tile and its gap), in px. */
   readonly lead?: number | undefined;
   /** A flexible column: what sits after the text beyond the cell inset (a copy button, a trailing chip), in px. */
@@ -107,10 +109,18 @@ export function fitInputs(
       // Another's column is given a width before its header is known to fit it: the word can widen it, and nothing else does.
       const width =
         column.mark === true ? Math.max(column.width ?? 0, header) : (column.width ?? 0);
+      const text = column.words === true ? (samples.get(column.id)?.textWidth ?? 0) : 0;
+      const whole =
+        text === 0
+          ? width
+          : Math.max(
+              width,
+              Math.ceil(insetStart + (column.lead ?? 0) + text + (column.trail ?? 0) + insetEnd),
+            );
       return {
         id: column.id,
         kind: column.kind,
-        natural: width,
+        natural: Math.max(width, Math.min(FIT_CAP, whole)),
         min: width,
         read: width,
         full: width,
@@ -118,6 +128,8 @@ export function fitInputs(
         utility: column.utility,
         trailing: column.trailing,
         locked: column.locked,
+        words: column.words,
+        whole,
       };
     }
 
@@ -127,10 +139,9 @@ export function fitInputs(
     // A value cut in the middle keeps its end: the floor never takes less than the end, an ellipsis and the start of it.
     const kept = sample.tailWidth > 0 ? sample.tailWidth + ellipsis + HEAD_MIN : 0;
     const text = Math.max(FIT_FLOOR[column.kind], kept);
+    const whole = Math.max(header, lead + sample.textWidth + trail);
     const natural =
-      column.draws && column.width
-        ? Math.max(header, column.width)
-        : Math.min(FIT_CAP, Math.max(header, lead + sample.textWidth + trail));
+      column.draws && column.width ? Math.max(header, column.width) : Math.min(FIT_CAP, whole);
     const min = Math.min(natural, Math.max(text, header));
     const read = Math.max(min, Math.min(natural, Math.max(Math.ceil(lead + text + trail), header)));
     const full = Math.max(read, Math.ceil(lead + text + trail));
@@ -144,6 +155,8 @@ export function fitInputs(
       floor,
       utility: column.utility,
       locked: column.locked,
+      draws: column.draws,
+      whole,
     };
   });
 }

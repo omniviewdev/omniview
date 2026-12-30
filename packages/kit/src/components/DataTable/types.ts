@@ -84,7 +84,7 @@ export type DataTableColumn<TRow> = {
   readonly resizable?: false | undefined;
   /** The column is not drawn while the table is too narrow for all its columns at their declared and least widths. The person's choice of columns is kept. */
   readonly givesWay?: true | undefined;
-  /** The width of a `fixed` column's cell in px, its padding included: the mock's fitted widths (a ready count 59, a status 157). */
+  /** The width of a `fixed` column's cell in px, its padding included (a ready count 59, a status 157): what it takes at least. One of words, which stands at the start of its cell and does not sort as a number, takes more while there is room, first for the longest of its `text` (without one, of its `sortKey`). */
   readonly width?: number | undefined;
   readonly align?: DataTableAlign | undefined;
   /** A `flex` or `id` column: what sits before the text beyond the cell inset (a tile and its gap), in px. */
@@ -107,7 +107,7 @@ export type DataTableColumn<TRow> = {
   /** The value the column sorts by. A column without one cannot be sorted. A missing value (`undefined`) is last in either direction. */
   readonly sortKey?: ((row: TRow) => string | number | undefined) | undefined;
   readonly sortKind?: DataTableSortKind | undefined;
-  /** A `flex` or `id` column: the text the cell shows, for the sampled measurement of the column's natural width. */
+  /** The text the cell shows, for the sampled measurement of the width a column of words needs. */
   readonly text?: ((row: TRow) => string | readonly TextRun[]) | undefined;
   /** A `flex` or `id` column whose text is cut in the middle: how many trailing characters stay whole (the part that tells siblings apart). */
   readonly keepEnd?: ((row: TRow) => number) | undefined;

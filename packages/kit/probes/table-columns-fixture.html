@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Table columns probe</title>
+    <style>
+      body {
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="root"></main>
+    <script type="module">
+      import { createElement as h, useState } from 'react';
+      import { flushSync } from 'react-dom';
+      import { createRoot } from 'react-dom/client';
+      import { DataTable, MenuHost, Status, ThemeProvider, useMenu } from '@omniviewdev/kit';
+      import '@omniviewdev/kit/styles.css';
+
+      const spaces = ['kube-system', 'local-path-storage', 'metrics-workloads-staging', 'default'];
+      const rows = (count) =>
+        Array.from({ length: count }, (_, at) => ({
+          key: `r${at}`,
+          name: ['coredns', 'local-path-provisioner', 'omniview-metrics-kube-state-metrics'][
+            at % 3
+          ],
+          space: spaces[at % spaces.length],
+        }));
+      const clip = (text) =>
+        h(
+          'span',
+          {
+            'data-ov-clip': '',
+            style: { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' },
+          },
+          text,
+        );
+      // As a list of resources declares them: words with a floor and a key to sort by, a state with none, numbers and an age.
+      const kinds = [
+        (id) => ({
+          id,
+          header: 'Namespace',
+          fit: 'fixed',
+          width: 124,
+          sortKey: (row) => row.space,
+          cell: (row) => clip(row.space),
+        }),
+        (id) => ({
+          id,
+          header: 'Status',
+          fit: 'fixed',
+          width: 150,
+          cell: () => h(Status, { role: 'healthy' }, 'Available'),
+        }),
+        (id) => ({
+          id,
+          header: 'Ready',
+          fit: 'fixed',
+          width: 59,
+          align: 'end',
+          sortKind: 'number',
+          sortKey: () => 1,
+          cell: () => '1/1',
+        }),
+        (id) => ({
+          id,
+          header: 'Restarts',
+          fit: 'fixed',
+          width: 84,
+          align: 'end',
+          sortKind: 'number',
+          sortKey: () => 1,
+          cell: () => '12',
+        }),
+      ];
+      const columnsOf = (count) => [
+        {
+          id: 'name',
+          header: 'Name',
+          fit: 'id',
+          sortKey: (row) => row.name,
+          text: (row) => row.name,
+          cell: (row) => row.name,
+        },
+        ...Array.from({ length: count - 2 }, (_, at) => kinds[at % kinds.length](`c${at}`)),
+        {
+          id: 'age',
+          header: 'Age',
+          fit: 'fixed',
+          width: 59,
+          sortKind: 'number',
+          sortKey: () => 1,
+          cell: () => '77d',
+        },
+      ];
+      const lists = new Map([4, 8, 14].map((count) => [count, columnsOf(count)]));
+      const getRowKey = (row) => row.key;
+      let tell;
+      function List({ count, amount, start }) {
+        const [layout, setLayout] = useState(start);
+        tell = setLayout;
+        const menu = useMenu([{ kind: 'action', id: 'open', label: 'Open', onSelect: () => {} }]);
+        const [all] = useState(() => rows(400));
+        return h(DataTable, {
+          label: 'Items',
+          rows: all.slice(0, amount),
+          getRowKey,
+          columns: lists.get(count),
+          layout,
+          onLayoutChange: setLayout,
+          selection: { selected: new Set(), onToggle: () => {}, label: (row) => row.name },
+          rowMenu: menu,
+          rowMenuKey: getRowKey,
+          rowMenuLabel: (row) => `Actions for ${row.name}`,
+          maxHeight: 500,
+        });
+      }
+      const root = createRoot(document.querySelector('main'));
+      window.columnsProbe = {
+        show: (count, amount, start, key) =>
+          flushSync(() =>
+            root.render(
+              h(
+                ThemeProvider,
+                { themeId: 'system-dark' },
+                h(MenuHost, null, h(List, { key, count, amount, start })),
+              ),
+            ),
+          ),
+        layout: (next) => flushSync(() => tell(next)),
+      };
+    </script>
+  </body>
+</html>

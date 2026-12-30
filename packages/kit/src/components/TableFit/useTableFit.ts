@@ -263,9 +263,12 @@ export function useTableFit<TRow>({
     };
   }, [scope, epoch]);
 
-  // Only the flexible columns are measured: a fixed column has the width it declares, and a column the person sized the width they gave.
+  // Only columns of words are measured: another fixed column has the width it declares, and a column the person sized the width they gave.
   const flexible = useMemo(
-    () => columns.filter((column) => column.kind !== 'fixed' && column.user === undefined),
+    () =>
+      columns.filter(
+        (column) => (column.kind !== 'fixed' || column.words === true) && column.user === undefined,
+      ),
     [columns],
   );
   // When head and tail meet, ranking strings can only select rows already in the sample.

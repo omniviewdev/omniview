@@ -437,6 +437,7 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = linesAside([
     // Beside a connection's column a narrow table has no room for the target, which tells two rows apart.
     givesWay: true,
     width: 144,
+    text: (row) => row.source.name,
     cell: (row) => (
       <span className={styles.clip} data-ov-clip="">
         {row.source.name}
@@ -448,6 +449,8 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = linesAside([
     header: 'Target',
     fit: 'fixed',
     width: 200,
+    lead: 20,
+    text: (row) => row.target ?? '',
     cell: (row) =>
       row.target === undefined ? (
         <MissingValue name={NO_TARGET} />
@@ -501,6 +504,8 @@ function withConnection(
     header: 'Connection',
     fit: 'fixed',
     width: 160,
+    lead: 20,
+    text: (row) => row.connection ?? '',
     cell: (row) =>
       row.connection === undefined ? (
         <MissingValue name={NO_CONNECTION} />

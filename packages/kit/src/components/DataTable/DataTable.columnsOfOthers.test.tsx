@@ -112,7 +112,8 @@ describe("the header of another's column", () => {
     );
     const [, wide, fits] = widths(container);
     // The word at seven pixels a character, the 20 px of the mark and its gap, the cell inset at one side and the edge inset at the other.
-    expect(wide).toBe(`${String(long.length * 7 + 20 + 10 + 10)}px`);
+    // It is a column of words, so it takes its share of the room that is left as well.
+    expect(Number.parseFloat(wide!)).toBeGreaterThanOrEqual(long.length * 7 + 20 + 10 + 10);
     expect(Number.parseFloat(fits!)).toBeGreaterThanOrEqual(144);
   });
 
@@ -182,8 +183,10 @@ describe("the header of another's column", () => {
           },
           { id: 'last', header: 'Last', fit: 'fixed', width: 60, cell: () => '' },
         ]}
+        layout={{ widths: { name: 852 } }}
       />,
     );
+    // There is no room to share.
     expect(widths(container)[1]).toBe('88px');
   });
 });

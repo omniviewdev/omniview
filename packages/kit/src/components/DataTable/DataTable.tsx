@@ -156,6 +156,13 @@ function fitColumns<TRow>(
   const declared: Array<FitColumn<SortedRow<TRow>>> = columns.map((column, index) => {
     const sorts = sortable && column.sortKey !== undefined;
     const trailing = menu !== 'own' && endsRow(columns, index, sortable);
+    // What stands at the end of its cell or sorts by size is a number or an age, whose width is what it needs.
+    const words =
+      column.fit === 'fixed' &&
+      !trailing &&
+      column.hideHeader !== true &&
+      column.align !== 'end' &&
+      column.sortKind !== 'number';
     return {
       id: column.id,
       // What the fit remembers about the column is kept under the caller's column, not under this one, which the next list makes again.
@@ -176,8 +183,18 @@ function fitColumns<TRow>(
       lead: index === identity ? (column.lead ?? 0) + NEST_ROOM : column.lead,
       trail: column.trail,
       trailing,
-      locked: column.resizable === false,
-      text: (item: SortedRow<TRow>) => column.text?.(item.original) ?? '',
+      // One with no word, a mark or a switch, is no wider than it says while another is there.
+      locked: column.resizable === false || (column.hideHeader === true && !trailing),
+      words,
+      // A fixed column of words that gives no text sorts by its words.
+      text: (item: SortedRow<TRow>) => {
+        if (column.text !== undefined || !words) {
+          return column.text?.(item.original) ?? '';
+        }
+
+        const key = column.sortKey?.(item.original);
+        return typeof key === 'string' ? key : '';
+      },
       tail:
         column.keepEnd === undefined
           ? undefined
