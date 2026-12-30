@@ -4,7 +4,7 @@ import { Icon } from '../Icon';
 import { IconButton } from '../IconButton';
 import { Link, openingOf, useLinkHandler, type LinkHandler, type LinkTarget } from '../Link/Link';
 import { menuTrigger, useMenu, type MenuItem } from '../Menu';
-import { isTight, leastOf, shownLinks } from './fold';
+import { MORE, isTight, leastOf, shownLinks } from './fold';
 import type { PageHeaderFact } from './PageHeader';
 import styles from './PageHeader.module.css';
 
@@ -147,19 +147,16 @@ const naturalWidth = (fact: HTMLElement): number => {
   );
 };
 
-/** Reads the widths of the line, marks the plain facts that may be cut, and answers how many of the linked ones show and whether the line is tight. */
-function measure(element: HTMLElement, plain: number): { shown: number; tight: boolean } {
+/** Reads the widths of the line: how many of the linked facts show, whether the line is tight, and the least room in which each fact still says something. */
+function measure(
+  element: HTMLElement,
+  plain: number,
+): { shown: number; tight: boolean; ask: number } {
   // Read with the marks off: a squeezed fact measures less than a free one, and a mark would take itself off and on again.
   element.removeAttribute('data-ov-tight');
   const facts = [...element.querySelectorAll<HTMLElement>(':scope > [data-ov-fact]')];
-  for (const fact of facts) {
-    fact.style.minWidth = '';
-    fact.removeAttribute('data-ov-long');
-  }
-
   const least: number[] = [];
   const linked: number[] = [];
-  const floors: Array<readonly [HTMLElement, number]> = [];
   facts.forEach((fact, index) => {
     const width = naturalWidth(fact);
     if (index >= plain) {
@@ -174,12 +171,6 @@ function measure(element: HTMLElement, plain: number): { shown: number; tight: b
       Number.parseFloat(getComputedStyle(words).fontSize),
       fact.querySelector(':scope > button') !== null,
     );
-    // Only a fact longer than the least it is cut to gives way: the least is no width of a short one, which would stand in a gap.
-    fact.toggleAttribute('data-ov-long', width > floor);
-    if (width > floor) {
-      floors.push([fact, floor]);
-    }
-
     least.push(Math.min(width, floor));
   });
   const room = Math.floor(element.getBoundingClientRect().width);
@@ -187,14 +178,8 @@ function measure(element: HTMLElement, plain: number): { shown: number; tight: b
   // With nothing folded there is no `+n` button to make room for.
   const tight = shown < linked.length && isTight(least, room);
   element.toggleAttribute('data-ov-tight', tight);
-  // A tight line's plain facts give way past their least, as the stylesheet says.
-  if (!tight) {
-    for (const [fact, floor] of floors) {
-      fact.style.minWidth = `${String(floor)}px`;
-    }
-  }
-
-  return { shown, tight };
+  const ask = least.reduce((sum, width) => sum + width, linked.length === 0 ? 0 : MORE);
+  return { shown, tight, ask };
 }
 
 /**
@@ -203,12 +188,20 @@ function measure(element: HTMLElement, plain: number): { shown: number; tight: b
  *
  * After every commit the line does two things, in this order: it measures (any prop, and the provider, can change a width), and it puts the focus back if what held it is folded or gone.
  */
-export function Facts({ facts }: { readonly facts: readonly PageHeaderFact[] }) {
+export function Facts({
+  facts,
+  onAsk,
+}: {
+  readonly facts: readonly PageHeaderFact[];
+  /** Told the least room, in px, in which each fact still says something: where there is less they stand elsewhere, all of them. */
+  readonly onAsk?: ((room: number) => void) | undefined;
+}) {
   const box = useRef<HTMLSpanElement>(null);
   const handler = useLinkHandler();
   const linked = facts.filter((fact): fact is LinkedFact => fact.to !== undefined);
   const plain = facts.length - linked.length;
   const folds = linked.length > 0;
+  const measured = folds || onAsk !== undefined;
   const [shown, setShown] = useState(Number.POSITIVE_INFINITY);
   const [tight, setTight] = useState(false);
   // What the last reading answered: until it is drawn, what folds in the document is of the reading before.
@@ -219,17 +212,18 @@ export function Facts({ facts }: { readonly facts: readonly PageHeaderFact[] }) 
       read.current = next;
       setShown(next.shown);
       setTight(next.tight);
+      onAsk?.(next.ask);
     },
-    [plain],
+    [plain, onAsk],
   );
   useLayoutEffect(() => {
-    if (folds && box.current !== null) {
+    if (measured && box.current !== null) {
       fit(box.current);
     }
-  }, [facts, handler, folds, fit]);
+  }, [facts, handler, measured, fit]);
   useLayoutEffect(() => {
     const element = box.current;
-    if (!folds || element === null) {
+    if (!measured || element === null) {
       return undefined;
     }
 
@@ -245,7 +239,7 @@ export function Facts({ facts }: { readonly facts: readonly PageHeaderFact[] }) 
       fonts?.removeEventListener('loadingdone', again);
       observer?.disconnect();
     };
-  }, [folds, fit]);
+  }, [measured, fit]);
   // What has the focus of this line: a link, a Copy, the `+n` button. The menu of that button holds it on the button's behalf.
   const held = useRef<Element | null>(null);
   useLayoutEffect(() => {

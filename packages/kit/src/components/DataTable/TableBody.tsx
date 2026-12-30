@@ -151,20 +151,28 @@ export function TableBody<TRow>({
   // Keys are unique in a tree by contract; two that are not, under different parents, must still be two rows.
   const taken = nest === undefined ? undefined : new Set<string>();
 
-  const isChosen = (index: number) => {
+  // Only rows of one fill are one shape.
+  const fillOf = (index: number): 'full' | 'quiet' | undefined => {
     const id = rows[index]?.id;
-    return (
-      id !== undefined && id !== choice && (id === current || selection?.selected.has(id) === true)
-    );
-  };
-
-  const joinsOf = (index: number): Joins => {
-    if (!isChosen(index)) {
+    if (id === undefined) {
       return undefined;
     }
 
-    const before = isChosen(index - 1);
-    const after = isChosen(index + 1);
+    return id === choice || selection?.selected.has(id) === true
+      ? 'full'
+      : id === current
+        ? 'quiet'
+        : undefined;
+  };
+
+  const joinsOf = (index: number): Joins => {
+    const fill = fillOf(index);
+    if (fill === undefined) {
+      return undefined;
+    }
+
+    const before = fillOf(index - 1) === fill;
+    const after = fillOf(index + 1) === fill;
     return before ? (after ? 'both' : 'before') : after ? 'after' : undefined;
   };
 

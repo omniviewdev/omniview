@@ -788,9 +788,8 @@ describe('a nested table', () => {
     );
     const grid = screen.getByRole('treegrid', { name: 'Outline' });
 
-    expect([grid.getAttribute('aria-rowcount'), grid.getAttribute('aria-multiselectable')]).toEqual(
-      ['5', 'true'],
-    );
+    expect(grid.getAttribute('aria-rowcount')).toBe('5');
+    expect(screen.getByRole('checkbox', { name: 'Select flow', checked: true })).toBeDefined();
     expect(
       [...grid.querySelectorAll('tbody tr')].map((row) => [
         row.getAttribute('aria-rowindex'),
@@ -802,7 +801,7 @@ describe('a nested table', () => {
       ['2', '1', 'false', null],
       ['3', '2', null, 'true'],
       ['4', '1', 'false', null],
-      ['5', '2', 'true', null],
+      ['5', '2', 'false', null],
     ]);
     expect(grid.querySelector('tr[aria-busy]')!.textContent).toBe('Loading');
   });

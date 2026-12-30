@@ -66,7 +66,7 @@ const table = {
   rowMenu: 'row-menu',
   rowMenuLabel: (row) => `Actions for ${row.name}`,
   rowMenuKey: (row) => row.key,
-  rowMenuShown: 'near',
+  rowMenuShown: 'always',
   rowButtons: {
     items: [{ id: 'logs', label: 'Logs' }],
     rowName: (row) => row.name,

@@ -261,7 +261,7 @@ export function DataTable<TRow>({
   rowMenu,
   rowMenuKey,
   rowMenuLabel,
-  rowMenuShown,
+  rowMenuShown = 'near',
   rowButtons,
   pending = false,
   pendingRows,
@@ -895,7 +895,8 @@ export function DataTable<TRow>({
             : 'near'
           : undefined
       }
-      data-ov-menus={rowMenuShown === 'near' ? 'near' : undefined}
+      data-ov-menus={rowMenuShown === 'near' && rowMenuLabel !== undefined ? 'near' : undefined}
+      data-ov-ticked={(selection?.selected.size ?? 0) > 0 ? '' : undefined}
       style={{
         '--_max-height': maxHeight === undefined ? undefined : `${maxHeight}px`,
         '--_cover-start': coverStart === 0 ? undefined : `${coverStart}px`,
@@ -986,8 +987,7 @@ export function DataTable<TRow>({
           '--_pin-4': offset(4),
         }}
         role={nest === undefined ? 'grid' : 'treegrid'}
-        aria-label={nest === undefined ? undefined : label}
-        aria-multiselectable={hasSelection ? true : undefined}
+        aria-label={label}
         aria-rowcount={sorted.length + 1}
         data-ov-fits={(scrolled & 1) === 0 && width > 0 && plan.total <= width ? '' : undefined}
         data-ov-loading={placeholder ? '' : undefined}

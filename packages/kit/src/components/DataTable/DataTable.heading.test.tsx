@@ -298,7 +298,6 @@ describe('boxes and menus when they are needed', () => {
           select={{ boxes: 'near' }}
           rowMenu="menu"
           rowMenuLabel={(row) => `Actions for ${row.id}`}
-          rowMenuShown="near"
         />
       </MenuHost>,
     );
@@ -767,7 +766,7 @@ describe('a row that is brought into view', () => {
     Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
   });
 
-  it('works in a flat table, where a control of the row takes the focus', () => {
+  it('works in a flat table, where the row takes the focus, and not a control in it', () => {
     const handle = createRef<DataTableHandle>();
     render(
       <DataTable
@@ -782,7 +781,9 @@ describe('a row that is brought into view', () => {
       expect(handle.current!.reveal('r3000', { focus: true })).toBe(true);
     });
     fireEvent.scroll(screen.getByRole('region'));
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open r3000' }));
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Open r3000' }).closest('tr'),
+    );
   });
 });
 

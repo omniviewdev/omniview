@@ -263,8 +263,8 @@ function RowImpl<TRow>({
     </>
   );
   const group = start ? 'start' : undefined;
-  // What is ticked, or shown beside the table, stands back behind the row the person is at.
-  const chosen = choice ? '' : selected === true || current ? 'quiet' : undefined;
+  // What is shown beside the table stands back behind the row the person is at. What is ticked is chosen with it.
+  const chosen = choice === true || selected === true ? '' : current ? 'quiet' : undefined;
   // A flat row does not say where it stands (an undefined attribute is none).
   return menu === undefined ? (
     <tr
@@ -282,7 +282,7 @@ function RowImpl<TRow>({
       aria-setsize={setSize}
       aria-posinset={place}
       aria-expanded={expanded}
-      aria-selected={chosen !== undefined}
+      aria-selected={choice === true}
     >
       {cells}
     </tr>
@@ -302,7 +302,7 @@ function RowImpl<TRow>({
       aria-setsize={setSize}
       aria-posinset={place}
       aria-expanded={expanded}
-      aria-selected={chosen !== undefined}
+      aria-selected={choice === true}
       {...menuTrigger(menu, menuKey, 'context')}
       // The menu has one name, whichever way it is opened.
       data-ov-menu-label={menuLabel}

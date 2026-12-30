@@ -325,6 +325,11 @@
     flex: none;
   }
 
+  /* In a row the value stands on the line of the others, and the bar in the room under it. */
+  :where(td) .root[data-ov-value='above'] > .track {
+    margin-block-end: calc(-1 * var(--ov-spacing-4));
+  }
+
   /* The text is what is cut where the cell is too narrow: the clock of an old value stands after it, whole. */
   .figure {
     min-inline-size: 0;

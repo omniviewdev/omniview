@@ -67,7 +67,7 @@ describe('the current row', () => {
     expect(rowOf('r0').getAttribute('aria-selected')).toBe('false');
   });
 
-  it('is chosen beside what the checkboxes of a tree grid tick, which stands back', () => {
+  it('is chosen beside what the checkboxes of a tree grid tick: one fill, and only the current one is said to be selected', () => {
     render(
       <DataTable
         label="T"
@@ -81,8 +81,8 @@ describe('the current row', () => {
     );
     expect(rowOf('r1').getAttribute('data-ov-chosen')).toBe('');
     expect(rowOf('r1').getAttribute('aria-current')).toBe('true');
-    expect(rowOf('r0').getAttribute('data-ov-chosen')).toBe('quiet');
-    expect(rowOf('r0').getAttribute('aria-selected')).toBe('true');
+    expect(rowOf('r0').getAttribute('data-ov-chosen')).toBe('');
+    expect(rowOf('r0').getAttribute('aria-selected')).toBe('false');
   });
 
   it('draws only the row concerned when the first row is named and when the name is cleared', () => {

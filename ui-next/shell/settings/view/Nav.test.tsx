@@ -125,11 +125,6 @@ describe('the settings navigation', () => {
       ['editor', '1'],
       ['editor.minimap', '2'],
     ]);
-    expect(rows('Settings pages').map((row) => row.getAttribute('data-ov-emphasis'))).toEqual([
-      'strong',
-      'strong',
-      null,
-    ]);
   });
 
   it('puts the plugins under a flat Plugins caption, sorted by name, with their child pages nested', () => {

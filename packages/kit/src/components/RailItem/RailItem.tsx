@@ -92,6 +92,7 @@ export function RailItem({
       className={styles.root}
       aria-label={name}
       aria-current={current === true ? 'true' : undefined}
+      data-ov-chosen={current === true ? 'quiet' : undefined}
       aria-haspopup={hasPopup}
       onClick={onClick}
       onPointerOver={onPointerOver}

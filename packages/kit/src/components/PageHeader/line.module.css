@@ -60,12 +60,6 @@
     display: none;
   }
 
-  /* Every fact is seen: each gives way a little, and with less room all of them are under the line. */
-  .facts [data-ov-fact]:not([data-ov-link]) {
-    flex: 0 1 auto;
-    min-width: 3ch;
-  }
-
   .end {
     flex: none;
     margin-inline-start: auto;

@@ -33,7 +33,8 @@ function leaves(room: number) {
     new DOMRect(),
   ] as unknown as DOMRectList);
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-    return new DOMRect(0, 0, this.getAttribute('data-ov-line-seat') === 'facts' ? room : 0, 20);
+    const width = this.getAttribute('data-ov-line-seat') === 'facts' ? room : 0;
+    return new DOMRect(0, 0, this.hasAttribute('data-ov-fact') ? 90 : width, 20);
   });
 }
 
@@ -341,6 +342,20 @@ describe('the seats of a frame', () => {
     render(under(object(facts)));
     expect(part('page-line').contains(screen.getByText('i-0204'))).toBe(false);
     expect(part('lead').contains(screen.getByText('i-0204'))).toBe(true);
+  });
+
+  it('put the facts under the line, all of them, where one would be cut to nothing', () => {
+    leaves(210);
+    const facts = ['platform', 'lau3-look-control-plane', 'i-0204'];
+    render(
+      under(
+        object({ facts: facts.map((text) => ({ text, copy: { label: text, onCopy: noop } })) }),
+      ),
+    );
+    for (const text of facts) {
+      expect(part('page-line').contains(screen.getByText(text))).toBe(false);
+      expect(part('lead').contains(screen.getByText(text))).toBe(true);
+    }
   });
 
   it('are of the page around the header: a hidden page writes into none of the one on screen', () => {

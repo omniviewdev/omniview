@@ -115,9 +115,9 @@
     color: var(--ov-icon);
   }
 
-  /* The title of the tab being dragged is muted on the text each `Text` draws, since a `Text` sets its own colour. */
-  .item[data-dragging] .title * {
-    color: var(--ov-fg-muted);
+  /* The title of the tab being dragged steps back as one: a color would also paint what a cut name keeps unseen. */
+  .item[data-dragging] .title {
+    opacity: 0.7;
   }
 
   /* The button fills the face and its text stays clear of the close control. The mock rings it inside its face, 1 px in from the edge. */

@@ -70,7 +70,6 @@ export const ACCENTS = {
   'src/components/PagedPicker/PagedPicker.module.css': 2,
   'src/components/PaneStack/PaneStack.module.css': 1,
   'src/components/ProgressBar/ProgressBar.module.css': 2,
-  'src/components/RailItem/RailItem.module.css': 1,
   'src/components/SettingsRow/SettingsRow.module.css': 1,
   'src/components/Slider/Slider.module.css': 1,
   'src/components/Sortable/Sortable.module.css': 1,

@@ -51,7 +51,8 @@
     background-color: var(--ov-hover);
   }
 
-  .row[data-ov-chosen] {
+  /* The switch stands on the same fill: the frame is what is chosen. */
+  .frame[data-ov-chosen] > .row {
     background-color: var(--ov-chosen-fill);
     background-image: var(--_ov-selection-indicator, none);
   }

@@ -162,22 +162,16 @@ describe('the badge of a tool tab (ch16 S114: a count on a tab is allowed)', () 
     expect(within(found).queryByText(/\d/)).toBeNull();
   });
 
-  it('keeps the room of a count on the tab of a tool that counts, whatever it counts, and on no other', () => {
+  it('takes room for a count only while there is one, and says a hundred as 99+', () => {
     const source = badges();
     mount({ badges: source.source });
-    const room = () => tab(/^Problems/).querySelector('[data-shell-part="toolCount"]');
-    const kept = room();
-    expect(kept).toBeEmptyDOMElement();
-    expect(tab('Activity').querySelector('[data-shell-part="toolCount"]')).toBeNull();
+    const badge = () => tab(/^Problems/).querySelector('[data-shell-part="toolBadge"]');
+    expect(badge()).toBeNull();
     source.set({ problems: { kind: 'count', count: 99, label: '99 problems' } });
-    expect(room()).toBe(kept);
-    expect(kept).toHaveTextContent('99');
+    expect(badge()).toHaveTextContent('99');
     source.set({ problems: { kind: 'count', count: 100, label: '100 problems' } });
-    expect(kept).toHaveTextContent('99+');
+    expect(badge()).toHaveTextContent('99+');
     expect(tab('Problems 100 problems')).toBeInTheDocument();
-    source.set({ problems: { kind: 'dot', tone: 'quiet', label: 'not everything read' } });
-    expect(room()).toBe(kept);
-    expect(kept).toBeEmptyDOMElement();
   });
 
   it('says quietly that not everything is read, beside the number and alone', () => {
@@ -201,14 +195,15 @@ describe('the badge of a tool tab (ch16 S114: a count on a tab is allowed)', () 
       ['count', 'error'],
       ['dot', 'quiet'],
     ]);
-    expect(found).toHaveAttribute('data-ov-tip', 'Not everything read');
+    expect(found).toHaveAttribute('data-ov-tip', 'Problems\nNot everything read');
     source.set({ problems: { kind: 'dot', tone: 'quiet', label: 'not everything read' } });
     expect(tab('Problems, not everything read')).toHaveAttribute(
       'data-ov-tip',
-      'Not everything read',
+      'Problems\nNot everything read',
     );
     source.set({ problems: { kind: 'count', count: 5, label: '5 problems' } });
-    expect(tab('Problems 5 problems')).not.toHaveAttribute('data-ov-tip');
+    // The word is not drawn where the bar has no room for it.
+    expect(tab('Problems 5 problems')).toHaveAttribute('data-ov-tip', 'Problems');
   });
 
   it('follows the host while the panel is on screen: it appears, changes and goes, and a tab that has none is named by its words alone', () => {

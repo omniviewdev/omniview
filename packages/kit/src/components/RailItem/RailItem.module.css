@@ -12,29 +12,20 @@
     margin: 0;
     padding: 0;
     border: 0;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
     background-color: transparent;
     color: var(--ov-icon);
     cursor: default;
     touch-action: none;
   }
 
-  /* Keep the current item transparent even under the pointer. */
-  .root:hover {
+  .root:not([data-ov-chosen]):hover {
     background-color: var(--ov-hover);
   }
 
-  .root[aria-current='true'] {
-    background-color: transparent;
-  }
-
-  .root[aria-current='true']::before {
-    position: absolute;
-    inset-block: 0;
-    inset-inline-start: 0;
-    width: 2px;
-    background-color: var(--ov-accent);
-    content: '';
+  .root[data-ov-chosen] {
+    background-color: var(--ov-chosen-fill);
+    background-image: var(--_ov-selection-indicator, none);
   }
 
   .root:focus-visible {
