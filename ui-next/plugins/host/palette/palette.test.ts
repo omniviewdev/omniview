@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { isIconName } from '@omniviewdev/kit';
 import type { AccessRoute, ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ZOOM_COMMANDS } from '../../../TextZoom';
 import {
   createPanelStore,
@@ -36,6 +36,7 @@ import type {
 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, widgetPage } from '../../testing';
 import { memoryBindings } from '../../../shell/chords/testing';
+import { loadAsking } from '../actions/dialogPart';
 import { createActionRunner } from '../actions/run';
 import { createActionStore } from '../actions/store';
 import type { ActionItemV1, ActionTargetV1 } from '../actions/types';
@@ -889,6 +890,11 @@ function stripOf(w: World): string[] {
     return `${route.plugin}/${route.contribution}`;
   });
 }
+
+// The runner's part of a question is there before a test waits for one: on a busy machine it takes longer to load than `waitFor` waits.
+beforeAll(async () => {
+  await loadAsking();
+});
 
 beforeEach(() => {
   vi.useFakeTimers();
