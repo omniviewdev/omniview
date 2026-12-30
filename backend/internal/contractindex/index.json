@@ -2630,13 +2630,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 89,
+      "revision": 90,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:e062b220a39f737e9edc73b34277eaceb256897ce276c07d1316779fa31bf20a",
+      "digest": "sha256:089b7b37b4ab5935fc4d8be849a9ed1cf9788b6e261ffaeb24722ed2a5c16884",
       "items": [
         {
           "key": "export:AccessChip",
@@ -6063,6 +6063,10 @@
           "since": 0
         },
         {
+          "key": "export:TimeTextStyle",
+          "since": 90
+        },
+        {
           "key": "export:TimeTicks",
           "since": 0
         },
@@ -6589,6 +6593,10 @@
         {
           "key": "export:splitMatchedText",
           "since": 0
+        },
+        {
+          "key": "export:timeText",
+          "since": 90
         },
         {
           "key": "export:tip",

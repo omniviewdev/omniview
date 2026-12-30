@@ -1610,7 +1610,7 @@ export type FacetVisual = (Pick<KindTileProps, 'icon' | 'tone'> & {
 }) | StatusIndicator;
 
 // @public
-export function fadeOut(layer: HTMLElement, parent?: Element | null): void;
+export function fadeOut(layer: HTMLElement): void;
 
 // @public
 export function Field(input: FieldProps): JSX.Element;
