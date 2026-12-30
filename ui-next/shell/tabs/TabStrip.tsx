@@ -165,6 +165,9 @@ export function TabStrip({ prefix, panelId, onNewTab }: TabStripProps) {
       <div
         ref={ref}
         className={styles.scroller}
+        // Its end goes with what stands after it.
+        data-slide="scroller"
+        data-slide-part="body"
         role={ids.length === 0 ? undefined : 'tablist'}
         aria-label={ids.length === 0 ? undefined : 'Open tabs'}
         {...handlers}

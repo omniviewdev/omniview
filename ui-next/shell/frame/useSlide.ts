@@ -30,6 +30,13 @@ export function drawnBy(element: Element): { readonly by: number; readonly scale
   return { by: m41, scale: m11 };
 }
 
+/** How much of its end a thing does not show now. */
+function hiddenOf(element: Element, rtl: boolean): number {
+  const sides = /^inset\(([^)]*)\)/.exec(getComputedStyle(element).clipPath)?.[1].split(' ') ?? [];
+  const end = rtl ? (sides[3] ?? sides[1]) : sides[1];
+  return Math.max(0, Number.parseFloat(end ?? sides[0] ?? '') || 0);
+}
+
 /** How far around a thing its shadow, its ring and its feet reach. */
 const AROUND = '-32px';
 
@@ -133,7 +140,9 @@ export function useSlide(
             ? width + drawnBy(end[0]).by * (rtl ? -1 : 1)
             : ground.length > 0
               ? width * drawnBy(ground[0]).scale
-              : width;
+              : body.length > 0
+                ? width - hiddenOf(body[0], rtl)
+                : width;
         return {
           item,
           ground,
@@ -141,11 +150,17 @@ export function useSlide(
           body,
           now,
           was: was && { start: was.start + shift, width: drawn(was.width) },
-          within: item.parentElement?.closest(selector) != null,
+          // One that comes with the whole of what it stands in is seen as far as that is.
+          joins: items.some(
+            (other) =>
+              other !== item &&
+              other.parentElement === item.parentElement &&
+              last.at.has(nameOf(other) ?? ''),
+          ),
           gap: Number.parseFloat(getComputedStyle(item.parentElement ?? item).columnGap) || 0,
         };
       });
-      for (const { item, ground, end, body, now, was, within, gap } of moves) {
+      for (const { item, ground, end, body, now, was, joins, gap } of moves) {
         for (const one of new Set([item, ...ground, ...end, ...body])) {
           for (const animation of one.getAnimations()) {
             if (animation.id === 'slide') {
@@ -169,8 +184,8 @@ export function useSlide(
             ? `inset(${AROUND} ${over} ${AROUND} ${String(short)}px)`
             : `inset(${AROUND} ${String(short)}px ${AROUND} ${over})`;
         if (was === undefined) {
-          // It opens as its room does. One that stands in another is seen as far as that one is.
-          if (!within) {
+          // It opens as its room does.
+          if (joins) {
             play([item], [{ clipPath: seen(now.width) }, { clipPath: seen(-gap) }]);
           }
 

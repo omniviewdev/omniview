@@ -57,6 +57,9 @@ const record = (ms) => {
       }
 
       at.new = document.querySelector('[data-slide="new"]').getBoundingClientRect().left;
+      const row = document.querySelector('[data-slide="scroller"]');
+      const cut = /^inset\(\S+ (-?[\d.]+)px/.exec(getComputedStyle(row).clipPath);
+      at.edge = row.getBoundingClientRect().right - Math.max(0, Number(cut?.[1] ?? 0));
       frames.push({ time: now - start, at });
       if (now - start < ms) requestAnimationFrame(after);
       else done(frames);
@@ -108,6 +111,11 @@ function faults(frames) {
     }
   }
 
+  const over = frames.find(({ at }) => at.edge > at.new + 1);
+  if (over)
+    found.push(
+      `the row reaches ${(over.at.edge - over.at.new).toFixed(0)} px under the new-tab control`,
+    );
   const [first] = shares.keys();
   for (const [name, share] of shares) {
     const apart = Math.max(...share.map((value, at) => Math.abs(value - shares.get(first)[at])));
