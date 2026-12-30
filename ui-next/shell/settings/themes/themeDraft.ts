@@ -93,7 +93,9 @@ export function newFamily(
     ...((system || base.owner.kind === 'user') && {
       // The colors that a family may name: those of a connection's tile are the same in every theme.
       colors: Object.fromEntries(
-        Object.entries(base.colors).filter(([role]) => isThemeColorRole(role)),
+        (Object.keys(base.colors) as ColorRole[])
+          .filter((role) => isThemeColorRole(role))
+          .map((role) => [role, base.colors[role]]),
       ),
       syntaxStyle: base.syntaxStyle,
       presets: base.presets,
