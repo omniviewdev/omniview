@@ -1,12 +1,12 @@
 import { useLayoutEffect, useState, type RefObject } from 'react';
-import { drawnBy } from './frame/useSlide';
+import { drawnBy, slides } from './frame/useSlide';
 import type { TabLabels } from './labels';
 import { revealCurrent } from './tablist';
 
-/** The width that what is in a strip takes. What it could scroll says it, but for a while in which a face slides: one that is drawn where it does not stand counts there too, so then the widths are added up. */
+/** The width that what is in a strip takes. What it could scroll says it, but for a while in which a face slides: one that is drawn where it does not stand counts there too, and a strip that is on its way itself counts without the room at its end. So then the widths are added up. */
 function needed(scroller: HTMLElement): number {
   const faces = [...scroller.children];
-  if (faces.every((face) => drawnBy(face).by === 0)) {
+  if (faces.every((face) => drawnBy(face).by === 0) && !slides(scroller)) {
     return scroller.scrollWidth;
   }
 

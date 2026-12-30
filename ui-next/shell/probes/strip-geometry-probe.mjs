@@ -10,6 +10,7 @@
 //   home     Escape brings all back, and a drop leaves the tab where it was let go
 //   motion   whichever tab closes, opens or is pinned, all that moves starts and ends in the same frames and goes the same curve: never back, and with no step above what the curve allows; a second close goes on from where things are drawn
 //   rest     while the pointer rests on the strip the next cross comes under it, and the widths settle in one motion once it leaves; with less motion all is there at once
+//   still    at no width of the window does anything slide after it, or come and go
 //   away     a press on the page, on the title bar, on what moves the window or on another control closes the list of the header cell, and so do Escape and the window's blur; a press on a control does what the control does
 // NEGATIVE_CONTROL=no-room takes the room between the tabs; `copy` makes the tab narrower while it is dragged; `two-speeds` moves the new-tab control at a pace of its own.
 import { launch } from '../../../packages/kit/probes/probe-lib.mjs';
@@ -21,7 +22,7 @@ const CONTROLS = {
   copy: '[data-dragging] { inline-size: 90px !important; min-inline-size: 0 !important; }',
 };
 CONTROLS['two-speeds'] =
-  '[data-slide="new"] { translate: var(--_late, 0); transition: translate 400ms linear; } [role="tablist"]:has(> :nth-child(5):last-child) + [data-slide="new"] { --_late: 9px; }';
+  '[data-slide="new"] { translate: var(--_late, 0); transition: translate 400ms linear; } [role="tablist"]:has(> :nth-child(3):last-child) + [data-slide="new"] { --_late: 9px; }';
 const control = process.env.NEGATIVE_CONTROL;
 if (control && !Object.hasOwn(CONTROLS, control)) throw new Error(`Unknown control ${control}`);
 const TAB = '[data-shell-part="tab"]';
@@ -482,6 +483,19 @@ for (const engine of engines) {
     }
 
     await shell.close();
+
+    // Another width of the window: all of it is there at once, and stays.
+    const sized = await open('tabs=5');
+    for (let width = 1100; width >= 860; width -= 10) {
+      await sized.setViewportSize({ width, height: 600 });
+      await sized.waitForTimeout(60);
+      const slid = await sized.evaluate(
+        () => document.getAnimations().filter(({ id }) => id === 'slide').length,
+      );
+      if (slid > 0) say('still', `at ${width} px`, `${slid} things slide after the window's width`);
+    }
+
+    await sized.close();
 
     // The other lists of the two rows, by the same ways.
     const rows = await open('tabs=30');

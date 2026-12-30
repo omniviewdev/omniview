@@ -30,6 +30,14 @@ export function drawnBy(element: Element): { readonly by: number; readonly scale
   return { by: m41, scale: m11 };
 }
 
+/** Whether a thing is on its way. */
+export function slides(element: Element): boolean {
+  return (
+    typeof element.getAnimations === 'function' &&
+    element.getAnimations().some(({ id }) => id === 'slide')
+  );
+}
+
 /** How much of its end a thing does not show now. */
 function hiddenOf(element: Element, rtl: boolean): number {
   const sides = /^inset\(([^)]*)\)/.exec(getComputedStyle(element).clipPath)?.[1].split(' ') ?? [];
@@ -63,6 +71,7 @@ export function useSlide(
   row: RefObject<HTMLElement | null>,
   { items: selector, nameOf, arrangement, group = '' }: Slide,
 ): void {
+  const resized = useRef(Number.NEGATIVE_INFINITY);
   const before = useRef<{
     readonly of: string;
     readonly group: string;
@@ -122,7 +131,13 @@ export function useSlide(
 
       const rtl = getComputedStyle(items[0]).direction === 'rtl';
       const { duration, easing } = motionOf(items[0]);
-      const still = last.group !== group || last.window !== window.innerWidth || duration === 0;
+      // What follows from another width of the window, a frame or two later, is there at once like the rest of it.
+      if (last.window !== window.innerWidth) {
+        resized.current = performance.now();
+      }
+
+      const still =
+        last.group !== group || duration === 0 || performance.now() - resized.current < duration;
       // All of it is read before any of it is moved.
       const moves = items.map((item) => {
         const name = nameOf(item) ?? '';
