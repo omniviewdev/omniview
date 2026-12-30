@@ -13248,7 +13248,7 @@ async function settingsTruth(c) {
     `${engine}: and the draft's row says nothing of a change elsewhere: the setting that changed is another`,
   );
   // The lane is there to be read: it says a change of this very setting, so that its silence above is no lane that is missing.
-  const elsewhere = '/bin/seam-elsewhere';
+  const elsewhere = had === '/bin/sh' ? '/bin/bash' : '/bin/sh'; // The host takes only a shell that is there.
   await c.commit({ 'terminal.defaultShell': elsewhere });
   assert.ok(
     await c.until(5000, async () =>
