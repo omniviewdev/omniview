@@ -45,7 +45,7 @@ func (s EndScope) covers(plugin, connection string) bool {
 // that declares neither the host cannot tell.
 type stoppableRun struct {
 	plugin, connection, label string
-	// owner is the plugin whose connection it is, for a run on a borrowed one: the end of either plugin's connection cuts it off.
+	// owner is the plugin whose connection it is, for a run on a borrowed one: the end of that connection cuts it off, and the end of either plugin's process.
 	owner string
 	// where names the connection for a person.
 	where     string
@@ -58,7 +58,13 @@ type stoppableRun struct {
 }
 
 func (s EndScope) cuts(run *stoppableRun) bool {
-	return s.covers(run.plugin, run.connection) || run.owner != "" && s.covers(run.owner, run.connection)
+	return s.reaches(run.plugin, run.owner, run.connection)
+}
+
+// reaches says whether the end reaches a run of a plugin on a connection of owner, or on its own with none. The id of a connection is its owner's:
+// the running plugin may have another connection of the same id, whose end is not this one's. The end of either process reaches the run.
+func (s EndScope) reaches(plugin, owner, connection string) bool {
+	return s.covers(cmp.Or(owner, plugin), connection) || s.ConnectionID == "" && s.covers(plugin, connection)
 }
 
 // endHold admits no run in its scope. It is decided once the person allowed the end, and settled once its operations were waited for.
@@ -134,7 +140,7 @@ func (r *Runs) track(reservation *actionReservation, run *stoppableRun) error {
 // endingLocked refuses a run in a scope that ends. owner is the plugin whose connection the run borrows, or none.
 func (r *Runs) endingLocked(plugin, owner, connection string) error {
 	for hold := range r.ending {
-		if hold.scope.covers(plugin, connection) || owner != "" && hold.scope.covers(owner, connection) {
+		if hold.scope.reaches(plugin, owner, connection) {
 			return resourcev2.NewError(apperror.CodeEnding, "Nothing was started: what it runs on is being stopped or updated. Try again.")
 		}
 	}

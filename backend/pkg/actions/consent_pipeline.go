@@ -937,7 +937,11 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 	if err := recheckActionPolicy(ctx); err != nil {
 		return nil, nil, nil, err
 	}
-	if err := h.runs.refuses(target.Provider, "", target.Connection); err != nil {
+	owner := ""
+	if lent := loanOf(ctx); lent != nil {
+		owner = lent.record.owner
+	}
+	if err := h.runs.refuses(target.Provider, owner, target.Connection); err != nil {
 		return nil, nil, nil, err
 	}
 	recorder, ok := h.recorder.(batchRecorder)

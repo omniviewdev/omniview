@@ -158,7 +158,7 @@ func (h *Hub) RunPlanned(
 	if request.Principal().Kind() != invocation.KindWindow {
 		return outcome, errBorrowedCaller
 	}
-	if err = h.runs.refuses(consumer, "", input.Route.Connection); err != nil {
+	if err = h.runs.refuses(consumer, ownerOf(input.ExpectedDescriptor), input.Route.Connection); err != nil {
 		return outcome, err
 	}
 	// No yes comes with a call that plans: what a form's button or a window's dialog said yes to is not the list that the
