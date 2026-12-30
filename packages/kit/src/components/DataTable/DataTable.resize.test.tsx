@@ -1151,7 +1151,7 @@ describe('the identity column', () => {
 describe('a table whose identity is its only text column', () => {
   const lone: ReadonlyArray<DataTableColumn<Item>> = [name, count, note, actions];
 
-  it('still fills its container after the first drag narrows the identity: the last column the person did not size takes the room, during the drag and after the commit', () => {
+  it('still fills its container after the first drag narrows the identity: the column between takes the room, and the last goes on ending the row, during the drag and after the commit', () => {
     const table = mount({ columns: lone });
     const start = drawn(table.container);
     expect(sum(start)).toBe(1117);
@@ -1161,7 +1161,7 @@ describe('a table whose identity is its only text column', () => {
     press(handle, 600);
     moveTo(handle, 300);
     const during = shown(table.container);
-    expect(during).toEqual([(start[0] ?? 0) - 300, 72, (start[2] ?? 0) + 300, 40]);
+    expect(during).toEqual([(start[0] ?? 0) - 300, (start[1] ?? 0) + 300, start[2], 40]);
     expect(sum(during)).toBe(1117);
     expect(tableOf(table.container).hasAttribute('data-ov-drag-overflow')).toBe(false);
     release(handle, 300);
@@ -1225,10 +1225,10 @@ describe('the identity column, with a column before it that narrowing it would p
     moveTo(handle, 580);
     expect(shown(table.container)[NAME]).toBe(380);
     moveTo(handle, -400);
-    // Half of 900 px holds the selection column, the 60 px column and the identity down to 361 px.
-    expect(shown(table.container)[NAME]).toBe(361);
+    // Half of 900 px holds the selection column, the column before the identity, which has its share of the room, and the identity down to 324 px.
+    expect(shown(table.container)[NAME]).toBe(324);
     release(handle, -400);
-    expect(table.changes.map(widthsOf)).toEqual([{ name: 361 }]);
+    expect(table.changes.map(widthsOf)).toEqual([{ name: 324 }]);
     expect(pinsOf(table.container).slice(0, 4)).toEqual(['0', null, '2', null]);
   });
 });
