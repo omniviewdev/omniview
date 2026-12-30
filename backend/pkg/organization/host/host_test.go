@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -145,11 +146,15 @@ type savedData struct {
 	mu     sync.Mutex
 	values map[string]any
 	failed map[string]bool
+	reads  int
 }
 
 func (s *savedData) GetSnapshot(_, key string) (data.Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if key == "identities.v1" {
+		s.reads++
+	}
 	if s.failed[key] {
 		return data.Snapshot{}, os.ErrPermission
 	}
@@ -187,25 +192,49 @@ func TestHomeFollowsWhatTheKubernetesPluginSaves(t *testing.T) {
 }
 
 func TestAReadThatFailedIsMadeAgainAndLosesNoMark(t *testing.T) {
-	service := Open(t.TempDir(), "stable", nil, Names{}, logging.NewNop())
-	require.NotNil(t, service)
-	defer service.Close()
-	saved := &savedData{values: map[string]any{
-		"identities.v1": map[string]any{"version": 1.0, "entries": map[string]any{"a": map[string]any{"environment": "production"}}},
-	}, failed: map[string]bool{}}
-	kept := NewKept(service, logging.NewNop())
-	kept.pause = 10 * time.Millisecond
-	kept.ReadFrom(saved)
-	says := func() organization.KeptWord { return *service.Card("kubernetes", "a").Says }
-	require.Equal(t, "Production", says().Word)
+	synctest.Test(t, func(t *testing.T) {
+		service := Open(t.TempDir(), "stable", nil, Names{}, logging.NewNop())
+		require.NotNil(t, service)
+		defer service.Close()
+		saved := &savedData{values: map[string]any{
+			"identities.v1": map[string]any{"version": 1.0, "entries": map[string]any{"a": map[string]any{"environment": "production"}}},
+		}, failed: map[string]bool{}}
+		kept := NewKept(service, logging.NewNop())
+		kept.ReadFrom(saved)
+		says := func() organization.KeptWord { return *service.Card("kubernetes", "a").Says }
+		reads := func(after time.Duration) int {
+			was := saved.count()
+			time.Sleep(after)
+			synctest.Wait()
+			return saved.count() - was
+		}
+		require.Equal(t, "Production", says().Word)
+		assert.Zero(t, reads(time.Hour), "a good read is the last one")
 
-	saved.fail("identities.v1", true)
-	kept.Changed(data.Changed{PluginID: "kubernetes", Key: "folders.v1"})
-	assert.Equal(t, "Production", says().Word)
-	assert.True(t, says().Unread)
-	saved.fail("identities.v1", false)
-	assert.Eventually(t, func() bool { return !says().Unread }, 5*time.Second, 5*time.Millisecond, "nobody writes, and it is read again")
-	assert.Equal(t, "Production", says().Word)
+		saved.fail("identities.v1", true)
+		started := time.Now()
+		kept.Changed(data.Changed{PluginID: "kubernetes", Key: "folders.v1"})
+		assert.Equal(t, "Production", says().Word)
+		assert.True(t, says().Unread)
+		for _, seconds := range []int{10, 40, 100, 400, 700, 1000} { // 10, 30 and 60 seconds, and then five minutes each time.
+			at := time.Duration(seconds) * time.Second
+			assert.Zero(t, reads(time.Until(started.Add(at-time.Second))), "nothing before %s", at)
+			assert.Equal(t, 1, reads(2*time.Second), "once at %s", at)
+		}
+
+		saved.fail("identities.v1", false)
+		assert.Equal(t, 1, reads(time.Hour), "nobody writes, and it is read again")
+		assert.Equal(t, "Production", says().Word)
+		assert.False(t, says().Unread)
+
+		saved.fail("identities.v1", true)
+		kept.read("kubernetes")
+		time.Sleep(9 * time.Second)
+		kept.read("kubernetes")
+		assert.Equal(t, 1, reads(2*time.Second), "the pauses begin anew, and a change in between puts none off")
+		service.Close()
+		assert.Zero(t, reads(time.Hour), "nothing reads for a service that is closed")
+	})
 }
 
 func TestACardThatCannotBeReadIsNotShownAsUnmarked(t *testing.T) {
@@ -232,6 +261,12 @@ func TestACardThatCannotBeReadIsNotShownAsUnmarked(t *testing.T) {
 		assert.Equal(t, organization.KeptWord{Word: "edge", Unread: true}, says(both, "b"), "with a word that no card has any more")
 	}
 	assert.Equal(t, organization.KeptWord{}, says(map[string]any{"a": map[string]any{}}, "a"), "a good read that has none takes it away")
+}
+
+func (s *savedData) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reads
 }
 
 func (s *savedData) fail(key string, failed bool) {

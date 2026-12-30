@@ -526,7 +526,8 @@ export const LIMITS = Object.freeze({
   sections: 200,
   id: 256,
   label: 120,
-  help: 400,
+  /** A description. The host's own fit (`internal/settings/text_limits_test.go`): what is over is cut. */
+  help: 800,
   hint: 160,
   /** A message of the lane (S127). */
   message: 80,

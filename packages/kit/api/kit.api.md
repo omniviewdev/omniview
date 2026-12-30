@@ -1358,6 +1358,17 @@ export type DividerProps = {
 } & DataAttributes;
 
 // @public
+export function DocumentLayout(input: DocumentLayoutProps): JSX.Element;
+
+// @public (undocumented)
+export type DocumentLayoutProps = {
+    readonly label: string;
+    readonly outline: MarkdownOutline;
+    readonly facts?: ((isRoomy: boolean) => ReactNode) | undefined;
+    readonly children: ReactNode;
+} & DataAttributes;
+
+// @public
 export function Donut(input: DonutProps): JSX.Element;
 
 // @public (undocumented)
@@ -4138,6 +4149,15 @@ export function observedBandsOf(input: {
     readonly recordStart: bigint | undefined;
     readonly kindName: (type: string) => string;
 }): readonly TimeBand[] | undefined;
+
+// @public
+export function Outline(input: OutlineProps): JSX.Element | null;
+
+// @public (undocumented)
+export type OutlineProps = {
+    readonly outline: MarkdownOutline;
+    readonly label?: string | undefined;
+} & DataAttributes;
 
 // @public
 export function PagedPicker(props: PagedPickerProps): JSX.Element;

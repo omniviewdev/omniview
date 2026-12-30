@@ -19,7 +19,7 @@ export function Plate({ environment }: { readonly environment: Environment | und
     <span
       className={styles.plate}
       data-shell-part="plate"
-      data-production={environment.doubt !== 'unread' && isProduction(environment) ? '' : undefined}
+      data-production={isProduction(environment) ? '' : undefined}
       {...(environment.doubt === undefined
         ? {}
         : tip(environment.doubt === 'unread' ? UNREAD : DOUBT))}

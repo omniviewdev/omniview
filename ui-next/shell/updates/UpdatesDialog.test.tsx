@@ -100,6 +100,8 @@ describe('the Software update dialog', () => {
       (subject) => ({ sha: subject, subject }),
     );
     const { user } = await mount(fakeHost(available({ changes })));
+    // The commits are listed once the release notes were asked for and there are none.
+    await screen.findByText('feat: a');
     const listed = () =>
       within(screen.getByRole('region', { name: 'What’s new' }))
         .getAllByRole('listitem')
@@ -112,7 +114,7 @@ describe('the Software update dialog', () => {
 
   it('lists the changes as they are when none is one a person can notice', async () => {
     await mount(fakeHost(available({ changes: [{ sha: 'a', subject: 'ci: a' }] })));
-    expect(screen.getByRole('listitem')).toHaveTextContent('ci: a');
+    expect(await screen.findByRole('listitem')).toHaveTextContent('ci: a');
     expect(screen.queryByRole('button', { name: /^Show all/ })).toBeNull();
   });
 
