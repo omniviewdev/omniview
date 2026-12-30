@@ -585,6 +585,8 @@ export function createActionStore(
         if (attempt !== 0 || parseAppError(error).code !== 'RESET_REQUIRED') {
           if (liveCatalog(observation) === entry) {
             failedDiscovery.add(observation);
+            // Whoever waits for the list is told that it is not coming.
+            publish();
           }
 
           return;

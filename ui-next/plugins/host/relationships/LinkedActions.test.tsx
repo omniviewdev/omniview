@@ -7,7 +7,7 @@ import type {
   GraphNode,
   GraphVia,
 } from '@omniviewdev/runtime/models';
-import type { DataState } from '@omniviewdev/runtime/ui/v2';
+import type { ActionDescriptor, DataState } from '@omniviewdev/runtime/ui/v2';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -571,6 +571,45 @@ describe('what a menu reads', () => {
       expect(world.opens).toEqual([]);
     },
   );
+
+  /** The window's own store, whose list of actions is answered when the test says so. */
+  const late = () => {
+    const list = Promise.withResolvers<readonly ActionDescriptor[]>();
+    return { list, store: createActionStore(async () => list.promise) };
+  };
+
+  it('offers the actions that are listed after the kind is known', async () => {
+    const { list, store } = late();
+    const { user } = await open(one, { store });
+    await press(user);
+    expectSaid('Reading…');
+
+    list.resolve([
+      {
+        id: 'restart',
+        label: 'Restart',
+        description: '',
+        icon: '',
+        scope: 'instance',
+        effect: 'write',
+        streaming: false,
+      },
+    ]);
+    await flush();
+
+    expect(offers('Restart')).toBe(true);
+  });
+
+  it('says so when the list of actions cannot be read', async () => {
+    const { list, store } = late();
+    const { user } = await open(one, { store });
+    await press(user);
+
+    list.reject(new Error('no answer'));
+    await flush();
+
+    expectSaid('The actions of this resource could not be read.');
+  });
 
   it('is still reading while the connection is being checked', async () => {
     world.readiness = { phase: 'checking' };
