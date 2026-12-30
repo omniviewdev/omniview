@@ -15,6 +15,9 @@ import './problems/ProblemsTool';
 import '../../shell/panel/operations/OperationsBody';
 import type { Row } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import { NO_ROUTE } from './pages/route';
+// Parts the window reads for later, which no test here waits for. Read first, so that the file does not end in the middle of one.
+import './pages/Held';
+import './schemaPages/list';
 
 // Choosing a row of the Problems tool through the real window (PT1; CodeRabbit on #706, `panelTools.ts` `subjectOpener`): the host, the shell, the panel, the connection store and its actions, the toast layer and the notices
 // model, over an invented plugin (Acme). A row that names a connection keeps its Open button while the window still lists the connection, and the window lists what the host last said: a plugin that stopped since is not ready,
