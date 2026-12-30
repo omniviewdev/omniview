@@ -122,12 +122,14 @@ describe('Tabs', () => {
       expect(container.querySelector('[title]')).toBeNull();
     });
 
-    it('derives its ids from the base id: the tab is <id>-tab-<tab id>, and it controls the one panel <id>-panel', () => {
+    it('derives its ids from the base id: the tab is <id>-tab-<tab id>, and the selected one alone controls the one panel <id>-panel (WebKit calls every tab selected whose panel has the focus)', () => {
       render(<Harness />);
       expect(tab('Overview').id).toBe('detail-tab-overview');
       expect(tab('Items 3').id).toBe('detail-tab-items');
       for (const face of screen.getAllByRole('tab')) {
-        expect(face.getAttribute('aria-controls')).toBe('detail-panel');
+        expect(face.getAttribute('aria-controls')).toBe(
+          face.getAttribute('aria-selected') === 'true' ? 'detail-panel' : null,
+        );
       }
 
       const panel = screen.getByRole('tabpanel');
@@ -820,7 +822,9 @@ describe('Tabs examples: the a11y matrix', () => {
       expect(panel.tabIndex).toBe(0);
       for (const face of faces) {
         expect(face.id).toMatch(new RegExp(`^${row.id}-tab-`));
-        expect(face.getAttribute('aria-controls')).toBe(panel.id);
+        expect(face.getAttribute('aria-controls')).toBe(
+          face.getAttribute('aria-selected') === 'true' ? panel.id : null,
+        );
         expect(document.getElementById(face.id)).toBe(face);
       }
 
