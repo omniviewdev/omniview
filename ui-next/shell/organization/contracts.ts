@@ -67,7 +67,11 @@ export type Cards = {
   readonly saved: (card: SavedCard) => void;
   readonly unsaved: (card: UnsavedCard) => void;
   /** Whether it was done. Why not is in a notice. */
-  readonly favourite: (plugin: string, key: string, on: boolean) => Promise<boolean>;
+  readonly favourites: (
+    connections: ReadonlyArray<Pick<ConnectionNamed, 'plugin' | 'key'>>,
+    on: boolean,
+    left?: string,
+  ) => Promise<boolean>;
 };
 
 /** The card that is open. */
@@ -120,8 +124,18 @@ export type Folders = {
     folder: FolderNamed,
     connections: readonly ConnectionNamed[],
   ) => Promise<FolderAnswer>;
-  /** Makes a folder with these connections in it. */
-  readonly create: (name: string, connections: readonly ConnectionNamed[]) => Promise<FolderAnswer>;
+  /** Makes a folder with these connections in it. `from`: they are taken out of that one. */
+  readonly create: (
+    name: string,
+    connections: readonly ConnectionNamed[],
+    from?: FolderNamed,
+  ) => Promise<FolderAnswer>;
+  /** Takes connections out of one folder and puts them into another, in one change. */
+  readonly transfer: (
+    from: FolderNamed,
+    to: FolderNamed,
+    connections: readonly ConnectionNamed[],
+  ) => Promise<FolderAnswer>;
   /** Changes what is said of a folder. */
   readonly save: (folder: FolderNamed, steps: readonly CardStep[]) => Promise<FolderAnswer>;
   /** Puts a connection into a folder and out of `from`, beside another one of it or at its end, in one change. Whether it was done: why not is in a notice. */
@@ -139,7 +153,10 @@ export type Folders = {
     },
   ) => Promise<boolean>;
   /** Whether it was done. Why not is in a notice. */
-  readonly remove: (folder: FolderNamed, connection: ConnectionNamed) => Promise<boolean>;
+  readonly remove: (
+    folder: FolderNamed,
+    connections: readonly ConnectionNamed[],
+  ) => Promise<boolean>;
   /** Deletes a folder. `count` is how many connections are in it, and `inside` how many folders. */
   readonly drop: (
     folder: FolderNamed & { readonly count: number; readonly inside: number },

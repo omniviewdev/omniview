@@ -66,7 +66,7 @@ function foldersOf(connections: HostConnections, named: ConnectionNamed): readon
             id: 'out-of-folder',
             label: `Remove from ${clip(from.name, 40)}`,
             onSelect: () => {
-              void folders.remove(from, named);
+              void folders.remove(from, [named]);
             },
           },
         ]),
@@ -127,7 +127,7 @@ export function placeMenu(
             id: 'keep',
             label: kept ? 'Stop keeping in this row' : 'Keep in this row',
             onSelect: () => {
-              void cards?.favourite(plugin, key, !kept);
+              void cards?.favourites([{ plugin, key, name }], !kept);
             },
           }
         : {

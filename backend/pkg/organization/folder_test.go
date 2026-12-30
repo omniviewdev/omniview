@@ -1006,3 +1006,58 @@ func TestAConnectionGoesFromOneFolderToAPlaceInAnotherInOneChange(t *testing.T) 
 	require.NoError(t, r.undoes("ann", moved.Revision))
 	assert.Equal(t, before, in())
 }
+
+// Another window may take a connection out of a folder before it is moved out of it.
+func TestAMoveOfWhatHasLeftAlreadyIsAnAddition(t *testing.T) {
+	r := newRig(t)
+	r.Listed("acme", listOf("a", "b"))
+	r.must("person", folder("g", "From"), puts("g", "a"))
+	r.must("person", folder("h", "To"))
+	over := func(name string) []Step {
+		return []Step{puts("h", name), {Do: DropMember, Group: "g", At: at(name)}}
+	}
+	r.must("person", over("b")...)
+	assert.Equal(t, did{Verb: didAdd, Count: 1, Group: "h"}, didsOf(r)[len(didsOf(r))-1])
+	r.must("person", over("a")...)
+	assert.Equal(t, did{Verb: didRefile, Count: 1, Group: "h"}, didsOf(r)[len(didsOf(r))-1])
+}
+
+func TestAllThatFoldersCanHoldMovesInOneChangeWithOneUndo(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: as many connections as folders can hold, three changes of all")
+	}
+	const many = maxMembers
+	r := newRig(t)
+	r.Listed("acme", numbered("a", many))
+	in, over, out := []Step{folder("g", "From")}, []Step{folder("h", "To")}, []Step{}
+	for i := range many {
+		id := fmt.Sprintf("id-a%02d", i)
+		in = append(in, puts("g", id))
+		over = append(over, puts("h", id))
+		out = append(out, Step{Do: DropMember, Group: "g", At: puts("g", id).At})
+	}
+	added := r.must("ann", in...)
+	moved := r.must("ann", append(over, out...)...)
+	assert.False(t, moved.Final)
+	assert.Equal(t, did{Verb: didRefile, Count: many, Group: "h"}, didsOf(r)[len(didsOf(r))-1])
+	require.Len(t, r.folder(t, "To").Rows, many)
+	require.Empty(t, r.folder(t, "From").Rows)
+	_, err := r.Undo(as("ann"), "back", moved.Revision)
+	require.NoError(t, err)
+	assert.Len(t, r.folder(t, "From").Rows, many)
+	_, err = r.Undo(as("ann"), "and back", added.Revision)
+	require.NoError(t, err, "the one before it can be taken back too")
+}
+
+func TestNothingIsOfferedToUndoBehindAChangeThatHasNoUndo(t *testing.T) {
+	r := newRig(t)
+	r.Listed("acme", listOf("a"))
+	r.must("person", folder("g", "Small"))
+	require.NotNil(t, r.Home().Last)
+	doc := r.doc()
+	last := doc.Operations[len(doc.Operations)-1]
+	last.ID, last.Revision, last.Kept = "large", last.Revision+1, false
+	doc.Operations = append(doc.Operations, last)
+	m := making{Home: new(Home), doc: doc}
+	assert.Nil(t, m.last(), "what is offered would be refused: it was changed since")
+}

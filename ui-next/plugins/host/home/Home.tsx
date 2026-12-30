@@ -8,9 +8,9 @@ import {
   SectionCard,
   Stack,
   Text,
-  tip,
   menuTrigger,
   PageLineProvider,
+  type CollectionFooterAction,
   type DataColor,
   type IconName,
   type KindTileTone,
@@ -28,10 +28,10 @@ import {
 import type { ModifierEvent } from '../../../shell';
 import { AddPlugin } from '../pages/AddPlugin';
 import { Middle } from '../pages/Middle';
-import { CutName } from '../../../shell/CutName';
 import type { HomeModel } from './homeModel';
 import { asOfWords } from './asOf';
 import { Cancel } from './Cancel';
+import { ConnectionName } from './ConnectionName';
 import { EnvironmentMark } from './EnvironmentMark';
 import { HomeList } from './HomeList';
 import { saidOf } from './homeRows';
@@ -165,6 +165,8 @@ export type HomeProps = {
   readonly onLook: (look: HomeLook) => void;
   /** The person asked for the note of a folder. */
   readonly onNote?: ((folder: HomeFolder) => void) | undefined;
+  /** Absent: no row can be ticked. */
+  readonly selection?: HomeSelection | undefined;
   /** What to say politely to a person who cannot see the page (the host's "Copied <name>"). Absent: nothing was said. */
   readonly announcement?: HomeAnnouncement | undefined;
   /** A plugin was chosen: its id, and the click or key that chose it (the open model reads its modifiers). */
@@ -191,6 +193,19 @@ export type HomeProps = {
   readonly onSignIn?: ((plugin: string, key: string) => void) | undefined;
   /** The button beside a connection whose start is under way. Absent: no row has it. */
   readonly onCancel?: ((plugin: string, key: string) => void) | undefined;
+};
+
+/** The connections that are ticked, by the ids of their rows, and what is done with all of them. */
+export type HomeSelection = {
+  readonly selected: ReadonlySet<string>;
+  readonly onSelect: (ids: readonly string[], on: boolean) => void;
+  readonly onClear: () => void;
+  /** Which connections are to be seen now. Keep one function. */
+  readonly onShown: (ids: ReadonlySet<string>) => void;
+  /** The commands for what is ticked, for the foot of the list. */
+  readonly actions: readonly CollectionFooterAction[];
+  /** Takes the row, or what is ticked with it, out of the folder that it stands in. Absent: it cannot be taken out. */
+  readonly onTakeOut?: ((row: HomeConnectionRow, folder: string) => void) | undefined;
 };
 
 /** What a row that is given no menu is made a trigger by: nothing. */
@@ -261,23 +276,6 @@ const ConnectionRow = memo(function ConnectionRow({
   const busy = row.busy === true;
   const closed = row.closed === true;
   const secondary = [row.app, saidOf(row)].filter(Boolean).join(' · ');
-  const nameLine = (
-    /* A name that another connection has too: the host's label says which this is at its end, so it is cut in its middle, and said whole when pointed at. */
-    <span
-      className={styles.line}
-      data-home-part="name"
-      data-ov-clip=""
-      {...(row.given === undefined ? {} : tip(row.name))}
-    >
-      {row.given === undefined ? (
-        <Text variant="title" tone={closed ? 'muted' : undefined}>
-          {row.name}
-        </Text>
-      ) : (
-        <CutName text={row.name} variant="title" tone={closed ? 'muted' : undefined} />
-      )}
-    </span>
-  );
   const opens = (
     <button
       type="button"
@@ -298,17 +296,18 @@ const ConnectionRow = memo(function ConnectionRow({
     >
       <Avatar identity={row.identity} size={20} />
       <span className={styles.text}>
-        {row.environment === undefined ? (
-          nameLine
-        ) : (
-          <span className={styles.name}>
-            {nameLine} <EnvironmentMark environment={row.environment} />
+        <ConnectionName row={row} variant="title" />{' '}
+        <span className={styles.name}>
+          {row.environment === undefined ? null : (
+            <>
+              <EnvironmentMark environment={row.environment} />{' '}
+            </>
+          )}
+          <span className={styles.line} data-ov-clip="">
+            <Text variant="caption" tone="muted">
+              {secondary}
+            </Text>
           </span>
-        )}{' '}
-        <span className={styles.line} data-ov-clip="">
-          <Text variant="caption" tone="muted">
-            {secondary}
-          </Text>
         </span>
       </span>{' '}
       <span className={styles.whole}>

@@ -59,6 +59,7 @@ export function folderActions(first: SaidFolderCard = folderCard()) {
     card: vi.fn<Folders['card']>(async () => Promise.resolve(first)),
     add: vi.fn<Folders['add']>(saved),
     create: vi.fn<Folders['create']>(saved),
+    transfer: vi.fn<Folders['transfer']>(saved),
     save: vi.fn<Folders['save']>(saved),
     put: vi.fn<Folders['put']>(done),
     remove: vi.fn<Folders['remove']>(done),

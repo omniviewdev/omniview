@@ -194,25 +194,74 @@ describe('a favourite', () => {
   it('is set and taken away with the revision that the host holds', async () => {
     const { cards, organization } = made();
     organization.card.mockResolvedValue(card({ favourite: set('', 4) }));
-    await expect(cards.favourite('acme', 'a', false)).resolves.toBe(true);
+    await expect(cards.favourites([{ plugin: 'acme', key: 'a' }], false)).resolves.toBe(true);
     expect(organization.change).toHaveBeenLastCalledWith({
       operation: expect.any(String) as string,
       seen: 5,
       steps: [{ do: 'clear', at: 'acme/a', field: 'favourite', was: 4 }],
     });
-    await cards.favourite('acme', 'a', true);
+    await cards.favourites([{ plugin: 'acme', key: 'a' }], true);
     expect(organization.change).toHaveBeenCalledTimes(1);
     organization.card.mockResolvedValue(card());
-    await cards.favourite('acme', 'a', true);
+    await cards.favourites([{ plugin: 'acme', key: 'a' }], true);
     expect(organization.change.mock.lastCall?.[0].steps).toEqual([
       { do: 'set', at: 'acme/a', field: 'favourite', value: true, was: 0 },
     ]);
   });
 
+  it('of several is one change, of those that have it otherwise, and is told with an Undo', async () => {
+    const { cards, organization, notify } = made();
+    organization.card.mockImplementation(async (_plugin, key) =>
+      Promise.resolve(card(key === 'a' ? { favourite: set('', 4) } : {})),
+    );
+    const three = ['a', 'b', 'c'].map((key) => ({ plugin: 'acme', key }));
+    await expect(cards.favourites(three, true, '1 is left out.')).resolves.toBe(true);
+    expect(organization.change).toHaveBeenCalledTimes(1);
+    expect(organization.change.mock.lastCall?.[0].steps.map(({ at }) => at)).toEqual([
+      'acme/b',
+      'acme/c',
+    ]);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({
+      title: 'Added 2 connections to favorites',
+      detail: '1 is left out.',
+      actions: [{ label: 'Undo' }],
+    });
+    await cards.favourites([{ plugin: 'acme', key: 'b' }], true, '1 is left out.');
+    expect(notify.mock.lastCall?.[0], 'the only one of two').toMatchObject({
+      title: 'Added 1 connection to favorites',
+      detail: '1 is left out.',
+      actions: [{ label: 'Undo' }],
+    });
+  });
+
+  it('of many is read in parts, and one that cannot be read sends nothing and says so', async () => {
+    const { cards, organization, notify } = made();
+    let open = 0;
+    let most = 0;
+    organization.card.mockImplementation(async (_plugin, key) => {
+      open += 1;
+      most = Math.max(most, open);
+      await Promise.resolve();
+      open -= 1;
+      if (key === '119') {
+        throw new Error('gone');
+      }
+
+      return card();
+    });
+    const many = Array.from({ length: 120 }, (_, at) => ({ plugin: 'acme', key: String(at) }));
+    await expect(cards.favourites(many, true)).resolves.toBe(false);
+    expect(most).toBeLessThanOrEqual(50);
+    expect(organization.change).not.toHaveBeenCalled();
+    expect(notify.mock.lastCall?.[0]).toMatchObject({
+      detail: "The details can't be read now. Nothing was changed.",
+    });
+  });
+
   it('that is refused is told', async () => {
     const { cards, organization, notify } = made();
     organization.change.mockRejectedValue(refusal('Omniview is closing.'));
-    await expect(cards.favourite('acme', 'a', true)).resolves.toBe(false);
+    await expect(cards.favourites([{ plugin: 'acme', key: 'a' }], true)).resolves.toBe(false);
     expect(notify.mock.lastCall?.[0]).toMatchObject({
       severity: 'error',
       title: "Couldn't change favorites",

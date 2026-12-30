@@ -1,3 +1,4 @@
+import type { TabsStore } from '../../../shell';
 import type { IconName } from '@omniviewdev/kit';
 import { vi, type Mock } from 'vitest';
 import type { ShellAccent } from '@omniviewdev/runtime/ui/pages/v1';
@@ -126,7 +127,7 @@ type SaidFolderOf = Omit<SaidFolder, 'rows'> & { readonly of?: readonly Named[] 
 /** What the host says of these connections, all of them listed: the blocks by plugin and key, and what is said of a row. */
 export function saidOf(
   connections: readonly HostConnection[],
-  blocks: Partial<Pick<SaidHome, 'asks' | 'by' | 'look' | 'unread' | 'last'>> & {
+  blocks: Partial<Pick<SaidHome, 'asks' | 'by' | 'keepers' | 'look' | 'unread' | 'last'>> & {
     /** The headings that are closed. */
     readonly closed?: readonly string[];
     readonly favourites?: readonly Named[];
@@ -175,6 +176,7 @@ export function saidOf(
       last: blocks.recents?.find(([of]) => of === plugin)?.[1],
     })),
     unread: blocks.unread ?? [],
+    keepers: blocks.keepers,
     last: blocks.last,
   };
 }
@@ -220,7 +222,7 @@ export type FakeHost = HostConnections & {
   readonly cards: Cards & {
     readonly where: Mock<Cards['where']>;
     readonly edit: Mock<Cards['edit']>;
-    readonly favourite: Mock<Cards['favourite']>;
+    readonly favourites: Mock<Cards['favourites']>;
   };
   readonly go: Mock<ConnectionActions['go']>;
   readonly removeFromHome: Mock<NonNullable<HostConnections['removeFromHome']>>;
@@ -251,7 +253,7 @@ export function hostConnections(store: FakeStore): FakeHost {
       close: vi.fn<Cards['close']>(),
       saved: vi.fn<Cards['saved']>(),
       unsaved: vi.fn(),
-      favourite: vi.fn<Cards['favourite']>(async () => Promise.resolve(true)),
+      favourites: vi.fn<Cards['favourites']>(async () => Promise.resolve(true)),
     },
     removeFromHome: vi.fn<NonNullable<HostConnections['removeFromHome']>>(),
     disconnect: vi.fn<NonNullable<HostConnections['disconnect']>>(),
@@ -277,3 +279,15 @@ export const unusedVerbs: Pick<
   rename: async () => Promise.reject(new Error('this test does not rename a connection')),
   load: async () => Promise.reject(new Error('this test does not load connections')),
 };
+
+/** A window's tabs, as far as a page asks them to keep something. */
+export function pageTabs(): TabsStore {
+  let kept: unknown;
+  return {
+    getSnapshot: () => ({}),
+    selectors: { tab: () => ({ pageState: kept }) },
+    setPageState: (_tab: string, value: unknown) => {
+      kept = value;
+    },
+  } as unknown as TabsStore;
+}

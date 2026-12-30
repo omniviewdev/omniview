@@ -18,14 +18,23 @@ export type HomePart = {
 /** The least that the list keeps, and the column beside it with the gap between them. */
 const LIST = 960;
 const COLUMN = 300 + 12;
-/** What the list needs for the boxes and the menus, a name, its details whole and its state, and with each column more: its environment, its app, and when it was opened. Where it has less, the last of them leaves first, so that the details, which tell one connection from another, are not cut. */
-const NEEDS = 96 + 244 + 216 + 150;
-const LEAST = [112 + 128, 112, 0] as const;
-
 /** The width of the column of the environments: its words are not cut, and grow with the text size (`Plate.module.css`). */
 export const environmentWidth = (scale: number): number => Math.ceil(24 + 120 * scale);
 
-/** What the page has room for: the parts in a column, and how many columns leave the list. */
+/** What the details of a connection need to stand whole. */
+export const detailsWidth = (scale: number): number => Math.ceil(24 + 192 * scale);
+
+/** What the list needs for the boxes and the menus, a name of 28 characters, its details whole and its state. */
+const needs = (scale: number): number =>
+  96 + Math.ceil(92 + 208 * scale) + detailsWidth(scale) + 150;
+
+/** The least for each form of the list. Where it has less, when a connection was opened leaves first, then its app, then its environment, for the name is what a person looks for. The environment stands beside the name then, which gives way to it and to the details, down to 50 px less. */
+function leastOf(scale: number): readonly number[] {
+  const whole = needs(scale) + environmentWidth(scale);
+  return [whole + 112 + 128, whole + 112, whole, needs(scale) - 50];
+}
+
+/** What the page has room for: the parts in a column, and how many columns the list does without. */
 type Room = {
   readonly wide: boolean;
   readonly gone: number;
@@ -37,8 +46,7 @@ function roomIn(width: number): Room {
   const scale = Number(document.documentElement.getAttribute('data-ov-text-size') ?? 100) / 100;
   const wide = width >= LIST + COLUMN;
   const list = wide ? width - COLUMN : width;
-  const least = NEEDS + environmentWidth(scale);
-  return { wide, gone: LEAST.filter((more) => list < least + more).length, scale };
+  return { wide, gone: leastOf(scale).filter((least) => list < least).length, scale };
 }
 
 const ALL: Room = { wide: true, gone: 0, scale: 1 };

@@ -83,7 +83,7 @@ describe('connections that are put into a folder', () => {
     expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Added staging to Workshop' });
     await press();
     expect(notify.mock.lastCall?.[0]).toMatchObject({ detail: 'Workshop' });
-    await folders.remove(lab, b);
+    await folders.remove(lab, [b]);
     expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Removed production from Workshop' });
   });
 
@@ -105,6 +105,77 @@ describe('connections that are put into a folder', () => {
   });
 });
 
+describe('a folder that is gone', () => {
+  it('is named, whichever of the two it is', async () => {
+    const { folders, organization, notify } = made();
+    const { home } = organization.getSnapshot();
+    const pay = { key: 'g_pay', name: 'Payments' };
+    organization.change.mockRejectedValue(refusal('This folder is not there.'));
+    organization.say({ ...home!, folders: [{ ...lab, rows: [0, 1] }] });
+    await expect(folders.transfer(lab, pay, [a])).resolves.toEqual({
+      kind: 'refused',
+      reason: 'Payments is not there any more.',
+    });
+    await expect(folders.add(pay, [a])).resolves.toMatchObject({
+      reason: 'Payments is not there any more.',
+    });
+    organization.say({ ...home!, folders: [] });
+    await folders.transfer(lab, pay, [a]);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ detail: 'Lab is not there any more.' });
+  });
+});
+
+describe('connections that change their folder', () => {
+  it('are those that are still in it: another window may have taken one out', async () => {
+    const { folders, organization, notify } = made();
+    const { home } = organization.getSnapshot();
+    organization.say({ ...home!, folders: [{ ...lab, rows: [1] }] });
+    await folders.transfer(lab, { key: 'g_pay', name: 'Payments' }, [a, b]);
+    expect(organization.change.mock.lastCall?.[0].steps.map(({ at }) => at)).toEqual([
+      'acme/b',
+      'acme/b',
+    ]);
+    organization.change.mockClear();
+    organization.say({ ...home!, folders: [{ ...lab, rows: [] }] });
+    await expect(
+      folders.transfer(lab, { key: 'g_pay', name: 'Payments' }, [a, b]),
+    ).resolves.toEqual({ kind: 'saved' });
+    expect(organization.change).not.toHaveBeenCalled();
+    expect(notify.mock.lastCall?.[0]).toMatchObject({
+      title: 'Nothing changed',
+      detail: 'None of them is in Lab any more.',
+    });
+  });
+
+  it('stay where they are when that is the folder that they are moved to: it was given the name meanwhile', async () => {
+    const { folders, organization, notify } = made();
+    await expect(folders.transfer(lab, { ...lab, name: 'Next' }, [b])).resolves.toEqual({
+      kind: 'saved',
+    });
+    expect(organization.change).not.toHaveBeenCalled();
+    expect(notify.mock.lastCall?.[0]).toMatchObject({
+      title: 'Nothing changed',
+      detail: 'production is already in Lab.',
+    });
+  });
+
+  it('leave one and enter the other in one change', async () => {
+    const { folders, organization, notify } = made();
+    const { home } = organization.getSnapshot();
+    organization.say({ ...home!, folders: [{ ...lab, rows: [0, 1] }] });
+    await folders.transfer(lab, { key: 'g_pay', name: 'Payments' }, [a, b]);
+    expect(organization.change.mock.lastCall?.[0].steps).toEqual([
+      { do: 'addMember', group: 'g_pay', at: 'acme/a' },
+      { do: 'addMember', group: 'g_pay', at: 'acme/b' },
+      { do: 'dropMember', group: 'g_lab', at: 'acme/a' },
+      { do: 'dropMember', group: 'g_lab', at: 'acme/b' },
+    ]);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Moved 2 from Lab to Payments' });
+    await folders.remove(lab, [a, b]);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Removed 2 from Lab' });
+  });
+});
+
 describe('a change that another window made before', () => {
   it('is said, with no Undo', async () => {
     const { folders, organization, notify } = made();
@@ -117,7 +188,7 @@ describe('a change that another window made before', () => {
     expect(notify.mock.lastCall?.[0].actions).toBeUndefined();
     await folders.add(lab, [a, b]);
     expect(notify.mock.lastCall?.[0]).toMatchObject({ detail: 'All 2 are already in Lab.' });
-    await folders.remove(lab, b);
+    await folders.remove(lab, [b]);
     expect(notify.mock.lastCall?.[0]).toMatchObject({ detail: 'production is not in Lab.' });
     expect(notify.mock.lastCall?.[0].actions).toBeUndefined();
   });
@@ -184,7 +255,7 @@ describe('a change that is not made', () => {
       kind: 'refused',
       reason: 'This folder is not there.',
     });
-    await expect(folders.remove(lab, b)).resolves.toBe(false);
+    await expect(folders.remove(lab, [b])).resolves.toBe(false);
     expect(notify.mock.lastCall?.[0]).toMatchObject({
       severity: 'error',
       title: "Couldn't remove production from Lab",
@@ -196,7 +267,7 @@ describe('a change that is not made', () => {
   it('or nobody knows, is sent again as the same one', async () => {
     const { folders, organization, notify, press } = made();
     organization.change.mockRejectedValueOnce(new Error('Failed to fetch'));
-    await expect(folders.remove(lab, b)).resolves.toBe(false);
+    await expect(folders.remove(lab, [b])).resolves.toBe(false);
     expect(notify.mock.lastCall?.[0]).toMatchObject({
       detail: 'It is not known whether this was saved.',
       actions: [{ label: 'Try again' }],
@@ -211,7 +282,7 @@ describe('a change that is not made', () => {
 describe('a folder that is deleted', () => {
   it('says what stays, with the way back', async () => {
     const { folders, organization, notify, press } = made();
-    await folders.remove(lab, b);
+    await folders.remove(lab, [b]);
     expect(organization.change.mock.lastCall?.[0].steps).toEqual([
       { do: 'dropMember', group: 'g_lab', at: 'acme/b' },
     ]);

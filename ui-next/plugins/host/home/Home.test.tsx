@@ -543,9 +543,9 @@ describe('a connection in the list', () => {
     ]);
   });
 
-  it('gives up when it was opened, its app and its environment, in this order, where there is less room, and never its name, its details or its state', () => {
+  it('gives up when it was opened, its app and the word of its environment, in this order, for a name of 28 characters, and never its details or its state', () => {
     const groups = [group('acme', 'Acme', [eu]), group('beta', 'Beta', named('b'))];
-    const columns = [1100, 1000, 850, 700].map((width) => {
+    const columns = [1150, 1030, 910, 890].map((width) => {
       wide(width);
       mount({ by: 'none', groups });
       const names = screen.getAllByRole('columnheader').map((one) => one.textContent);
@@ -562,7 +562,7 @@ describe('a connection in the list', () => {
 
   it('gives its environments more room with larger text, and takes it from the columns that leave', async () => {
     const groups = [group('acme', 'Acme', [eu]), group('beta', 'Beta', named('b'))];
-    wide(1100);
+    wide(1150);
     mount({ by: 'none', groups });
     const width = () =>
       Number.parseFloat(
@@ -580,6 +580,48 @@ describe('a connection in the list', () => {
     } finally {
       document.documentElement.removeAttribute('data-ov-text-size');
     }
+  });
+
+  it('has the whole word of production and of what nobody knows at every width, and the letter of a harmless one alone', () => {
+    const long = 'platform-payments-cluster-eu-central-0042';
+    const rows = [
+      connection('p', long, { environment: { word: 'Production', production: true } }),
+      connection('u', 'unknown', { environment: { word: 'Not known here', doubt: 'unread' } }),
+      connection('o', 'own', { environment: { word: 'Blue' } }),
+      connection('r', 'read before', {
+        environment: { word: 'Staging', production: false, doubt: 'unread' },
+      }),
+      connection('s', 'harmless', { environment: { word: 'Testing', production: false } }),
+    ];
+    for (const width of [1440, 1000, 850, 760, 640, 400]) {
+      wide(width);
+      mount({ groups: [group('acme', 'Acme', rows)] });
+      expect(row(long), String(width)).toHaveTextContent('Production');
+      expect(row('unknown'), String(width)).toHaveTextContent('Not known here');
+      expect(row('own'), String(width)).toHaveTextContent('Blue');
+      expect(within(row('read before')).getByText('Staging?')).toHaveAttribute(
+        'data-ov-tip',
+        'Staging?\nCannot be read now',
+      );
+      expect(
+        within(row('harmless')).queryByRole('img', { name: 'Testing' }) !== null,
+        String(width),
+      ).toBe(width < 870);
+      if (width < 870) {
+        // On the letter itself: what is pointed at is the innermost.
+        expect(within(row('harmless')).getByText('T')).toHaveAttribute('data-ov-tip', 'Testing');
+      }
+      cleanup();
+    }
+  });
+
+  it('keeps the end of a long name, which tells it from the others', () => {
+    const long = 'platform-payments-cluster-eu-central-0042';
+    mount({ groups: [group('acme', 'Acme', named(long, 'short'))] });
+    const [name, short] = [...connections().querySelectorAll('[data-home-part="name"]')];
+    expect(name).toHaveTextContent(long);
+    expect(name.querySelector('[data-shell-part="cutTail"]')).toHaveTextContent(/0042$/);
+    expect(short.querySelector('[data-shell-part="cutTail"]')).toBeNull();
   });
 
   it('says why it failed in place of its details, and each state in words', () => {

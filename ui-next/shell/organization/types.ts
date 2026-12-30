@@ -81,6 +81,7 @@ export type SaidLast = {
     | 'created'
     | 'added'
     | 'removed'
+    | 'refiled'
     | 'renamed'
     | 'changed'
     | 'moved'

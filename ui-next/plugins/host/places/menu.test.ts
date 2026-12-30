@@ -32,7 +32,10 @@ describe('the menu of a place', () => {
     choose('Disconnect');
     choose('Close its 2 tabs');
     expect(host.go).toHaveBeenCalledWith('cloud', 'eu', { how: 'new', source: 'places' });
-    expect(host.cards.favourite).toHaveBeenCalledWith('cloud', 'eu', true);
+    expect(host.cards.favourites).toHaveBeenCalledWith(
+      [expect.objectContaining({ plugin: 'cloud', key: 'eu' })],
+      true,
+    );
     expect(disconnect).toHaveBeenCalledWith('cloud', 'eu');
     expect(closeMany).toHaveBeenCalledWith('area', 't1');
   });
