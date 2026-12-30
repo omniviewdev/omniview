@@ -344,6 +344,7 @@ export const AREAS = ['window', 'sidebar', 'content', 'group', 'floating', 'list
  * - `hover`: under the pointer, laid over what is there.
  * - `selection` with `selection-fg`: chosen, in the list the keyboard is in. `selection-quiet`: chosen anywhere else.
  * - `chosen-fill`: what an element with `data-ov-chosen` paints; the rules choose between the two.
+ * - `tile-edge`: the line of an identity's tile, which has a color of its own: seen in a row chosen in full, whose fill can be that color.
  * - `scrim`: over the window behind a dialog.
  * - `icon-mark`: the sign that a filled status disc carries, as a check or an `i`. In a row chosen in full the disc takes the ink and its sign the fill.
  * - `edge`: the line of a part that its fill tells apart: seen in high contrast only.
@@ -361,6 +362,7 @@ export const GROUND_TOKENS = [
   'selection-fg',
   'selection-quiet',
   'chosen-fill',
+  'tile-edge',
   'icon-mark',
   'edge',
   'scrim',

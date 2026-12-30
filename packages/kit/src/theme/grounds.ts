@@ -131,6 +131,11 @@ export function groundProperties(
   const onSelection =
     contrastRatio(first, selection) >= contrastRatio(second, selection) ? first : second;
 
+  // The least of that ink that is seen on it as a line.
+  const edgeShare = Array.from({ length: 100 }, (_, share) => share).find(
+    (share) => contrastRatio(over(onSelection, selection, share), selection) >= MARK,
+  );
+
   let raised = mode === 'dark' ? over(pole, sheet, high ? 0 : RAISED) : '#FFFFFF';
   for (let share = RAISED; share > 0 && !high && contrastRatio(colors.fg, raised) < READABLE;) {
     share--;
@@ -238,6 +243,8 @@ export function groundProperties(
     ['selection-fg', onSelection],
     ['selection-quiet', chosen],
     ['chosen-fill', 'transparent'],
+    ['tile-edge', 'transparent'],
+    ['--_chosen-edge', veil(onSelection, edgeShare ?? 100)],
     ['icon-mark', '#FFFFFF'],
     ['border-subtle', high ? colors['border-subtle'] : veil(pole, SEPARATOR)],
     ['edge', high ? colors['border-control'] : 'transparent'],

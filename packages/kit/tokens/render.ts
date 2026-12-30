@@ -239,6 +239,7 @@ function areaRules(): string {
         [name('accent-fill'), chosen],
         [name('fg-faint'), chosen],
         [name('link-text'), chosen],
+        [name('tile-edge'), 'var(--_chosen-edge)'],
         [name('icon-mark'), `var(${name('selection')})`],
         ...CHOSEN_GROUNDS.map((ground): [string, string] => [
           name(ground),

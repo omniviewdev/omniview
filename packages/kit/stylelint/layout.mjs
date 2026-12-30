@@ -404,7 +404,7 @@ const closedLine = lookRule(
     }
 
     return (
-      !value.includes('var(--ov-edge)') &&
+      !/var\(--ov-(?:tile-)?edge\)/.test(value) &&
       ((decl.prop === 'box-shadow' && INSET_LINE.test(value)) ||
         (decl.prop === 'outline' && LINE.test(value)))
     );
