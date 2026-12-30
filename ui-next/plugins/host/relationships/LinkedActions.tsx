@@ -220,6 +220,8 @@ const NO_ITEMS: readonly ActionItemV1[] = [];
 const NO_FIELDS: ReadonlySet<string> = new Set();
 
 function Reader({ port, host, standing, opening, drop }: ReaderProps) {
+  // It asks the store for what it holds now at each draw. The compiler would keep the answer by what it was asked with, and the first one is empty: the list of actions comes later.
+  'use no memo';
   const { id, row, update, hold } = opening;
   const { store, runner } = host;
   // The resource as the row named it when the menu opened: another answer of the section does not move what this opening is for.
@@ -358,12 +360,9 @@ function Reader({ port, host, standing, opening, drop }: ReaderProps) {
 
   const answer = refusal === undefined ? data : undefined;
   useEffect(() => {
-    if (refusal !== undefined) {
-      update(headed(row, said(refusal)));
-      return;
-    }
-
-    if (answer === undefined) {
+    if (refusal !== undefined || answer === undefined) {
+      // Also when a list that was offered no longer holds: nothing of it can be chosen while the new one is read.
+      update(headed(row, said(refusal ?? ACTIONS.reading)));
       return;
     }
 

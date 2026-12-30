@@ -712,6 +712,47 @@ describe('the status bar over the item controller', () => {
     expect(namesOf(world.bar)).toEqual(['jobs, back']);
   });
 
+  it.each<[string, string, (world: World) => unknown]>([
+    [
+      'an item of the host',
+      'host/mark',
+      ({ hostItems }) => {
+        hostItems.set({
+          id: 'host/mark',
+          point: 'status-bar',
+          label: 'mark',
+          face: { text: 'Mark' },
+        });
+      },
+    ],
+    [
+      'an offer of a plugin',
+      'alpha/jobs',
+      async ({ authority }) => authority.replaceSources([contributor('alpha', [{ id: 'jobs' }])]),
+    ],
+  ])(
+    'has its menu when the first thing that comes after it was drawn is %s, which the person hid',
+    async (_what, id, come) => {
+      // The top row has an item, so both bars are drawn before the status bar has anything.
+      const world = await mount([], {
+        layout: [{ id, hidden: true }],
+        hostItems: [
+          { id: 'host/top', point: 'top-bar', label: 'top', face: { icon: 'box', tip: 'Top' } },
+        ],
+      });
+      await until(() => world.row.hasAttribute('data-ov-menu'), "the top row's menu");
+      expect(world.bar).not.toHaveAttribute('data-ov-menu');
+
+      await act(async () => {
+        await come(world);
+      });
+      await world.pass();
+
+      expect(toolbar(world.bar)).toBeNull();
+      expect(world.bar).toHaveAttribute('data-ov-menu');
+    },
+  );
+
   it('opens the tip in a popover for an item that gives information, and Escape gives the focus back to the item', async () => {
     const world = await mount([contributor('alpha', [{ id: 'jobs', info: true }])]);
     await world.emit('alpha/jobs', { text: '3 running', tip: 'Three jobs are running.' });

@@ -63,7 +63,9 @@ export function BarItems({ bar, kind, yields, region }: BarItemsProps) {
   const list = useId();
   const overflow = useMenu(() => moreMenu(bar, held, setOpened), held.join('\u0001'));
   const menu = useMenu((key) => barMenu(bar, key, bar.customize.open), bar);
-  useBarTrigger(region, menu, bar.arrangeable(), kind.region);
+  // Each is a read of its own: the compiler keeps what a plain call answered for as long as the bar is the same.
+  const arrangeable = useSyncExternalStore(bar.subscribe, bar.arrangeable);
+  useBarTrigger(region, menu, arrangeable, kind.region);
   // The control that has the focus, for as long as it has it: an item the person hides, or one that leaves for More, takes the focus with it and no event says so, so the focus is put back on the toolbar.
   const group = useRef<HTMLDivElement | null>(null);
   const attach = useCallback(
@@ -89,7 +91,9 @@ export function BarItems({ bar, kind, yields, region }: BarItemsProps) {
     }
   });
 
-  const shown = opened !== undefined && held.includes(opened) ? bar.entry(opened) : undefined;
+  const shown = useSyncExternalStore(bar.subscribe, () =>
+    opened !== undefined && held.includes(opened) ? bar.entry(opened) : undefined,
+  );
   const content = shown === undefined ? undefined : popoverContent(shown);
   return (
     <>

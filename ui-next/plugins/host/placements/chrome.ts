@@ -130,7 +130,19 @@ function barOf(placement: ItemPlacement, parts: Parts): ChromeBar {
   };
 
   return {
-    subscribe: store.subscribe,
+    // The controller tells of what is drawn. What there is to arrange is more than that: an item the person hid comes and goes with nothing drawn.
+    subscribe: (listener) => {
+      const stops = [
+        store.subscribe(listener),
+        hostItems.subscribe(listener),
+        authority.subscribePoint(pointOf(placement), listener),
+      ];
+      return () => {
+        for (const stop of stops) {
+          stop();
+        }
+      };
+    },
     ids: store.ids,
     entry: store.entry,
     arrangeable: () => hasItems(authority, hostItems, placement),
