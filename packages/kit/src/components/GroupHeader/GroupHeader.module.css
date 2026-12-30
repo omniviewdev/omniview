@@ -1,6 +1,5 @@
 @layer ov.components {
-  /* A titled separator: a 28 px lane of the title (a trigger with its chevron in the disclosure slot when the group folds) and a one-pixel line that fills to the
-     end of the lane, which bleeds past the container's `--ov-page-pad` to the pane's edge. The lane and the body start `depth` steps of the indentation scale in. */
+  /* A titled group: a lane of 28 px with the title (a trigger with its chevron in the disclosure slot when the group folds), and under it the rows on a card. */
   .root {
     box-sizing: border-box;
     min-width: 0;
@@ -86,19 +85,15 @@
     gap: var(--ov-spacing-4);
   }
 
-  .line {
-    flex: 1 1 auto;
-    min-width: var(--ov-spacing-8);
-    height: 1px;
-    background: var(--ov-border-subtle);
-  }
-
-  .line[data-ov-bleed='end'] {
-    margin-inline-end: calc(-1 * var(--ov-page-pad));
-  }
-
   .body {
     min-width: 0;
     padding-inline-start: var(--ov-indent-step);
+  }
+
+  .card {
+    min-width: 0;
+    margin-block: var(--ov-spacing-2) var(--ov-spacing-12);
+    padding: var(--ov-spacing-4) var(--ov-spacing-12);
+    border-radius: var(--ov-radius-group);
   }
 }

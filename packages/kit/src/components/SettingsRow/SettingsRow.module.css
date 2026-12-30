@@ -1,6 +1,5 @@
 @layer ov.components {
-  /* One row of a settings page: a body (the field and the reset slot) at the depth of the row's group and, under it, a divider that runs from the row's start to the pane's
-     edge. The start bar of a modified row hangs in the page padding, at the row's start. */
+  /* One row of a settings page: a body (the field and the reset slot) at the depth of the row's group and, under it, a divider from the row's start to its end. The start bar of a modified row hangs in the page padding, at the row's start. */
   .root {
     --_depth: 0;
 

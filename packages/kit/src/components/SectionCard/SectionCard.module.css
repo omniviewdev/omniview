@@ -203,8 +203,9 @@
     border-radius: 0 0 var(--ov-radius-inner) var(--ov-radius-inner);
   }
 
+  /* The lane keeps its own room under the title: rows, words and charts all start right below it. */
   .body[data-ov-pad='true'] {
-    padding: var(--ov-spacing-12);
+    padding: 0 var(--ov-spacing-12) var(--ov-spacing-12);
   }
 
   .body[data-ov-rows] {

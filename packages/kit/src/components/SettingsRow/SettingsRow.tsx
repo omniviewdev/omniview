@@ -134,7 +134,7 @@ export function SettingsRow({
           {reset}
         </div>
       </div>
-      {divider === true ? <Divider bleed="end" inset={depth} /> : null}
+      {divider === true ? <Divider inset={depth} /> : null}
     </div>
   );
 }

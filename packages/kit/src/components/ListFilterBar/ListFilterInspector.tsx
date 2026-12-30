@@ -697,6 +697,11 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
             </span>
           ) : null}
         </button>
+        {end === undefined || end === null ? null : (
+          <div className={barStyles.end} data-ov-end="">
+            {end}
+          </div>
+        )}
         <div
           ref={facets}
           className={`${barStyles.facets} ${styles.activeLane}`}
@@ -765,11 +770,6 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
             />
           )}
         </div>
-        {end === undefined || end === null ? null : (
-          <div className={barStyles.end} data-ov-end="">
-            {end}
-          </div>
-        )}
         {applied === 0 ? null : (
           <span
             id={statusId}

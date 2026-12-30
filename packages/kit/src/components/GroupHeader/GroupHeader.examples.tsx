@@ -13,11 +13,11 @@ const Row = ({
 }) => (
   <>
     <div className={styles.row}>{label}</div>
-    {last ? null : <Divider bleed="end" inset={inset} />}
+    {last ? null : <Divider inset={inset} />}
   </>
 );
 
-/** A group that does not fold: the title and the line to the edge of the pane, then its rows. */
+/** A group that does not fold: the title, then its rows on a card. */
 export const Plain = () => (
   <div className={styles.pane}>
     <GroupHeader title="Theme">
@@ -46,7 +46,7 @@ export const CollapsibleFolded = () => (
   </div>
 );
 
-/** A control after the title, before the line. */
+/** A control after the title. */
 export const WithAside = () => (
   <div className={styles.pane}>
     <GroupHeader

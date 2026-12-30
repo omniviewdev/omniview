@@ -2313,7 +2313,7 @@ describe('a question with none of the new members', () => {
     privateChannel(Response.json({ request: person, challenge }));
     render(<ConsentPage Confirm={ActionConfirm} />);
     expect(outline(await findPrompt())).toMatchInlineSnapshot(`
-      "div aria-describedby="id-1 id-2" aria-labelledby="id-3" class="_root" role="alertdialog"
+      "div aria-describedby="id-1 id-2" aria-labelledby="id-3" class="_root" data-ov-area="content" role="alertdialog"
         header aria-label="Question" class="_header" data-ov-scroll-region="" role="group"
           div class="_title" id="id-3"
             h1 class="Text-module_root" data-ov-tone="default" data-ov-variant="heading"
@@ -2371,7 +2371,7 @@ describe('a question with none of the new members', () => {
               "Restart Pods"
               span hidden="" id="id-6"
                 "Wait a moment to enable Restart Pods"
-        div class="TooltipHost-module_root" id="id-7" popover="manual" role="tooltip""
+        div class="TooltipHost-module_root" data-ov-area="floating" id="id-7" popover="manual" role="tooltip""
     `);
   });
 
@@ -2381,7 +2381,7 @@ describe('a question with none of the new members', () => {
     privateChannel(Response.json({ request, challenge }));
     render(<ConsentPage Confirm={ActionConfirm} />);
     expect(outline(await findDialog())).toMatchInlineSnapshot(`
-      "div aria-describedby="id-1 id-2" aria-labelledby="id-3" class="_root" role="alertdialog"
+      "div aria-describedby="id-1 id-2" aria-labelledby="id-3" class="_root" data-ov-area="content" role="alertdialog"
         header aria-label="Question" class="_header" data-ov-scroll-region="" role="group"
           div class="_title" id="id-3"
             h1 class="Text-module_root" data-ov-tone="default" data-ov-variant="heading"
@@ -2529,7 +2529,7 @@ describe('a question with none of the new members', () => {
               "Allow"
               span hidden="" id="id-9"
                 "Wait a moment to enable Allow"
-        div class="TooltipHost-module_root" id="id-10" popover="manual" role="tooltip""
+        div class="TooltipHost-module_root" data-ov-area="floating" id="id-10" popover="manual" role="tooltip""
     `);
   });
 });

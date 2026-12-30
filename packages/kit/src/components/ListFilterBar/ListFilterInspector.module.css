@@ -13,10 +13,6 @@
     max-inline-size: clamp(12em, 32%, 17em);
   }
 
-  .lane > [data-ov-end] {
-    margin-inline-start: auto;
-  }
-
   /* A chip reads whole from `--_read` wide; it gives up to `--_least` before a filter is folded into "+n". */
   .lane > .activeLane {
     --_least: 14em;

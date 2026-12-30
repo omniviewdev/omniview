@@ -104,7 +104,6 @@ describe('SettingsRow', () => {
     );
     expect(root.getAttribute('data-ov-depth')).toBe('2');
     const line = container.querySelector('hr')!;
-    expect(line.getAttribute('data-ov-bleed')).toBe('end');
     expect(line.getAttribute('data-ov-inset')).toBe('2');
   });
 
