@@ -149,7 +149,7 @@ export const SCALE_GROUPS: readonly {
     id: 'grounds',
     label: 'Grounds and states',
     pattern:
-      /^--ov-(?:fill|hover$|selection(?:$|-fg|-quiet)|chosen-fill|edge$|scrim$|fg-faint|link-text|row-alternate|focus-ring-width)/,
+      /^--ov-(?:fill|hover$|selection(?:$|-fg|-quiet)|chosen-fill|icon-mark|edge$|scrim$|fg-faint|link-text|row-alternate|focus-ring-width)/,
     description:
       'What follows the area a part stands on (`data-ov-area`): its ground, the fills on it, and the look of what is under the pointer or chosen.',
   },

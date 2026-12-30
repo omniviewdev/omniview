@@ -176,6 +176,7 @@ export function groundProperties(
     ['selection-fg', onSelection],
     ['selection-quiet', chosen],
     ['chosen-fill', 'transparent'],
+    ['icon-mark', '#FFFFFF'],
     ['border-subtle', high ? colors['border-subtle'] : veil(pole, SEPARATOR)],
     ['edge', high ? colors['border-control'] : 'transparent'],
     ['focus-ring', ring],

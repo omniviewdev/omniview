@@ -221,6 +221,8 @@ function areaRules(): string {
         ...CHOSEN_INKS.map((ink): [string, string] => [name(ink), chosen]),
         [name('fg-faint'), chosen],
         [name('link-text'), chosen],
+        [name('icon-mark'), `var(${name('selection')})`],
+        [name('icon-warning-mark'), `var(${name('selection')})`],
       ],
       '    ',
     )}\n  }`,

@@ -14,11 +14,11 @@ const scope: readonly ShellLaneFace[] = [
   { icon: 'box', label: 'Cluster', text: 'prod-eu', role: 'connection' },
   {
     icon: 'package',
-    label: 'Namespace',
+    label: 'Region',
     text: 'web',
-    dimension: 'namespace',
+    dimension: 'region',
     picker: {
-      title: 'Namespaces',
+      title: 'Regions',
       placeholder: 'Search',
       empty: 'None',
       icon: 'package',
@@ -54,7 +54,7 @@ function mount() {
       <div data-testid="pages">
         <LinedPages places={NOWHERE} seat={seat} label="scope" scope={scope}>
           <Activity mode={page === 'list' ? 'visible' : 'hidden'}>
-            <List title="Pods" />
+            <List title="Widgets" />
           </Activity>
           <Activity mode={page === 'bare' ? 'visible' : 'hidden'}>
             <p>A page with no header</p>

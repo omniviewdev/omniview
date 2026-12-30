@@ -8,7 +8,7 @@ import { ScopeLane } from '../ScopeLane';
 /** What the header cell says where no place is on screen. */
 export const HOME = 'Home';
 
-/** Whether a page on screen has what it is read in (its namespace) in its own line. */
+/** Whether a page on screen has what it is read in (its region) in its own line. */
 export type ScopeSeat = {
   readonly taken: () => boolean;
   readonly subscribe: (listener: () => void) => () => void;

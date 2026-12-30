@@ -619,6 +619,7 @@ export type TokenName =
   | '--ov-selection-fg'
   | '--ov-selection-quiet'
   | '--ov-chosen-fill'
+  | '--ov-icon-mark'
   | '--ov-edge'
   | '--ov-scrim'
   | '--ov-focus-ring-width'
@@ -858,6 +859,7 @@ export const TOKEN_NAMES = [
   '--ov-selection-fg',
   '--ov-selection-quiet',
   '--ov-chosen-fill',
+  '--ov-icon-mark',
   '--ov-edge',
   '--ov-scrim',
   '--ov-focus-ring-width',

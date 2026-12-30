@@ -344,6 +344,7 @@ export const AREAS = ['window', 'sidebar', 'content', 'group', 'floating', 'list
  * - `selection` with `selection-fg`: chosen, in the list the keyboard is in. `selection-quiet`: chosen anywhere else.
  * - `chosen-fill`: what an element with `data-ov-chosen` paints; the rules choose between the two.
  * - `scrim`: over the window behind a dialog.
+ * - `icon-mark`: the sign that a filled status disc carries, as a check or an `i`. In a row chosen in full the disc takes the ink and its sign the fill.
  * - `edge`: the line of a part that its fill tells apart: seen in high contrast only.
  */
 export const GROUND_TOKENS = [
@@ -358,6 +359,7 @@ export const GROUND_TOKENS = [
   'selection-fg',
   'selection-quiet',
   'chosen-fill',
+  'icon-mark',
   'edge',
   'scrim',
   'focus-ring-width',
@@ -377,6 +379,7 @@ export const CHOSEN_INKS: readonly ColorRole[] = [
   ...coreColorRoleGroups.glyph.filter((role) => role !== 'icon-warning-mark'),
   ...roleKeys(colorSources.status).filter((role) => !role.endsWith('-tint')),
   ...roleKeys(dataSources),
+  ...coreColorRoleGroups.brand,
 ];
 
 /**

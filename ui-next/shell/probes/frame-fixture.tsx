@@ -37,8 +37,8 @@ const MARKS: Readonly<Record<string, PlaceMark>> = {
 const place = (name: string): Place => ({
   id: name,
   name,
-  app: 'Kubernetes',
-  identity: connectionIdentity({ plugin: 'kubernetes', key: name, name }),
+  app: 'Harbour',
+  identity: connectionIdentity({ plugin: 'harbour', key: name, name }),
   kept: false,
   state: { role: 'healthy', word: 'Connected' },
   mark: MARKS[name],
@@ -80,7 +80,7 @@ const rowOf = ({ id, name, app, identity }: Place): SwitcherRow => ({
   key: name,
   name,
   app,
-  identity: identity ?? connectionIdentity({ plugin: 'kubernetes', key: name, name }),
+  identity: identity ?? connectionIdentity({ plugin: 'harbour', key: name, name }),
   folder: units.find((unit) => unit.places.some((one) => one.id === id))?.folder?.name,
   word: name.startsWith('prod') ? 'Production' : undefined,
   state:
@@ -106,7 +106,7 @@ const places: PlacesSource = {
   switcher: () => [
     { id: 'here', label: 'This one', rows: all.slice(0, 1).map(rowOf) },
     { id: 'back', label: 'Back to', rows: all.slice(1, 2).map(rowOf) },
-    { id: 'app', label: 'More of Kubernetes', rows: all.slice(2).map(rowOf) },
+    { id: 'app', label: 'More of Harbour', rows: all.slice(2).map(rowOf) },
   ],
   home: () => {
     tell({ units });
@@ -118,28 +118,28 @@ const places: PlacesSource = {
 
 const pages = [
   'checkout · Deployment',
-  'Pods',
+  'Widgets',
   'Releases',
   'Nodes',
-  'gateway-7f868866f8-8492q · Pod',
+  'gateway-7f868866f8-8492q · Widget',
 ];
 const tabs = staticTabs(
-  pages.map((title) => ({ title, icon: 'box' as const, path: ['Kubernetes', title] })),
+  pages.map((title) => ({ title, icon: 'box' as const, path: ['Harbour', title] })),
   1,
 );
 tabs.pin(tabs.getSnapshot().order[0], true);
 const announcer = createAnnouncer();
 const registration: ShellRegistration = {
-  plugin: { name: 'Kubernetes' },
+  plugin: { name: 'Harbour' },
   sidebar: {
-    label: 'Kubernetes',
+    label: 'Harbour',
     title: 'Resources',
-    nodes: ['Overview', 'Nodes', 'Pods', 'Deployments'].map((label) => ({
+    nodes: ['Overview', 'Nodes', 'Widgets', 'Deployments'].map((label) => ({
       id: label,
       label,
       icon: 'box' as const,
     })),
-    current: 'Pods',
+    current: 'Widgets',
   },
 };
 
@@ -162,7 +162,7 @@ createRoot(document.getElementById('root') ?? document.body).render(
         settings={createSettingsControl({ load: async () => new Promise<never>(() => undefined) })}
         places={places}
         homeMenu={() => [
-          { kind: 'action', id: 'app', label: 'Kubernetes', onSelect: () => undefined },
+          { kind: 'action', id: 'app', label: 'Harbour', onSelect: () => undefined },
         ]}
       />
     </MenuHost>

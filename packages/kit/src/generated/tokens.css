@@ -316,6 +316,7 @@
     --ov-selection-fg: #FFFFFF;
     --ov-selection-quiet: #FFFFFF24;
     --ov-chosen-fill: transparent;
+    --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #FFFFFF1A;
     --ov-edge: transparent;
     --ov-focus-ring: #0A84FFBA;
@@ -507,6 +508,7 @@
     --ov-selection-fg: #FFFFFF;
     --ov-selection-quiet: #00000014;
     --ov-chosen-fill: transparent;
+    --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #0000001A;
     --ov-edge: transparent;
     --ov-focus-ring: #0068DCB0;
@@ -698,6 +700,7 @@
     --ov-selection-fg: #FFFFFF;
     --ov-selection-quiet: #FFFFFF24;
     --ov-chosen-fill: transparent;
+    --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #FFFFFF1A;
     --ov-edge: transparent;
     --ov-focus-ring: #3871E1D4;
@@ -889,6 +892,7 @@
     --ov-selection-fg: #FFFFFF;
     --ov-selection-quiet: #FFFFFF24;
     --ov-chosen-fill: transparent;
+    --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #FFFFFF1A;
     --ov-edge: transparent;
     --ov-focus-ring: #226CF7DE;
@@ -1080,6 +1084,7 @@
     --ov-selection-fg: #FFFFFF;
     --ov-selection-quiet: #00000014;
     --ov-chosen-fill: transparent;
+    --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #0000001A;
     --ov-edge: transparent;
     --ov-focus-ring: #2B6EF0BF;
@@ -1271,6 +1276,7 @@
     --ov-selection-fg: #FFFFFF;
     --ov-selection-quiet: #FFFFFF24;
     --ov-chosen-fill: transparent;
+    --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #FFFFFF1A;
     --ov-edge: transparent;
     --ov-focus-ring: #7856F7CC;
@@ -1462,6 +1468,7 @@
     --ov-selection-fg: #FFFFFF;
     --ov-selection-quiet: #FFFFFF24;
     --ov-chosen-fill: transparent;
+    --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #FFFFFF1A;
     --ov-edge: transparent;
     --ov-focus-ring: #1E76D2DB;
@@ -1653,6 +1660,7 @@
     --ov-selection-fg: #FFFFFF;
     --ov-selection-quiet: #FFFFFF24;
     --ov-chosen-fill: transparent;
+    --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #FFFFFF1A;
     --ov-edge: transparent;
     --ov-focus-ring: #2079BAF2;
@@ -1844,6 +1852,7 @@
     --ov-selection-fg: #FFFFFF;
     --ov-selection-quiet: #00000014;
     --ov-chosen-fill: transparent;
+    --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #0000001A;
     --ov-edge: transparent;
     --ov-focus-ring: #2079BAC7;
@@ -2035,6 +2044,7 @@
     --ov-selection-fg: #FFFFFF;
     --ov-selection-quiet: #404040;
     --ov-chosen-fill: transparent;
+    --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #6F6F6F;
     --ov-edge: #FFFFFF;
     --ov-focus-ring: #6FC3FF;
@@ -2226,6 +2236,7 @@
     --ov-selection-fg: #000000;
     --ov-selection-quiet: #BFBFBF;
     --ov-chosen-fill: transparent;
+    --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #767676;
     --ov-edge: #000000;
     --ov-focus-ring: #0F4A85;
@@ -2343,8 +2354,17 @@
     --ov-data-gray: var(--ov-selection-fg);
     --ov-chart-grid: var(--ov-selection-fg);
     --ov-chart-axis: var(--ov-selection-fg);
+    --ov-brand-orange: var(--ov-selection-fg);
+    --ov-brand-green: var(--ov-selection-fg);
+    --ov-brand-blue: var(--ov-selection-fg);
+    --ov-brand-purple: var(--ov-selection-fg);
+    --ov-brand-pink: var(--ov-selection-fg);
+    --ov-brand-red: var(--ov-selection-fg);
+    --ov-brand-teal: var(--ov-selection-fg);
     --ov-fg-faint: var(--ov-selection-fg);
     --ov-link-text: var(--ov-selection-fg);
+    --ov-icon-mark: var(--ov-selection);
+    --ov-icon-warning-mark: var(--ov-selection);
   }
   /* The system shows the desktop through the window: its ground is a tint, and nothing is painted under it. The host says so, never the page (`data-ov-glass`). */
   :root[data-ov-glass] {

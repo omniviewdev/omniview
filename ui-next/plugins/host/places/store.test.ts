@@ -13,7 +13,7 @@ import { staticPanel } from '../../../shell/panel/testing';
 import type { EnvironmentSource } from '../../../shell/organization/contracts';
 import { createPlaces } from './store';
 
-const pods = (cluster: string) => dest('stack', 'services', { connection: cluster });
+const widgets = (cluster: string) => dest('stack', 'services', { connection: cluster });
 const eight = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((key) => connection('stack', key, key));
 
 function world(phase: 'asked' | 'ready' = 'ready') {
@@ -78,32 +78,32 @@ function world(phase: 'asked' | 'ready' = 'ready') {
 describe('the places of the window', () => {
   it('follow the tabs, in the order of the host', () => {
     const { tabs, row, places } = world();
-    tabs.open(pods('g'), { how: 'new' });
-    tabs.open(pods('a'), { how: 'new' });
-    tabs.open(pods('b'), { how: 'background' });
+    tabs.open(widgets('g'), { how: 'new' });
+    tabs.open(widgets('a'), { how: 'new' });
+    tabs.open(widgets('b'), { how: 'background' });
     expect(row()).toEqual([['b', 'a'], ['g']]);
     expect(places.getSnapshot().chosen?.name).toBe('a');
   });
 
   it('say that the connection on screen is production, and follow no other card', () => {
     const { tabs, places, followed, production } = world();
-    tabs.open(pods('a'), { how: 'new' });
+    tabs.open(widgets('a'), { how: 'new' });
     production.get('a')?.();
     expect(places.getSnapshot().chosen?.environment).toEqual({
       word: 'Production',
       production: true,
     });
-    tabs.open(pods('b'), { how: 'new' });
+    tabs.open(widgets('b'), { how: 'new' });
     expect(places.getSnapshot().chosen?.environment).toBeUndefined();
     expect([...followed]).toEqual(['b']);
   });
 
   it('go to the tab of a place that was used last, and open none that has one', () => {
     const { tabs, places, open } = world();
-    const first = doneId(tabs.open(pods('a'), { how: 'new' }));
+    const first = doneId(tabs.open(widgets('a'), { how: 'new' }));
     tabs.open(dest('stack', 'service', { connection: 'a', name: 'x' }), { how: 'new' });
     tabs.activate(first);
-    tabs.open(pods('b'), { how: 'new' });
+    tabs.open(widgets('b'), { how: 'new' });
     places.choose(connectionArea('stack', 'a'));
     expect(tabs.getSnapshot().active).toBe(first);
     expect(tabs.getSnapshot().order).toHaveLength(3);
@@ -112,7 +112,7 @@ describe('the places of the window', () => {
 
   it('wait for the order of the host while the plugins start, and name what is on screen', () => {
     const { tabs, row, places, organization, said } = world('asked');
-    tabs.open(pods('a'), { how: 'new' });
+    tabs.open(widgets('a'), { how: 'new' });
     expect(row()).toEqual([]);
     expect(places.getSnapshot().chosen?.name).toBe('a');
     organization.say(said);
@@ -121,19 +121,19 @@ describe('the places of the window', () => {
 
   it('wait no longer once the plugins have started, or when the host cannot say it', () => {
     const late = world('asked');
-    late.tabs.open(pods('a'), { how: 'new' });
+    late.tabs.open(widgets('a'), { how: 'new' });
     late.plugins.set([readyEntry('stack', 'Stack')]);
     expect(late.row()).toEqual([['a']]);
     const unread = world('asked');
-    unread.tabs.open(pods('a'), { how: 'new' });
+    unread.tabs.open(widgets('a'), { how: 'new' });
     unread.organization.say(undefined, 'unread');
     expect(unread.row()).toEqual([['a']]);
   });
 
   it('stay at a connection whose last tab was closed', () => {
     const { tabs, places, row } = world();
-    tabs.open(pods('a'), { how: 'new' });
-    const only = doneId(tabs.open(pods('g'), { how: 'new' }));
+    tabs.open(widgets('a'), { how: 'new' });
+    const only = doneId(tabs.open(widgets('g'), { how: 'new' }));
     tabs.close(only);
     expect(tabs.getSnapshot().active).toBeNull();
     expect(places.getSnapshot().chosen?.name).toBe('g');
@@ -142,7 +142,7 @@ describe('the places of the window', () => {
 
   it('say what their tabs hold unsaved, under what is worse of the connection', () => {
     const { tabs, places, connections } = world();
-    const id = doneId(tabs.open(pods('g'), { how: 'new' }));
+    const id = doneId(tabs.open(widgets('g'), { how: 'new' }));
     const mark = () => places.getSnapshot().chosen?.mark?.kind;
     expect(mark()).toBeUndefined();
     tabs.setUnsaved(id, true);
@@ -156,7 +156,7 @@ describe('the places of the window', () => {
 
   it('say nothing again for a tab that only has another title', () => {
     const { tabs, told } = world();
-    const id = doneId(tabs.open(pods('a'), { how: 'new' }));
+    const id = doneId(tabs.open(widgets('a'), { how: 'new' }));
     told.mockClear();
     tabs.markAttention(id, 'warning');
     expect(told).not.toHaveBeenCalled();
