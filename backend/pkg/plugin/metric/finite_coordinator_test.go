@@ -1178,7 +1178,9 @@ func testFiniteCatalogFloodHasBoundedQueueAndCancellationFreesAdmission(t *testi
 	for i := range readers {
 		readers[i] = readCatalog(fmt.Sprintf("flood-%d", i))
 		defer readers[i].cancel()
-		require.Eventually(t, func() bool { f.mu.Lock(); defer f.mu.Unlock(); return len(f.catalogs) == i+2 }, 3*time.Second, time.Millisecond)
+		// The bubble's clock moves only when every reader is blocked: this one is queued, and before the next.
+		// Catalogs queued at one instant are taken in the order of their digests, not of their readers.
+		time.Sleep(time.Millisecond)
 	}
 	overflow := readCatalog("overflow")
 	defer overflow.cancel()
