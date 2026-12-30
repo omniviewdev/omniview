@@ -297,7 +297,7 @@ function pictureOf(
   picture.dataset.shellPart = 'tabGhost';
   // It floats, whatever its face stood on.
   picture.dataset.ovArea = 'floating';
-  delete picture.dataset.ovJoins;
+  picture.querySelector('[data-slide-part="ground"]')?.remove();
   delete picture.dataset.active;
   delete picture.dataset.dragging;
   Object.assign(picture.style, {
