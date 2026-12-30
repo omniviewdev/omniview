@@ -40,6 +40,15 @@ async function goToAdvancedPrivacy(m: Mounted): Promise<void> {
   }
 }
 
+it('says all of what leaves the computer on the Privacy page, to its last sentence', async () => {
+  await goTo(await mount(), 'Privacy & Diagnostics');
+  expect(
+    screen.getByText(
+      /^Omniview records diagnostics on this computer .* Our update and plugin servers log the IP address of each request\.$/,
+    ),
+  ).toBeInTheDocument();
+});
+
 describe('the sheet', () => {
   it('is a dialog named Settings, loading first with nothing to change and a Close that works', async () => {
     const gate = deferred<HostSnapshot>();
