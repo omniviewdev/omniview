@@ -8,6 +8,7 @@ import { createTabsStore, type TabsStore } from './core/tabs';
 import type { ShellRegistration } from './registration';
 import { Shell } from './Shell';
 import { staticTabs, STATIC_RAIL } from './testing';
+import { CaptionBar } from './WindowControls';
 
 // The window's own calls, which a test has no app for: what the caption buttons and the row's double click ask of it.
 const appWindow = vi.hoisted(() => ({
@@ -384,6 +385,17 @@ describe('the window controls', () => {
 
     fireEvent.doubleClick(lane);
     expect(appWindow.ToggleMaximise).toHaveBeenCalledOnce();
+  });
+
+  it('holds the caption buttons in a window on Windows that shows no top row, and draws nothing in any other window', async () => {
+    const elsewhere = render(<CaptionBar />);
+    expect(elsewhere.container).toBeEmptyDOMElement();
+    elsewhere.unmount();
+
+    Object.assign(window, webView2);
+    render(<CaptionBar />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
+    expect(appWindow.Close).toHaveBeenCalledOnce();
   });
 
   it('leaves the double click to the runtime and the desktop in the macOS and Linux window', () => {

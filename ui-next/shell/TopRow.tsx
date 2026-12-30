@@ -1,4 +1,3 @@
-import { Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { ChromeSeat } from './chrome/types';
 import { isFramelessWindow, isFullscreenWindow, isNativeWindow } from './core/native';
@@ -11,7 +10,7 @@ import { TopRowButton } from './TopRowButton';
 import { NavButtons } from './tabs/NavButtons';
 import { TabStrip } from './tabs/TabStrip';
 import styles from './TopRow.module.css';
-import { WindowControls } from './WindowControls';
+import { toggleMaximise, WindowControls } from './WindowControls';
 
 type TopRowProps = {
   readonly prefix: string;
@@ -23,9 +22,9 @@ type TopRowProps = {
 };
 
 /** A double click where the row drags the window, as the Wails runtime tells it, and so not on a control or in a popover: the app's window on Windows has no title bar of its own to do it, and the runtime does it on macOS alone. */
-const toggleMaximise = (event: MouseEvent<HTMLElement>) => {
+const maximiseByDragRegion = (event: MouseEvent<HTMLElement>) => {
   if (event.target instanceof Element && getComputedStyle(event.target).getPropertyValue('--wails-draggable').trim() === 'drag') {
-    void Window.ToggleMaximise();
+    toggleMaximise();
   }
 };
 
@@ -56,7 +55,7 @@ export function TopRow({ prefix, panelId, onNewTab, scope, chrome }: TopRowProps
     };
   }, []);
   return (
-    <header ref={row} className={styles.topRow} data-shell-region="topRow" aria-label="Window" onDoubleClick={frameless ? toggleMaximise : undefined}>
+    <header ref={row} className={styles.topRow} data-shell-region="topRow" aria-label="Window" onDoubleClick={frameless ? maximiseByDragRegion : undefined}>
       {native && !frameless && !fullscreen ? <div className={styles.safeArea} data-shell-part="safeArea" aria-hidden="true" /> : null}
       <NavButtons />
       <div className={styles.gap} aria-hidden="true" />

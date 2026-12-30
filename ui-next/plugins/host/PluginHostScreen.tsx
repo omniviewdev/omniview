@@ -17,6 +17,7 @@ import {
   type WindowStorageOptions,
 } from '../../shell/session/window';
 import {
+  CaptionBar,
   isNativeWindow,
   loadNotices,
   loadSession,
@@ -555,7 +556,9 @@ export function PluginHostScreen() {
           <ColumnLayoutsContext.Provider value={layouts}>
             <ActivityProvider>
               <ActivityTap control={activity} />
-              {loaded === undefined ? null : (
+              {loaded === undefined ? (
+                <CaptionBar />
+              ) : (
                 <PluginRoleProvider owners={inventory.roleOwners}>
                   <MountedDocument role="workspace" store={store} inventory={inventory.state} />
                   <PluginHost

@@ -1,7 +1,26 @@
 import { tip } from '@omniviewdev/kit';
 import { Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useState, type ReactNode } from 'react';
+import { isFramelessWindow } from './core/native';
 import styles from './WindowControls.module.css';
+
+/** Says in the console why the window did not do what a caption button, or a double click on the row, asked of it. */
+const refused = (error: unknown) => {
+  console.warn('[window] the window did not do what was asked of it', error);
+};
+
+const minimise = () => {
+  Window.Minimise().catch(refused);
+};
+
+/** Maximises the window, or restores it. */
+export const toggleMaximise = () => {
+  Window.ToggleMaximise().catch(refused);
+};
+
+const close = () => {
+  Window.Close().catch(refused);
+};
 
 /** Whether the window is maximised. Maximise, restore and a snap all resize it, so it is read again once a resize settles. */
 function useMaximised(): boolean {
@@ -64,9 +83,7 @@ export function WindowControls() {
         className={styles.button}
         aria-label="Minimize"
         {...tip('Minimize')}
-        onClick={() => {
-          void Window.Minimise();
-        }}
+        onClick={minimise}
       >
         <Glyph>
           <path d="M0 5.5h10" />
@@ -77,9 +94,7 @@ export function WindowControls() {
         className={styles.button}
         aria-label={restore}
         {...tip(restore)}
-        onClick={() => {
-          void Window.ToggleMaximise();
-        }}
+        onClick={toggleMaximise}
       >
         <Glyph>
           {maximised ? (
@@ -97,9 +112,7 @@ export function WindowControls() {
         className={`${styles.button} ${styles.close}`}
         aria-label="Close"
         {...tip('Close')}
-        onClick={() => {
-          void Window.Close();
-        }}
+        onClick={close}
       >
         <Glyph>
           <path d="M0.5 0.5l9 9M9.5 0.5l-9 9" />
@@ -107,4 +120,14 @@ export function WindowControls() {
       </button>
     </div>
   );
+}
+
+/** The top of the app's window on Windows while it shows no top row (it waits for the host, or failed to display): it moves the window and holds the caption buttons. Nothing in any other window. */
+export function CaptionBar() {
+  const [frameless] = useState(isFramelessWindow);
+  return frameless ? (
+    <div className={styles.bar} data-shell-part="captionBar">
+      <WindowControls />
+    </div>
+  ) : null;
 }

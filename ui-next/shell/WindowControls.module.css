@@ -3,6 +3,16 @@
   /* The Wails runtime reads --wails-draggable to find the regions that move the window: these controls are not one. A name outside the private `--_` scale, so the rule that closes
      custom properties is off for this line. */
   /* stylelint-disable property-disallowed-list */
+  .bar {
+    --wails-draggable: drag;
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: 0;
+    display: flex;
+    justify-content: flex-end;
+    block-size: 40px;
+  }
+
   .controls {
     --wails-draggable: no-drag;
     display: flex;

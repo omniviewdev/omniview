@@ -330,7 +330,17 @@ func (f *follower) bind(entry *followed) {
 	if f.bindings == nil || accelerator == "" {
 		return
 	}
-	f.bindings.Add(accelerator, func(application.Window) { go entry.click(nil) })
+	f.bindings.Add(pressed(accelerator), func(application.Window) { go entry.click(nil) })
+}
+
+// pressed writes an accelerator as Wails writes a press of it on Windows, where it calls the minus key OEM_MINUS (keys_windows.go) and an
+// item's accelerator says "-". The plus and comma keys have the same fault, and are left alone: the page answers Ctrl+= and Ctrl+,
+// itself, and Wails gives it every key that it has a binding for as well.
+func pressed(accelerator string) string {
+	if modifiers, minus := strings.CutSuffix(accelerator, "-"); minus {
+		return modifiers + "OEM_MINUS"
+	}
+	return accelerator
 }
 
 // updateResult is what giving the items the bindings of a keymap came to.
@@ -367,7 +377,7 @@ func (f *follower) update(keys keymap.Keymap) updateResult {
 	if f.bindings != nil && result.changed {
 		// Every accelerator taken off an item is let go before any is bound: an item may take the one another gave up.
 		for _, accelerator := range result.dropped {
-			f.bindings.Remove(accelerator)
+			f.bindings.Remove(pressed(accelerator))
 		}
 		for _, item := range f.items {
 			f.bind(item)

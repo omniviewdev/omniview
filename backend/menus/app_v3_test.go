@@ -447,7 +447,10 @@ func TestTheMenuBindsItsKeysWhereNoWindowDrawsIt(t *testing.T) {
 	follow.add(menu, "New Tab", "host.tab.new", windows, click("New Tab"))
 	follow.add(menu, "Settings…", "host.settings.open", windows, click("Settings"))
 	follow.add(menu, "Force Reload", "host.window.forceReload", windows, click("Force Reload"))
+	follow.add(menu, "Zoom Out", "host.view.zoomOut", windows, click("Zoom Out"))
 	settings, forceReload, custom := accel("", ","), accel("Shift", "F"), accel("Alt", "S")
+	// Wails on Windows says OEM_MINUS of a press of the minus key.
+	zoomOut := strings.TrimSuffix(accel("", "-"), "-") + "OEM_MINUS"
 	requireKeys := func(want map[string]string) {
 		t.Helper()
 		require.Len(t, keys, len(want))
@@ -458,22 +461,22 @@ func TestTheMenuBindsItsKeysWhereNoWindowDrawsIt(t *testing.T) {
 		}
 	}
 	// New Tab draws its chord as text and leaves the key to the page.
-	requireKeys(map[string]string{settings: "Settings", forceReload: "Force Reload"})
+	requireKeys(map[string]string{settings: "Settings", forceReload: "Force Reload", zoomOut: "Zoom Out"})
 
 	moved := "Mod+Alt+S"
-	follow.update(keymap.New(keymap.Bound{"host.settings.open": &moved}))
+	follow.update(keymap.New(keymap.Bound{"host.settings.open": &moved, "host.view.zoomOut": nil}))
 	requireKeys(map[string]string{custom: "Settings", forceReload: "Force Reload"})
 
 	// Two items trade chords in one change, and each keeps the one it took.
 	taken, given := "Mod+Shift+F", "Mod+,"
 	follow.update(keymap.New(keymap.Bound{"host.settings.open": &taken, "host.window.forceReload": &given}))
-	requireKeys(map[string]string{forceReload: "Settings", settings: "Force Reload"})
+	requireKeys(map[string]string{forceReload: "Settings", settings: "Force Reload", zoomOut: "Zoom Out"})
 
 	follow.update(keymap.New(keymap.Bound{"host.settings.open": nil}))
-	requireKeys(map[string]string{forceReload: "Force Reload"})
+	requireKeys(map[string]string{forceReload: "Force Reload", zoomOut: "Zoom Out"})
 
 	follow.update(keymap.New(nil))
-	requireKeys(map[string]string{settings: "Settings", forceReload: "Force Reload"})
+	requireKeys(map[string]string{settings: "Settings", forceReload: "Force Reload", zoomOut: "Zoom Out"})
 }
 
 // The windows' menus are drawn again only for a change they show: a commit that wrote the chord of an action a person accepted, or a chord for a command the menu has no item for, or the chord

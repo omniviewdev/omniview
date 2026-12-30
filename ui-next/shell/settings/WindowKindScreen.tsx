@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
+import { CaptionBar } from '../WindowControls';
 import type { WindowKind } from './windowKind';
 
 export type WindowKindScreenProps = {
@@ -16,7 +17,7 @@ export type WindowKindScreenProps = {
 
 /**
  * What the window draws is decided by its kind (the host's window service: the app's Settings is a window of kind `settings`, and the new UI draws its content there, with no shell around it). In a browser there is
- * no such window and the shell is drawn at once, with no wait; in a native window the page asks which it is and draws nothing until the host has answered (the shell's own first frame waits for the same window service's answer
+ * no such window and the shell is drawn at once, with no wait; in a native window the page asks which it is and draws nothing (on Windows the caption bar alone) until the host has answered (the shell's own first frame waits for the same window service's answer
  * about its session, so this adds no wait of its own that the shell was not already in). A window that cannot be told what it is draws the shell.
  */
 export function WindowKindScreen({
@@ -44,7 +45,7 @@ export function WindowKindScreen({
   }, [native, resolve]);
 
   if (kind === undefined) {
-    return null;
+    return <CaptionBar />;
   }
 
   if (kind === 'settings') {

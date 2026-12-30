@@ -36,6 +36,7 @@ import { ChromeItemsProvider } from './shell/chrome/hostItems';
 import { createQueryClient } from './queryClient';
 import { RegistryThemePreviewItem } from './registryThemePreviewItem';
 import {
+  CaptionBar,
   hostKnowsPage,
   isNativeWindow,
   resolveWindowKind,
@@ -197,6 +198,7 @@ const reload = (): void => {
 // The window stays hidden until its first paint is handed off, so the fallback hands it off too.
 const rootFallback = (
   <>
+    <CaptionBar />
     <ErrorBody
       title="This window failed to display."
       message="Reload the window to try again."
