@@ -20,7 +20,7 @@ const (
 	maxLinks        = 16 // on a thing, and on a folder
 	maxTests        = 16 // in a view
 	maxTestValues   = 16
-	maxSteps        = 2000
+	maxSteps        = 2*maxMembers + 1 // all that can be in a folder, taken out of it and put into a new one
 	maxNoteBytes    = 4 << 10
 	maxAddressBytes = 2 << 10 // of a link
 	maxTextBytes    = 256     // of every other text
@@ -29,7 +29,7 @@ const (
 
 	keptOperations = 1000
 	keptUndo       = 100
-	keptUndoBytes  = 1 << 20
+	keptUndoBytes  = 8 << 20 // of the largest change that there can be, and of what was before it
 )
 
 // The fields of a card and of a group, as a step names them.

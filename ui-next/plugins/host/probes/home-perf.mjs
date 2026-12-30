@@ -982,7 +982,8 @@ async function perf({ browser, engine, origin, report }) {
           () =>
             [...document.querySelectorAll('tr:has([data-home-part="connection"])')].filter(
               (row) => {
-                const line = row.querySelector('[data-ov-clip]');
+                // A long name gives way in its middle: its beginning is what is cut.
+                const line = row.querySelector('[data-shell-part="cutHead"]');
                 return line !== null && line.scrollWidth > line.clientWidth;
               },
             ).length,

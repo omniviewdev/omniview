@@ -7,12 +7,15 @@ import { refusalOf } from './refusal';
 import type { OrganizationStore } from '../../../shell/organization/contracts';
 import { addListener, tellAll } from '../../../listen';
 import type { Cards, CardTarget } from '../../../shell/organization/contracts';
+import type { SaidCard } from '../../../shell/organization/types';
 import { createUndo, undoAction } from './undo';
 
 // The cards of the window's connections: whether one can be edited here, which one is open (`CardSheet.tsx`), the notice after a change with its Undo, and the favourites that a row's menu changes. Home, the menu of the connection and the palette ask this one part.
 
 /** How much of a name a notice says: its sentence is one line. */
 const NAME = 60;
+/** So many cards are read at the same time. */
+const AT_ONCE = 50;
 
 export type CardsDeps = {
   readonly organization: Pick<OrganizationStore, 'getSnapshot' | 'card' | 'change' | 'undo'>;
@@ -104,7 +107,7 @@ export function createCards({ organization, store, notify }: CardsDeps): Cards {
             : [undoAction(undoOf(revision, name))],
       });
     },
-    favourite: async (plugin, key, on) => {
+    favourites: async (connections, on, left) => {
       const failed = (detail: string): false => {
         notify({
           severity: 'error',
@@ -115,23 +118,59 @@ export function createCards({ organization, store, notify }: CardsDeps): Cards {
         return false;
       };
 
+      const asked: Array<{ readonly at: string; readonly card: SaidCard }> = [];
       try {
-        const { favourite, revision } = await organization.card(plugin, key);
-        if (favourite.set === on) {
+        for (let from = 0; from < connections.length; from += AT_ONCE) {
+          asked.push(
+            ...(await Promise.all(
+              connections
+                .slice(from, from + AT_ONCE)
+                .map(async ({ plugin, key }) => ({
+                  at: `${plugin}/${key}`,
+                  card: await organization.card(plugin, key),
+                })),
+            )),
+          );
+        }
+      } catch (error) {
+        return failed(refusalOf(error) ?? "The details can't be read now. Nothing was changed.");
+      }
+
+      try {
+        const changed = asked.filter(({ card }) => card.favourite.set !== on);
+        if (changed.length === 0) {
           return true;
         }
 
-        const step = { at: `${plugin}/${key}`, field: 'favourite', was: favourite.revision };
-        const { conflicts } = await organization.change({
+        const { conflicts, revision, final } = await organization.change({
           operation: crypto.randomUUID(),
-          seen: revision,
-          steps: [on ? { do: 'set', ...step, value: true } : { do: 'clear', ...step }],
+          seen: Math.min(...changed.map(({ card }) => card.revision)),
+          steps: changed.map(({ at, card }) => {
+            const step = { at, field: 'favourite', was: card.favourite.revision };
+            return on ? { do: 'set', ...step, value: true } : { do: 'clear', ...step };
+          }),
         });
-        return (
-          conflicts === undefined ||
-          conflicts.length === 0 ||
-          failed('Another window changed them at the same time.')
-        );
+        if (conflicts !== undefined && conflicts.length > 0) {
+          return failed('Another window changed them at the same time.');
+        }
+
+        // One star is seen where it was pressed. Several are told, with the way back, and so is one of which others were left out.
+        if (connections.length > 1 || left !== undefined) {
+          const some = `${String(changed.length)} ${changed.length === 1 ? 'connection' : 'connections'}`;
+          notify({
+            key: `card:${crypto.randomUUID()}`,
+            severity: 'success',
+            title: on ? `Added ${some} to favorites` : `Removed ${some} from favorites`,
+            detail:
+              [left, final === true ? 'This cannot be undone.' : undefined]
+                .filter((one) => one !== undefined)
+                .join(' ') || undefined,
+            initiator: 'user',
+            actions: final === true ? undefined : [undoAction(undoOf(revision, some))],
+          });
+        }
+
+        return true;
       } catch (error) {
         return failed(refusalOf(error) ?? 'It is not known whether this was saved.');
       }

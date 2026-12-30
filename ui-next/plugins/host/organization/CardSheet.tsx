@@ -99,6 +99,8 @@ const NEVER = (): (() => void) => () => undefined;
 export type CardSheetProps = {
   readonly target: CardTarget;
   readonly organization: Pick<OrganizationStore, 'followCard' | 'card' | 'change'>;
+  /** The names of the folders that it is in. */
+  readonly folders?: readonly string[] | undefined;
   readonly onSaved: (saved: SavedCard) => void;
   /** What was not saved, where the sheet is closed and cannot say it. */
   readonly onUnsaved: (unsaved: UnsavedCard) => void;
@@ -111,6 +113,7 @@ const today = (): Date => new Date();
 export function CardSheet({
   target,
   organization,
+  folders = [],
   onSaved,
   onUnsaved,
   onClose,
@@ -390,6 +393,11 @@ export function CardSheet({
               <Text variant="title">{clip(name, TITLE)}</Text>
             </Stack>
           </div>
+          {folders.length === 0 ? null : (
+            <Text as="p" tone="muted">
+              {folders.length === 1 ? 'Folder' : 'Folders'}: {folders.join(', ')}
+            </Text>
+          )}
           {isLocked ? <Notice tone="warning">{card.locked}</Notice> : null}
           {isUnread ? (
             <Notice tone="error" live="status">

@@ -283,6 +283,7 @@ const (
 	didCreate      = "created"
 	didAdd         = "added"
 	didRemove      = "removed"
+	didRefile      = "refiled"
 	didRename      = "renamed"
 	didChange      = "changed"
 	didMove        = "moved"
@@ -332,10 +333,13 @@ func (d *draft) doneBy(s *Step) did {
 // noted is what a change did, when that is one thing.
 func (d *draft) noted() did {
 	var none did
-	done := d.done[0]
+	done, left := d.done[0], "" // left is the folder that connections were moved out of.
 	for _, next := range d.done[1:] {
 		looks := func(verb string) bool { return verb == didRename || verb == didChange }
 		switch {
+		case done.Verb == didAdd && next.Verb == didRemove && next.Group != done.Group:
+			done.Verb, left = didRefile, next.Group
+		case done.Verb == didRefile && next.Verb == didRemove && next.Group == left:
 		case next.Group != done.Group:
 			return none
 		case next.Verb == done.Verb:
@@ -347,17 +351,26 @@ func (d *draft) noted() did {
 			return none
 		}
 	}
-	cards := map[ThingID]bool{}
+	cards, entered := map[ThingID]bool{}, 0
 	for i := range d.cells {
 		c := &d.cells[i]
 		switch c.Table {
 		case tableMarks:
 			cards[rowOf[ThingID](c.place).ID] = true
 		case tableMembers:
-			if done.Verb != didDelete || d.base.Members[memberOf(c.place)].In {
-				done.Count++
+			member := memberOf(c.place)
+			if left != "" && member.Group != left {
+				entered++
+				continue
 			}
+			if done.Verb == didDelete && !d.base.Members[member].In {
+				continue
+			}
+			done.Count++
 		}
+	}
+	if done.Verb == didRefile && done.Count == 0 { // They had left the folder before.
+		done.Verb, done.Count = didAdd, entered
 	}
 	if len(cards) != 0 {
 		done.Count = len(cards)
@@ -378,6 +391,12 @@ func (d did) moved() int {
 
 // last is the change that the next undo takes back: the newest one that is no undo and was not taken back.
 func (m *making) last() *Last {
+	if made := len(m.doc.Operations); made != 0 {
+		// The newest change was too large to be undone, and one before it could be refused for it.
+		if newest := &m.doc.Operations[made-1]; !newest.Kept && !newest.Nothing {
+			return nil
+		}
+	}
 	takenBack := map[uint64]bool{}
 	for i := len(m.doc.Undo) - 1; i >= 0; i-- {
 		change := &m.doc.Undo[i]

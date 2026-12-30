@@ -15,12 +15,12 @@ import { clip } from '../../../shell';
 import { FOLDER_TONES } from '../home/homeRows';
 import type { HomeConnectionRow, HomeFolder } from '../home/Home';
 import { alsoKept, folded, folderNamed, takenWords } from './folderNames';
-import type { FolderNamed, Folders } from '../../../shell/organization/contracts';
+import type { FolderAnswer, FolderNamed, Folders } from '../../../shell/organization/contracts';
 import { whyNot } from './folders';
 import styles from './FolderPanel.module.css';
 import { useSaving } from './useSaving';
 
-// The panel that puts a connection into a folder: a field that finds one or names a new one, and the folders under it. Those that an app keeps are there too, so that nobody makes a second one without seeing the first.
+// The panel that puts connections into a folder, or moves them there from another: a field that finds one or names a new one, and the folders under it. Those that an app keeps are there too, so that nobody makes a second one without seeing the first.
 
 const NAME = 48;
 
@@ -35,16 +35,36 @@ type Line = {
 };
 
 export type FolderPanelProps = {
-  readonly connection: HomeConnectionRow;
+  readonly connections: readonly HomeConnectionRow[];
+  /** The folder that they are taken out of. */
+  readonly from?: HomeFolder | undefined;
+  /** How many of them the person does not see now. */
+  readonly unseen?: number | undefined;
   readonly folders: readonly HomeFolder[];
-  readonly actions: Pick<Folders, 'add' | 'create' | 'unsaved'>;
+  readonly actions: Pick<Folders, 'add' | 'create' | 'transfer' | 'unsaved'>;
   readonly onClose: () => void;
 };
 
-export function FolderPanel({ connection, folders, actions, onClose }: FolderPanelProps) {
+export function FolderPanel({
+  connections,
+  from,
+  unseen = 0,
+  folders,
+  actions,
+  onClose,
+}: FolderPanelProps) {
+  const count = connections.length;
+  const only = count === 1 ? connections[0] : undefined;
+  const called =
+    only?.name ??
+    `${clip(connections[0].name, NAME)} and ${(count - 1).toLocaleString('en-US')} more`;
+  const put = async (folder: FolderNamed): Promise<FolderAnswer> =>
+    from === undefined
+      ? actions.add(folder, connections)
+      : actions.transfer(from, folder, connections);
   const [query, setQuery] = useState('');
   const { busy, answer, forget, save, close, question } = useSaving({
-    name: connection.name,
+    name: called,
     // What is typed here looks for a folder: nothing is lost with it.
     isDirty: false,
     actions,
@@ -57,6 +77,9 @@ export function FolderPanel({ connection, folders, actions, onClose }: FolderPan
     .filter((folder) => folded(folder.name).includes(folded(name)))
     .map((folder) => {
       const above = folders.find(({ key }) => key === folder.parent);
+      const inside = connections.filter(({ id }) =>
+        folder.rows.some((row) => row.id === id),
+      ).length;
       return {
         id: folder.key,
         name: folder.name,
@@ -64,10 +87,16 @@ export function FolderPanel({ connection, folders, actions, onClose }: FolderPan
         why:
           folder.keeper !== undefined
             ? `Kept in ${folder.keeper.name}`
-            : folder.rows.some(({ id }) => id === connection.id)
+            : (from === undefined ? inside === count : folder.key === from.key)
               ? `Already in ${folder.name}`
               : undefined,
-        beside: above && `In ${above.name}`,
+        beside:
+          [
+            above && `In ${above.name}`,
+            inside > 0 ? `${String(inside)} of ${String(count)}` : undefined,
+          ]
+            .filter((one) => one !== undefined)
+            .join(' · ') || undefined,
       };
     });
   // A folder of a name that another one has can stand in a third one, and not beside it.
@@ -87,7 +116,7 @@ export function FolderPanel({ connection, folders, actions, onClose }: FolderPan
 
     const { folder } = line;
     void save(async () =>
-      folder === undefined ? actions.create(name, [connection]) : actions.add(folder, [connection]),
+      folder === undefined ? actions.create(name, connections, from) : put(folder),
     );
   };
 
@@ -114,11 +143,11 @@ export function FolderPanel({ connection, folders, actions, onClose }: FolderPan
   return (
     <>
       <Sheet
-        title="Add to folder"
+        title={from === undefined ? 'Add to folder' : 'Move to folder'}
         icon="folder"
         size="narrow"
-        meta={connection.name}
-        identity={connection.identity}
+        meta={unseen === 0 ? called : `${called}, ${unseen.toLocaleString('en-US')} not shown now`}
+        identity={only?.identity}
         holdTop
         onClose={close}
         footer={
@@ -166,10 +195,10 @@ export function FolderPanel({ connection, folders, actions, onClose }: FolderPan
                 <Button
                   size="compact"
                   onClick={() => {
-                    void save(async () => actions.add(taken, [connection]));
+                    void save(async () => put(taken));
                   }}
                 >
-                  Add to it
+                  {from === undefined ? 'Add to it' : 'Move to it'}
                 </Button>
               }
             >
