@@ -34,7 +34,6 @@ import type { ModifierEvent } from './core/tabs';
 import type { TreeMemory } from '@omniviewdev/kit/tree';
 import { useMaybePanel } from './panel/context';
 import type { ShellSidebar, ShellSidebarPane } from './registration';
-import { systemLane } from './scrollLane';
 import styles from './Sidebar.module.css';
 import { paneDefaults } from './paneRegions';
 import { SidebarPanes } from './SidebarPanes';
@@ -266,7 +265,6 @@ function SidebarRegion({
       aria-busy={sidebar === undefined ? 'true' : undefined}
       style={{
         '--_size': layout?.width == null ? undefined : `${String(layout.width)}px`,
-        '--_lane': systemLane() === 0 ? undefined : `${String(systemLane())}px`,
       }}
       onFocus={
         onFocusWithin === undefined

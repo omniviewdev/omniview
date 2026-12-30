@@ -10,7 +10,7 @@
     /* A scroll bar that always stands has room of its own, so that it cuts no name (`scrollLane.ts`). */
     inline-size: clamp(
       180px,
-      var(--_size, calc(244px + var(--_lane, 0px))),
+      var(--_size, calc(244px + var(--_bar-lane, 0px))),
       max(180px, min(480px, 40vw))
     );
     min-inline-size: 0;
