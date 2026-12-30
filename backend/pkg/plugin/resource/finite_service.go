@@ -85,27 +85,27 @@ type finiteState struct {
 	activeQueries atomic.Int32
 }
 
-func (c *controller) getLifecycle(ctx context.Context, pluginID string) (resourcev2.ConnectionLifecycle, error) {
-	_, lifecycle, err := c.lifecycleGeneration(ctx, pluginID)
+func (g *generations) getLifecycle(ctx context.Context, pluginID string) (resourcev2.ConnectionLifecycle, error) {
+	_, lifecycle, err := g.lifecycleGeneration(ctx, pluginID)
 	return lifecycle, err
 }
 
 // lifecycleGeneration is getLifecycle with the generation that the lifecycle belongs to, read together, so that a
 // failure of a call on it is reported of the process that was called.
-func (c *controller) lifecycleGeneration(
+func (g *generations) lifecycleGeneration(
 	ctx context.Context, pluginID string,
 ) (*pluginState, resourcev2.ConnectionLifecycle, error) {
-	c.pluginsMu.RLock()
-	generation := c.plugins[pluginID]
+	g.pluginsMu.RLock()
+	generation := g.plugins[pluginID]
 	var provider ResourceProvider
 	if generation != nil {
 		provider = generation.provider
 	}
-	c.pluginsMu.RUnlock()
+	g.pluginsMu.RUnlock()
 	if provider == nil {
 		return nil, nil, apperror.PluginNotFound(pluginID)
 	}
-	features, err := c.providerFeatures(ctx, pluginID, provider)
+	features, err := g.providerFeatures(ctx, pluginID, provider)
 	if err != nil {
 		return nil, nil, err
 	}

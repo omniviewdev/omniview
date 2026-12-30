@@ -545,9 +545,9 @@ func (c *controller) observeCatalogBinding(ctx context.Context, route *authority
 }
 
 // Caller holds pluginsMu. The captured epoch is not inferred from the catalog.
-func (c *controller) catalogStateLocked(ctx context.Context, pluginID string, admission catalogAdmission, expected *observedSearchCatalog) (catalogBindingState, error) {
+func (g *generations) catalogStateLocked(ctx context.Context, pluginID string, admission catalogAdmission, expected *observedSearchCatalog) (catalogBindingState, error) {
 	generation, connection := admission.generation, admission.epoch.Connection
-	epoch, err := c.currentSourceEpochLocked(ctx, pluginID, generation, connection)
+	epoch, err := g.currentSourceEpochLocked(ctx, pluginID, generation, connection)
 	if err != nil {
 		return catalogBindingState{}, err
 	}
@@ -562,8 +562,8 @@ func (c *controller) catalogStateLocked(ctx context.Context, pluginID string, ad
 }
 
 // Caller holds pluginsMu.
-func (c *controller) currentSourceEpochLocked(ctx context.Context, pluginID string, generation *pluginState, connection string) (uint64, error) {
-	if err := c.currentGenerationLocked(ctx, pluginID, generation); err != nil {
+func (g *generations) currentSourceEpochLocked(ctx context.Context, pluginID string, generation *pluginState, connection string) (uint64, error) {
+	if err := g.currentGenerationLocked(ctx, pluginID, generation); err != nil {
 		return 0, err
 	}
 	if generation.ctx.Err() != nil {
