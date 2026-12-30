@@ -1,5 +1,5 @@
-import { useMenu, type MenuItem } from '@omniviewdev/kit';
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useMenu, type CollectionFooterAction, type MenuItem } from '@omniviewdev/kit';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   clip,
   copyToClipboard,
@@ -11,6 +11,7 @@ import type { OpenHow } from '../../../shell/core/tabs';
 import { editIdentityItem } from '../connections';
 import { type HostConnections } from '../../../shell/connections/contracts';
 import { type ConnectionsState } from '../../../shell/connections/types';
+import type { PageMemory } from '../../../page';
 import type { PluginSource } from '../../loader/pluginSource';
 import {
   Home,
@@ -29,6 +30,7 @@ import {
 } from './homeModel';
 import { headingsIn, rowOfMenu, tableRowsOf } from './homeRows';
 import type { HomePart } from './parts';
+import { chosenWords, useSelected } from './selection';
 import { useLook } from './useLook';
 import type HomeLeftOpen from '../leftopen/HomeLeftOpen';
 import type HomeResolved from '../problems/HomeResolved';
@@ -38,6 +40,7 @@ import type { FolderWork } from '../organization/FolderPlace';
 import { staysWords } from '../organization/folders';
 import type { OrganizationState } from '../../../shell/organization/types';
 import { useReadAgain } from './readAgain';
+import { usePageMemory } from '../../../shell/pageMemory';
 import {
   HOME_PAGE_ID,
   type HostPageDefinition,
@@ -97,6 +100,8 @@ type HomeContentProps = {
   readonly onAddPlugin?: HomeProps['onAddPlugin'];
   /** Opens the registry. Absent: this window has none. */
   readonly onBrowsePlugins?: (() => void) | undefined;
+  /** Where the tab keeps what is ticked. Absent: it is gone with the page. */
+  readonly memory?: PageMemory | undefined;
   /** Absent: the window has no list of problems. */
   readonly problems?: HomeProblems | undefined;
 };
@@ -117,6 +122,7 @@ export function HomeContent({
   onOpenPlugin,
   onAddPlugin,
   onBrowsePlugins,
+  memory,
   problems,
 }: HomeContentProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
@@ -274,6 +280,27 @@ export function HomeContent({
         });
     }
   };
+
+  const [selected, select, clear] = useSelected(memory);
+  // One that is gone from Home is not ticked any more, and is again when it comes back.
+  const chosen = useMemo(
+    () => [...model.rows.values()].filter(({ id }) => selected.has(id)),
+    [model, selected],
+  );
+  const shown = useRef<ReadonlySet<string>>(new Set());
+  const noteShown = useCallback((ids: ReadonlySet<string>): void => {
+    shown.current = ids;
+  }, []);
+  /** Puts connections into a folder, or moves them out of `from`. It says how many of them are not to be seen. */
+  const file = (connections: readonly HomeConnectionRow[], from?: HomeFolder): void => {
+    begin({
+      do: 'file',
+      connections,
+      from,
+      unseen: connections.filter(({ id }) => !shown.current.has(id)).length,
+    });
+  };
+  const chosenIds = useMemo(() => new Set(chosen.map(({ id }) => id)), [chosen]);
 
   const own = model.folders.filter(({ keeper }) => keeper === undefined);
   const countOf = ({ rows, waiting, unlisted }: HomeFolder): number =>
@@ -433,6 +460,128 @@ export function HomeContent({
     ];
   };
 
+  const isStarred = ({ id }: HomeConnectionRow): boolean =>
+    model.favourites.rows.some((row) => row.id === id);
+  /** Puts the star on connections or takes it off all of them. The details of some are kept by their app: they are left out, which is said. */
+  const starring = (
+    rows: readonly HomeConnectionRow[],
+  ):
+    | { readonly label: string; readonly why: string | undefined; readonly run: () => void }
+    | undefined => {
+    const cards = connections?.cards;
+    if (cards === undefined || rows.some(({ plugin }) => cards.where(plugin) === undefined)) {
+      return undefined;
+    }
+
+    const mine = rows.filter(({ plugin }) => cards.where(plugin) === 'here');
+    const theirs = rows.filter(({ plugin }) => cards.where(plugin) === 'app');
+    const apps = [...new Set(theirs.map(({ app }) => app))];
+    const keepers = apps.join(' and ');
+    const [keep, them] = apps.length > 1 ? ['keep their', 'them'] : ['keeps its', keepers];
+    const on = mine.length === 0 || !mine.every(isStarred);
+    return {
+      label: on ? 'Add to favorites' : 'Remove from favorites',
+      why:
+        mine.length === 0
+          ? `${keepers} ${keep} own favorites. Open ${them} and mark them there.`
+          : undefined,
+      run: () => {
+        void cards
+          .favourites(
+            mine,
+            on,
+            theirs.length === 0
+              ? undefined
+              : `${String(theirs.length)} ${theirs.length === 1 ? 'is' : 'are'} left out: ${keepers} ${keep} own favorites.`,
+          )
+          .then((done) => {
+            if (done && rows.length === 1) {
+              tell(
+                on
+                  ? `Added ${rows[0].name} to favorites`
+                  : `Removed ${rows[0].name} from favorites`,
+              );
+            }
+          });
+      },
+    };
+  };
+
+  /** What is done with the row: with it alone, or with all that are ticked where it is one of them. */
+  const withTicked = (row: HomeConnectionRow): readonly HomeConnectionRow[] =>
+    chosenIds.has(row.id) ? chosen : [row];
+  /** What can be done with connections and the folders. `inside`: the folder that the menu was opened in. */
+  const filingOf = (
+    rows: readonly HomeConnectionRow[],
+    inside: string | undefined,
+  ): readonly MenuItem[] => {
+    if (folders === undefined) {
+      return [];
+    }
+
+    const add: MenuItem = {
+      kind: 'action',
+      id: 'add-to-folder',
+      label: 'Add to folder…',
+      onSelect: () => {
+        file(rows);
+      },
+    };
+    const folder = own.find(({ key }) => key === inside);
+    if (folder === undefined) {
+      return [add];
+    }
+
+    const there = rows.filter(({ id }) => folder.rows.some((row) => row.id === id));
+    const some = there.length === rows.length ? '' : `${String(there.length)} `;
+    return [
+      add,
+      {
+        kind: 'action',
+        id: 'move-to-folder',
+        label: `Move ${some}to folder…`,
+        onSelect: () => {
+          file(there, folder);
+        },
+      },
+      {
+        kind: 'action',
+        id: 'remove-from-folder',
+        label: `Remove ${some}from ${clip(folder.name, 40)}`,
+        onSelect: () => {
+          void folders.remove(folder, there);
+        },
+      },
+    ];
+  };
+
+  const chosenItemsOf = (inside: string | undefined): readonly MenuItem[] => {
+    const star = starring(chosen);
+    return [
+      {
+        kind: 'group',
+        id: 'chosen',
+        label: chosenWords(chosen),
+        items: [
+          ...(star === undefined
+            ? []
+            : [
+                {
+                  kind: 'action' as const,
+                  id: 'favourite',
+                  label: star.label,
+                  disabled: star.why ?? false,
+                  onSelect: star.run,
+                },
+              ]),
+          ...filingOf(chosen, inside),
+        ],
+      },
+      { kind: 'separator', id: 'clear-separator' },
+      { kind: 'action', id: 'clear', label: 'Clear selection', onSelect: clear },
+    ];
+  };
+
   const editIdentity = connections?.identity?.open;
   const itemsOf = (row: HomeConnectionRow, inside: string | undefined): readonly MenuItem[] => {
     const copy: MenuItem = {
@@ -446,33 +595,8 @@ export function HomeContent({
       },
     };
     const where = connections?.cards?.where(row.plugin);
-    const isFavourite = model.favourites.rows.some(({ id }) => id === row.id);
-    const folder = own.find(({ key }) => key === inside);
-    const filing: readonly MenuItem[] =
-      folders === undefined
-        ? []
-        : [
-            {
-              kind: 'action',
-              id: 'add-to-folder',
-              label: 'Add to folder…',
-              onSelect: () => {
-                begin({ do: 'file', connection: row });
-              },
-            },
-            ...(folder === undefined
-              ? []
-              : [
-                  {
-                    kind: 'action' as const,
-                    id: 'remove-from-folder',
-                    label: `Remove from ${clip(folder.name, 40)}`,
-                    onSelect: () => {
-                      void folders.remove(folder, row);
-                    },
-                  },
-                ]),
-          ];
+    const star = starring([row]);
+    const filing = filingOf([row], inside);
     const marks: readonly MenuItem[] =
       where === undefined
         ? []
@@ -496,24 +620,7 @@ export function HomeContent({
                   connections?.cards?.edit(row.plugin, row.key);
                 },
               },
-              {
-                kind: 'action',
-                id: 'favourite',
-                label: isFavourite ? 'Remove from favorites' : 'Add to favorites',
-                onSelect: () => {
-                  void connections?.cards
-                    ?.favourite(row.plugin, row.key, !isFavourite)
-                    .then((done) => {
-                      if (done) {
-                        tell(
-                          isFavourite
-                            ? `Removed ${row.name} from favorites`
-                            : `Added ${row.name} to favorites`,
-                        );
-                      }
-                    });
-                },
-              },
+              { kind: 'action', id: 'favourite', label: star!.label, onSelect: star!.run },
             ];
     const card = [...marks, ...filing];
     const disconnect = row.runs === true ? connections?.disconnect : undefined;
@@ -597,9 +704,34 @@ export function HomeContent({
   const menu = useMenu((contextKey) => {
     const { id, folder } = rowOfMenu(contextKey ?? '');
     const row = model.rows.get(id);
-    return row === undefined ? headingItemsOf(id) : itemsOf(row, folder);
+    return row === undefined
+      ? headingItemsOf(id)
+      : chosen.length > 1 && chosenIds.has(id)
+        ? chosenItemsOf(folder)
+        : itemsOf(row, folder);
   }, starting);
   const pageMenu = useMenu(() => pageItems, '');
+
+  const chosenStar = chosen.length === 0 ? undefined : starring(chosen);
+  const footerActions: readonly CollectionFooterAction[] = [
+    {
+      id: 'add-to-folder',
+      label: 'Add to folder…',
+      onSelect: () => {
+        file(chosen);
+      },
+    },
+    ...(chosenStar === undefined
+      ? []
+      : [
+          {
+            id: 'favourite',
+            label: chosenStar.label,
+            disabledReason: chosenStar.why,
+            onSelect: chosenStar.run,
+          },
+        ]),
+  ];
 
   const page = (
     <Home
@@ -630,6 +762,26 @@ export function HomeContent({
           ? undefined
           : (folder) => {
               begin({ do: 'edit', folder });
+            }
+      }
+      selection={
+        folders === undefined
+          ? undefined
+          : {
+              selected: chosenIds,
+              onSelect: select,
+              onClear: clear,
+              onShown: noteShown,
+              actions: footerActions,
+              onTakeOut: (row, inside) => {
+                const folder = own.find(({ key }) => key === inside);
+                const some = withTicked(row).filter(({ id }) =>
+                  folder?.rows.some((one) => one.id === id),
+                );
+                if (folder !== undefined && some.length > 0) {
+                  void folders.remove(folder, some);
+                }
+              },
             }
       }
       announcement={told}
@@ -685,7 +837,10 @@ function HomePage({
   addPlugin,
   browsePlugins,
   problems,
+  tabs,
+  tabId,
 }: HostPageProps) {
+  const memory = usePageMemory(tabs, tabId);
   return (
     <HomeContent
       plugins={plugins}
@@ -694,6 +849,7 @@ function HomePage({
       onOpenPlugin={openPlugin}
       onAddPlugin={addPlugin}
       onBrowsePlugins={browsePlugins}
+      memory={memory}
       problems={problems}
     />
   );

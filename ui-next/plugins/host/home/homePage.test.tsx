@@ -1,12 +1,14 @@
 import { MenuHost } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import type { TabsStore } from '../../../shell';
 import type { HostConnection } from '../../../shell/connections/types';
 import { HomeContent, homePage } from './homePage';
 import {
   connection,
   connectionStore,
   hostConnections,
+  pageTabs,
   pluginSource,
   readyEntry,
   saidOf,
@@ -31,6 +33,16 @@ const STARTING = [
   connection('beta', 'b1', 'sandbox', 'disconnected'),
 ];
 
+// The page loads this code when it is first asked for. On a busy machine that takes longer than a test may, and is none of what the tests are about.
+beforeAll(async () => {
+  await Promise.all([
+    import('../organization/FolderPlace'),
+    import('../leftopen/HomeLeftOpen'),
+    import('../problems/HomeResolved'),
+    import('../problems/resolved'),
+  ]);
+}, 60_000);
+
 type Surface = 'tab' | 'window';
 type Mounted = {
   readonly plugins: FakePlugins;
@@ -45,6 +57,8 @@ type Options = {
   readonly failed?: boolean;
   readonly menu?: boolean;
   readonly reading?: readonly string[];
+  /** The tabs of the window, which keep what the page gives them. */
+  readonly tabs?: TabsStore;
 };
 
 /** Home in the surface, over fake stores. */
@@ -60,10 +74,11 @@ function mount(surface: Surface, options: Options = {}): Mounted {
   const openPlugin = vi.fn<(plugin: string, event: unknown) => void>();
   const connections = options.connections === null ? undefined : host;
   const { Page } = homePage;
+  const tabs = options.tabs ?? pageTabs();
   const content =
     surface === 'tab' ? (
       <Page
-        tabs={undefined as never}
+        tabs={tabs}
         tabId="tab-1"
         plugins={plugins}
         onRetry={vi.fn()}
@@ -95,7 +110,7 @@ const nameOf = (row: HTMLElement): string | null | undefined =>
   row.querySelector('[data-home-part="name"]')?.textContent;
 /** What a row of the table says beside its name. */
 const cellsOf = (row: HTMLElement): string =>
-  [...row.querySelectorAll('td')]
+  [...row.querySelectorAll('td:not([data-ov-kind="select"])')]
     .map(
       (one) =>
         one.querySelector('[role="img"]')?.getAttribute('aria-label') ??
@@ -195,6 +210,183 @@ describe('one component for the tab and for the empty window', () => {
 
     mount('tab', { menu: false });
     expect(screen.queryByText('No tabs are open.')).toBeNull();
+  });
+});
+
+describe('several connections at once', () => {
+  const FOLDERS = [
+    {
+      key: 'g_pay',
+      name: 'Payments',
+      of: [
+        ['acme', 'a1'],
+        ['acme', 'a2'],
+      ],
+      count: 2,
+    },
+    {
+      key: 'g_lab',
+      name: 'Lab',
+      of: [
+        ['acme', 'a2'],
+        ['beta', 'b1'],
+      ],
+      count: 2,
+    },
+  ] as const;
+  const several = (options: Options = {}, more: Parameters<typeof saidOf>[1] = {}): Mounted => {
+    const mounted = mount('tab', options);
+    act(() => {
+      mounted.host.organization.say(saidOf(STARTING, { folders: FOLDERS, ...more }));
+    });
+    return mounted;
+  };
+
+  const boxes = (name: string) => screen.getAllByRole('checkbox', { name: `Select ${name}` });
+  const footer = () => screen.getByText(/ selected$/).textContent;
+  const label = (one: HTMLElement) => one.textContent;
+
+  it('are ticked wherever they stand, and count once', () => {
+    several();
+    const [inPayments, inLab] = boxes('production');
+    fireEvent.click(inPayments);
+    expect(inLab).toBeChecked();
+    expect(footer()).toBe('1 selected');
+    expect(screen.getByText('Also ticked in Payments, Lab')).toBeInTheDocument();
+    fireEvent.click(boxes('Lab')[0]);
+    expect(footer(), 'a heading takes all below it').toBe('2 selected');
+    expect(boxes('Payments')[0]).toHaveProperty('indeterminate', true);
+  });
+
+  it('stay ticked while something is searched for, and with the tab', () => {
+    const tabs = pageTabs();
+    several({ tabs });
+    fireEvent.click(boxes('staging')[0]);
+    fireEvent.click(boxes('sandbox')[0]);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'sand' } });
+    expect(footer()).toBe('2 selected');
+    expect(screen.getByText('1 not shown')).toBeInTheDocument();
+    cleanup();
+    several({ tabs, reading: ['beta'] });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'sand' } });
+    expect(screen.getByText(/^1 not shown · Reading connections of Beta/)).toBeInTheDocument();
+    cleanup();
+    several({ tabs });
+    expect(footer()).toBe('2 selected');
+    expect(boxes('staging')[0]).toBeChecked();
+  });
+
+  it('are what the menu of a ticked row is for, and no other row', () => {
+    const { host } = several({}, { keepers: ['beta'] });
+    fireEvent.click(boxes('staging')[0]);
+    fireEvent.click(boxes('production')[0]);
+    fireEvent.click(boxes('sandbox')[0]);
+    rightClick(row('staging'));
+    expect(screen.getByRole('group', { name: '3 connections' })).toBeInTheDocument();
+    expect(screen.getAllByRole('menuitem').map(label)).toEqual([
+      'Add to favorites',
+      'Add to folder…',
+      'Move 2 to folder…',
+      'Remove 2 from Payments',
+      'Clear selection',
+    ]);
+    fireEvent.click(item('Remove 2 from Payments'));
+    expect(host.folders.remove).toHaveBeenCalledWith(expect.objectContaining({ key: 'g_pay' }), [
+      expect.objectContaining({ key: 'a1' }),
+      expect.objectContaining({ key: 'a2' }),
+    ]);
+    rightClick(row('staging'));
+    fireEvent.click(item('Add to favorites'));
+    expect(host.cards.favourites).toHaveBeenCalledWith(
+      [expect.objectContaining({ key: 'a1' }), expect.objectContaining({ key: 'a2' })],
+      true,
+      '1 is left out: Beta keeps its own favorites.',
+    );
+    rightClick(row('staging'));
+    fireEvent.click(item('Clear selection'));
+    expect(screen.queryByText(/ selected$/)).toBeNull();
+    fireEvent.click(boxes('staging')[0]);
+    rightClick(row('sandbox'));
+    expect(item('Open')).toBeInTheDocument();
+  });
+
+  it('are taken by the keys: Space, all, and Escape gives them back', () => {
+    several();
+    const first = row('staging');
+    focus(first);
+    fireEvent.keyDown(first, { key: ' ' });
+    expect(footer()).toBe('1 selected');
+    fireEvent.keyDown(first, { key: 'a', ctrlKey: true });
+    expect(footer()).toBe('3 selected');
+    fireEvent.keyDown(first, { key: 'Escape' });
+    expect(screen.queryByText(/ selected$/)).toBeNull();
+    expect(first).toHaveFocus();
+  });
+
+  it('leave a search first by Escape, and are given back with the next one', () => {
+    several();
+    fireEvent.click(boxes('staging')[0]);
+    const field = screen.getByRole('searchbox');
+    fireEvent.change(field, { target: { value: 'sand' } });
+    focus(row('sandbox'));
+    fireEvent.keyDown(row('sandbox'), { key: 'Escape' });
+    expect(field).toHaveValue('');
+    expect(field).toHaveFocus();
+    expect(footer()).toBe('1 selected');
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(screen.queryByText(/ selected$/)).toBeNull();
+  });
+
+  it('are ticked by the box alone: a press on the row does what it does with nothing ticked', () => {
+    const { host } = several();
+    fireEvent.click(boxes('staging')[0]);
+    fireEvent.click(within(row('sandbox')).getByText('sandbox'));
+    expect(host.go).toHaveBeenCalledTimes(1);
+    expect(footer()).toBe('1 selected');
+    fireEvent.click(boxes('sandbox')[0].closest('td')!);
+    expect(host.go).toHaveBeenCalledTimes(1);
+    expect(footer()).toBe('2 selected');
+  });
+
+  it('say why the star is off where an app keeps its own', () => {
+    several({}, { keepers: ['beta'] });
+    fireEvent.click(boxes('sandbox')[0]);
+    expect(screen.getByRole('button', { name: 'Add to favorites' })).toHaveAccessibleDescription(
+      'Beta keeps its own favorites. Open Beta and mark them there.',
+    );
+    cleanup();
+    several({}, { keepers: ['acme', 'beta'] });
+    fireEvent.click(boxes('sandbox')[0]);
+    fireEvent.click(boxes('staging')[0]);
+    expect(screen.getByRole('button', { name: 'Add to favorites' })).toHaveAccessibleDescription(
+      'Acme and Beta keep their own favorites. Open them and mark them there.',
+    );
+  });
+
+  it('leave their folder by Delete, once, and Backspace takes nothing away', () => {
+    const { host } = several();
+    const first = row('staging');
+    focus(first);
+    fireEvent.keyDown(first, { key: 'Delete', repeat: true });
+    fireEvent.keyDown(first, { key: 'Backspace' });
+    expect(host.folders.remove).not.toHaveBeenCalled();
+    fireEvent.keyDown(first, { key: 'Delete' });
+    expect(host.folders.remove).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ key: 'g_pay' }),
+      [expect.objectContaining({ key: 'a1' })],
+    );
+    const heading = boxes('Payments')[0].closest('tr')!;
+    fireEvent.keyDown(heading, { key: 'Delete' });
+    expect(host.folders.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('give the focus to the list when Clear selection leaves with them', () => {
+    several();
+    fireEvent.click(boxes('staging')[0]);
+    const clear = screen.getByRole('button', { name: 'Clear selection' });
+    focus(clear);
+    fireEvent.click(clear);
+    expect(document.activeElement).toBe(boxes('Payments')[0].closest('tr')!);
   });
 });
 
@@ -300,7 +492,11 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
       fireEvent.click(item('Remove from favorites'));
       await Promise.resolve();
     });
-    expect(host.cards.favourite).toHaveBeenCalledWith('acme', 'a2', false);
+    expect(host.cards.favourites).toHaveBeenCalledWith(
+      [expect.objectContaining({ plugin: 'acme', key: 'a2' })],
+      false,
+      undefined,
+    );
     expect(announced()).toBe('Removed production from favorites');
 
     rightClick(row('sandbox'));
@@ -750,10 +946,9 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
       expect(names()).toContain('Remove from Lab');
       expect(names()).not.toContain('Remove from Payments');
       await choose('Remove from Lab');
-      expect(host.folders.remove).toHaveBeenCalledWith(
-        expect.objectContaining(lab),
+      expect(host.folders.remove).toHaveBeenCalledWith(expect.objectContaining(lab), [
         expect.objectContaining({ plugin: 'acme', key: 'a1' }),
-      );
+      ]);
       for (const [name, of] of [
         ['No folder', 'production'],
         ['Mine', 'sandbox'],

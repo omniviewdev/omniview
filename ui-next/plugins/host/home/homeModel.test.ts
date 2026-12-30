@@ -463,6 +463,7 @@ describe('what the next undo takes back', () => {
     [{ verb: 'favourite', count: 1, called: 'prod' }, 'Undo "Added prod to favorites"'],
     [{ verb: 'unfavourite', count: 1, called: 'prod' }, 'Undo "Removed prod from favorites"'],
     [{}, 'Undo last change'],
+    [{ verb: 'refiled', count: 3, name: 'Lab' }, 'Undo "Moved 3 to Lab"'],
     [{ verb: 'details', count: 1 }, 'Undo last change'],
   ])('is said of %j', (last, label) => {
     expect(words({ revision: 1, ...last })).toBe(label);

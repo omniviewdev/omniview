@@ -6,12 +6,15 @@ import {
   connection,
   connectionStore,
   hostConnections,
+  pageTabs,
   pluginSource,
   readyEntry,
   saidOf,
   type FakeHost,
   type FakePlugins,
 } from './homeTesting';
+
+const TABS = pageTabs();
 
 // What the host hands Home from one render to the next (HM2). `Home` draws a row again only when the row is another object or one of the handlers it was given is another function (`Home.test.tsx`, "what the page costs"), so the
 // other half of "a store that changes one connection draws that row and no other" is held here, at the host: what it gives is the same object, function and text for everything that did not change. `Home` is replaced by a stand-in
@@ -46,7 +49,7 @@ beforeEach(() => {
   const { Page } = homePage;
   render(
     <Page
-      tabs={undefined as never}
+      tabs={TABS}
       tabId="tab-1"
       plugins={plugins}
       onRetry={vi.fn()}
