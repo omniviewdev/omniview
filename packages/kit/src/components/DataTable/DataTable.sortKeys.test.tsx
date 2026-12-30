@@ -37,7 +37,7 @@ it('reads the key of a row once, however often the table is sorted', () => {
       columns={columns}
       getRowKey={rowKey}
       sort={sort}
-      onSortChange={() => {}}
+      onSortChange={() => undefined}
     />
   );
   const { rerender } = render(table());

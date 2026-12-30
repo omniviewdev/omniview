@@ -37,11 +37,4 @@
     gap: 0 var(--ov-spacing-4);
     min-inline-size: 0;
   }
-
-  .doubt {
-    color: var(--ov-fg-muted);
-    font-size: var(--ov-fs-12);
-    font-weight: 400;
-    line-height: var(--ov-lh-16);
-  }
 }

@@ -1,3 +1,4 @@
+import { Text } from '@omniviewdev/kit';
 import type { Environment } from './organization/types';
 import { doubtTip, saidOf } from './doubt';
 import styles from './Plate.module.css';
@@ -31,7 +32,10 @@ export function PlateInWords({ environment }: PlateProps) {
     <Plate environment={environment} />
   ) : (
     <span className={styles.words}>
-      <Plate environment={environment} /> <span className={styles.doubt}>{doubt}</span>
+      <Plate environment={environment} />{' '}
+      <Text variant="caption" tone="muted">
+        {doubt}
+      </Text>
     </span>
   );
 }
