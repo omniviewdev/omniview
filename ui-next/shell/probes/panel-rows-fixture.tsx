@@ -36,6 +36,8 @@ type Case = {
   readonly reads?: boolean;
   /** The environment of the connection is not known at first: `__rows.tell` says it. */
   readonly late?: boolean;
+  /** Nobody can read whether it is production. */
+  readonly unknown?: boolean;
   /** The log is read as it was before. */
   readonly previous?: boolean;
 };
@@ -58,6 +60,7 @@ const contextOf = (name: string): TabContext => ({
   connection: { id: name, name, visual: `connection:acme/${name}` },
 });
 const PRODUCTION = { word: 'Production', production: true };
+const UNKNOWN = { word: 'Not known here', doubt: 'unread' } as const;
 const nothing = () => undefined;
 const reopened = (): LogReopened => ({ status: 'reopened' });
 const MENU = {
@@ -180,7 +183,7 @@ function draw(given: Case) {
       })),
     }),
     environments: {
-      of: () => (told ? PRODUCTION : undefined),
+      of: () => (told ? (given.unknown === true ? UNKNOWN : PRODUCTION) : undefined),
       follow: (_: string, __: string, listener: () => void) => {
         return addListener(listeners, listener);
       },

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MenuHost } from '@omniviewdev/kit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Session, PanelStore } from '../core/panel';
-import { teardown } from '../notices/testing';
+import { installPopover, teardown } from '../notices/testing';
 import { StaticShell } from '../testing';
 import { BesideButtons, useBesideEntry } from './Beside';
 import type { ReactElement } from 'react';
@@ -346,6 +346,25 @@ describe('the way between the log and the shell of a container', () => {
       '[data-shell-part="sessionTabs"] [aria-selected="true"]',
     )?.parentElement;
     fireEvent.click(pressed!.querySelector('[data-shell-part="sessionClose"]')!);
+    await onTab(store, 'terminal');
+    const before = shells(store);
+    close(document.activeElement!);
+    expect(shells(store)).toBe(before - 1);
+  });
+
+  it('closes by key at once after Close session in the menu of the tab', async () => {
+    installPopover();
+    const { store, id } = mount(both);
+    act(() => {
+      store.activateSession(id('logs', 'orders'));
+      store.showBeside('logs', 'terminal');
+    });
+    screen.getByRole('textbox', { name: /^logs/ }).focus();
+    fireEvent.contextMenu(
+      document.querySelector('[data-shell-part="sessionTabs"] [aria-selected="true"]')!,
+      { button: 2 },
+    );
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Close session' }));
     await onTab(store, 'terminal');
     const before = shells(store);
     close(document.activeElement!);

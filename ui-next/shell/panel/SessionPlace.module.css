@@ -103,49 +103,69 @@
   }
 
   /* The least: the name over its plate, and nothing of what the session is of. Only here a name may be cut, one that is longer than the row; its tip has it whole. */
-  :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare']) .place {
-    flex: 0 1 auto;
-    min-inline-size: min-content;
-  }
-
   :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare'])
     .place
     > :not(.words, .other) {
     display: none;
   }
 
-  :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare']) .words {
-    flex: 0 0 auto;
-  }
-
   :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare']) .name {
     flex-direction: column;
     align-items: flex-start;
-    gap: var(--ov-spacing-2);
+    gap: 0;
   }
 
+  :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare'])
+    .name
+    > [data-shell-part='plate'] {
+    margin-block-start: var(--ov-spacing-2);
+  }
+
+  /* As much of the name as there is room for, and never less than its beginning, a short one whole, and its plate. */
+  :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare']) .place {
+    --_begins: 82px;
+    --_most: 168px;
+
+    flex: 0 1 auto;
+    max-inline-size: calc(var(--_most) * var(--ov-text-scale));
+  }
+
+  [data-ov-room='least'] .place {
+    --_begins: 136px;
+    --_most: 240px;
+  }
+
+  :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare']) .words {
+    flex: 0 1 auto;
+  }
+
+  /* A word longer than PRODUCTION is cut before the name goes; its tip has it whole. */
+  :is([data-ov-room='last'], [data-ov-room='bare']) .name > [data-shell-part='plate'] {
+    max-inline-size: calc(var(--_begins) * var(--ov-text-scale));
+  }
+
+  /* The name takes no width of its own: it is drawn as wide as there is room. Two copies of it that nobody sees or hears say what that may be, in the letters that it has: the first at the least, and the second, which may break anywhere, at the most. */
   :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare']) .text {
-    max-inline-size: calc(136px * var(--ov-text-scale));
+    inline-size: 0;
+    min-inline-size: 100%;
   }
 
-  /* As much of the name as there is room for, and never less than its beginning. */
-  :is([data-ov-room='last'], [data-ov-room='bare']) .place {
-    flex: 0 1 auto;
-    min-inline-size: calc(82px * var(--ov-text-scale));
-    max-inline-size: calc(168px * var(--ov-text-scale));
+  :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare']) .name::before,
+  :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare']) .name::after {
+    block-size: 0;
+    overflow: hidden;
+    font-weight: 600;
+    content: attr(data-name);
+    visibility: hidden;
   }
 
-  [data-ov-room='last'] .place:not([data-page-unsaid]):has(> .other:not(:empty)) {
-    min-inline-size: calc(82px * var(--ov-text-scale) + 24px);
+  :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare']) .name::before {
+    max-inline-size: calc(var(--_begins) * var(--ov-text-scale));
   }
 
-  :is([data-ov-room='last'], [data-ov-room='bare']) .words {
-    flex: 0 1 auto;
-    min-inline-size: 0;
-  }
-
-  :is([data-ov-room='last'], [data-ov-room='bare']) .text {
-    max-inline-size: 100%;
+  :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare']) .name::after {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare'])
@@ -174,10 +194,6 @@
   }
 
   /* Less room than the name needs: its picture stands for it, and the tip has it. */
-  .place.place[data-place-tile] {
-    min-inline-size: min-content;
-  }
-
   .place[data-place-tile] > :not(.words, .other) {
     display: grid;
   }
