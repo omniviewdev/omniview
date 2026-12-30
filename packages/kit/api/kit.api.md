@@ -5501,6 +5501,7 @@ export type SettingsRowProps = {
     readonly children: ReactNode;
     readonly help?: string | undefined;
     readonly info?: string | undefined;
+    readonly lane?: boolean | undefined;
     readonly readOnly?: boolean | undefined;
     readonly layout?: SettingsRowLayout | undefined;
     readonly depth?: 0 | 1 | 2 | undefined;

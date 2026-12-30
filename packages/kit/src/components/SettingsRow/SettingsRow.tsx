@@ -24,6 +24,8 @@ export type SettingsRowProps = {
   readonly help?: string | undefined;
   /** What the setting is for, kept off the page behind an info glyph after the label (see `Field`). Use it where the row carries no sentence. */
   readonly info?: string | undefined;
+  /** @deprecated A message takes its line only while there is one: nothing reads it. */
+  readonly lane?: boolean | undefined;
   /** The value is a fact that cannot be changed: selectable, not dimmed. */
   readonly readOnly?: boolean | undefined;
   /** Default `aligned`. */
