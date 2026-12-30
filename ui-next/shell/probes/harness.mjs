@@ -130,8 +130,10 @@ export async function open(
   { init, native = false, silentHost = false, waitFor = '[data-shell-part="window"]' } = {},
 ) {
   // The native window's screen is larger than its page: a page as large as its screen is a fullscreen window, which has no window controls and so no safe area for them.
+  // A place is read where a thing ends and not on its way there.
   const context = await browser.newContext({
     viewport,
+    reducedMotion: 'reduce',
     ...(native ? { screen: { width: viewport.width + 200, height: viewport.height + 200 } } : {}),
   });
   // The fixtures have no Go host behind them. A read that fails is read again after a wait, which is work at rest that no part did; a read that is never answered is not.

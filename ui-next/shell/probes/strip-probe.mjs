@@ -509,12 +509,14 @@ async function states(browser, engine, viewportName, viewport, origin) {
     backgroundColor: await token('--ov-surface-content'),
     edge: await token('--ov-border-popup'),
   };
-  // The ring and the corner of a control are the look's: 3 px in the theme's ring colour, and the corner of its area.
+  // The ring and the corner of a control are the look's: 3 px in the theme's ring colour, and the corner of its area. What is disabled has the veil of every ground.
+  const off = await token('--ov-icon-disabled');
   const ring = { width: '3px', color: await token('--ov-focus-ring') };
   const look = (measured, name) =>
     Object.fromEntries(
       Object.entries(measured).map(([key, value]) => {
         if (key === 'outline') return [key, value.style === 'none' ? value : { ...value, ...ring }];
+        if (key === 'color' && value === 'rgb(95, 98, 105)') return [key, off];
         if (key === 'borderRadius' && value === '4px' && name !== 'activeClose')
           return [key, '6px'];
         return [key, typeof value === 'object' && value !== null ? look(value, name) : value];
