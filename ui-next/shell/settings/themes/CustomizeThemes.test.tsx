@@ -123,8 +123,8 @@ describe('Customize theme', () => {
     input('Theme name', 'One of my themes');
     const save = editor.getByRole('button', { name: 'Save theme' });
     openRole('accent');
-    input('Color for accent', '#010203');
-    galleryColor('accent', '#010203');
+    input('Color for accent', '#3F8AE0');
+    galleryColor('accent', '#3F8AE0');
     expect(save).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(save);
     expect(host.SaveUserTheme).not.toHaveBeenCalled();
