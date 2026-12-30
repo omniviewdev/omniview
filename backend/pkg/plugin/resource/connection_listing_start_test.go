@@ -136,6 +136,10 @@ func TestAPromotedDependencyConnectsWithAListThatComesLater(t *testing.T) {
 // A list that a person's Refresh brought while the host pauses before it asks again ends the reading, and what waits for the
 // first list runs then.
 func TestAListHadByAnotherWayEndsTheReading(t *testing.T) {
+	synctest.Test(t, aListHadByAnotherWayEndsTheReading)
+}
+
+func aListHadByAnotherWayEndsTheReading(t *testing.T) {
 	const wait = 2 * time.Second
 	ctrl, _ := newTestControllerWithEmitter(t)
 	ctrl.profiles.startWait, ctrl.profiles.listingWait = 20*time.Millisecond, wait
@@ -315,6 +319,10 @@ func TestAnAskThatGivesWayKeepsItsPace(t *testing.T) {
 
 // Nobody who stops a connection waits for a watched change that is asked for again.
 func TestAStopDoesNotWaitForAWatchedListThatIsAskedAgain(t *testing.T) {
+	synctest.Test(t, aStopDoesNotWaitForAWatchedListThatIsAskedAgain)
+}
+
+func aStopDoesNotWaitForAWatchedListThatIsAskedAgain(t *testing.T) {
 	const wait = 300 * time.Millisecond
 	ctrl, hung, _ := hangingPlugins(t)
 	ctrl.profiles.listingWait = wait
@@ -402,7 +410,11 @@ func refresh(ctrl *controller) <-chan refreshed {
 func TestARefreshWaitsForTheAskForTheFirstList(t *testing.T) {
 	const wait = 400 * time.Millisecond
 	settle := func() { time.Sleep(wait / 8) } // For the loads to be waiting.
-	t.Run("and has its list, two of them", func(t *testing.T) {
+	// On the clock of synctest, so that a slow machine uses up none of a wait.
+	run := func(name string, test func(*testing.T)) {
+		t.Run(name, func(t *testing.T) { synctest.Test(t, test) })
+	}
+	run("and has its list, two of them", func(t *testing.T) {
 		ctrl, release, loads := askedForAgain(t, wait)
 		first, second := refresh(ctrl), refresh(ctrl)
 		settle()
@@ -414,7 +426,7 @@ func TestARefreshWaitsForTheAskForTheFirstList(t *testing.T) {
 		}
 		assert.Zero(t, loads.Load(), "the plugin was asked again")
 	})
-	t.Run("and gives up after one wait while the ask goes on", func(t *testing.T) {
+	run("and gives up after one wait while the ask goes on", func(t *testing.T) {
 		ctrl, release, loads := askedForAgain(t, wait)
 		got := <-refresh(ctrl)
 		require.Equal(t, "TIMEOUT", resourcev2.ErrorCode(got.err))
@@ -430,7 +442,7 @@ func TestARefreshWaitsForTheAskForTheFirstList(t *testing.T) {
 			return ctrl.OnPluginStart("p1", defaultMeta(), backend)
 		},
 	} {
-		t.Run(name, func(t *testing.T) {
+		run(name, func(t *testing.T) {
 			ctrl, _, loads := askedForAgain(t, wait)
 			done := refresh(ctrl)
 			settle()
@@ -448,7 +460,7 @@ func TestARefreshWaitsForTheAskForTheFirstList(t *testing.T) {
 		require.NoError(t, err)
 		lock.release()
 	}
-	t.Run("and makes one load between two where the ask gives way", func(t *testing.T) {
+	run("and makes one load between two where the ask gives way", func(t *testing.T) {
 		ctrl, release, loads := askedForAgain(t, wait)
 		first, second := refresh(ctrl), refresh(ctrl)
 		settle()
@@ -463,7 +475,7 @@ func TestARefreshWaitsForTheAskForTheFirstList(t *testing.T) {
 		}
 		assert.EqualValues(t, 1, loads.Load())
 	})
-	t.Run("and ends with a list that a watched change brought", func(t *testing.T) {
+	run("and ends with a list that a watched change brought", func(t *testing.T) {
 		ctrl, _, loads := askedForAgain(t, wait)
 		done := refresh(ctrl)
 		settle()
@@ -482,7 +494,7 @@ func TestARefreshWaitsForTheAskForTheFirstList(t *testing.T) {
 		assert.Len(t, got.listed, 1)
 		assert.Zero(t, loads.Load(), "the plugin was asked again")
 	})
-	t.Run("unless it is a rediscovery, which asks for itself", func(t *testing.T) {
+	run("unless it is a rediscovery, which asks for itself", func(t *testing.T) {
 		ctrl, release, loads := askedForAgain(t, wait)
 		done := make(chan error, 1)
 		go func() { done <- ctrl.RediscoverConnections(testInvocationContext(), "p1") }()
