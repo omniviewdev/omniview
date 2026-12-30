@@ -7,7 +7,8 @@
     <!-- The three faces of the first paint where the system's own are not used (Inter Regular and SemiBold; JetBrains Mono, which the page headers, tables and
          identifiers draw), fetched at the start of the page: Vite gives these links and the kit's @font-face rules one hashed URL, so each file loads once.
          `crossorigin` is required (a font is a CORS fetch; without it the file loads twice). A face that is not preloaded is only asked for
-         once the first layout uses it, and its swap moves text after the first frame. A Mac draws its own faces and asks for none. -->
+         once the first layout uses it, and its swap moves text after the first frame. A Mac draws its own faces: only an engine
+         other than its own, which cannot name the system's mono face, asks for that one. -->
     <template id="faces">
       <link
         rel="preload"
@@ -32,8 +33,12 @@
       />
     </template>
     <script>
-      if (!/Mac/.test(navigator.platform))
-        document.head.append(document.getElementById('faces').content);
+      {
+        const faces = document.getElementById('faces').content;
+        const mac = /Mac/.test(navigator.platform);
+        if (mac) faces.querySelectorAll('[href*="Inter"]').forEach((face) => face.remove());
+        if (!mac || !navigator.vendor.startsWith('Apple')) document.head.append(faces);
+      }
     </script>
   </head>
   <body>

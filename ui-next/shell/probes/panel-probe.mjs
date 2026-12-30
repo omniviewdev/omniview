@@ -934,7 +934,7 @@ const CARD = () => {
     actions: rect(actions),
     buttons: actions === null ? [] : [...actions.querySelectorAll('button')].map(rect),
     texts: [...content.querySelectorAll('[data-ov-part="label"], [data-ov-part="value"]')].map(
-      (el) => el.textContent.trim().replace(/\s+since \d\d:\d\d/, ' since HH:MM'),
+      (el) => el.textContent.trim().replace(/\s+since \d{1,2}:\d\d(?: [AP]M)?/, ' since HH:MM'),
     ),
     // Where the card is against the window: it is never partly outside it.
     inside:
@@ -2041,7 +2041,7 @@ const CARD_HELD = () => {
     })),
     printed: [...content.querySelectorAll('p')].map(text),
     values: [...content.querySelectorAll('[data-ov-part="value"]')].map((el) =>
-      text(el).replace(/\s+since \d\d:\d\d/, ' since HH:MM'),
+      text(el).replace(/\s+since \d{1,2}:\d\d(?: [AP]M)?/, ' since HH:MM'),
     ),
     buttons: [...content.querySelectorAll('button')].map((button) => {
       const box = button.getBoundingClientRect();

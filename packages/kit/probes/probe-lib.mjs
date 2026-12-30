@@ -640,3 +640,12 @@ export function deviations(
 
   return out;
 }
+
+/** Until what comes has come (a dialog appears in 150 ms): what is read while it is half drawn is neither the page before nor the one after. What turns for ever is not waited for. */
+export const settled = (page) =>
+  page.evaluate(async () => {
+    const ending = document
+      .getAnimations()
+      .filter((one) => one.effect?.getComputedTiming().endTime !== Infinity);
+    await Promise.allSettled(ending.map((one) => one.finished));
+  });
