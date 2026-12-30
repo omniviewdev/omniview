@@ -62,10 +62,8 @@ type TreeProps = {
   readonly onIntent?: TreeIntent | undefined;
   /** Receives the kit tree's handle, for a command that moves the tree from outside. */
   readonly handle?: RefObject<TreeHandle | null> | undefined;
-  /** Brings the entry of the page on screen into sight each time it is another one, and when the tree mounts: for a tree that shares its height, whose entries may stand below its edge. Absent: the tree scrolls only by its user. */
+  /** The tree stands in a list of trees that scrolls as a whole: it is as tall as its rows, and the entry of the page on screen is brought into sight each time it is another one, and when the tree mounts. Absent: it fills its place and scrolls by itself. */
   readonly follow?: boolean | undefined;
-  /** With `follow`: what the height of the tree is made of. The entry is brought into sight again when it changes. */
-  readonly place?: string | undefined;
 };
 
 /**
@@ -164,7 +162,6 @@ export function Tree({
   onIntent,
   handle: given,
   follow = false,
-  place,
   inset,
 }: TreeProps) {
   const [state, setState] = useState<TreeState>(() => {
@@ -235,7 +232,7 @@ export function Tree({
     if (followed !== undefined) {
       handle.current?.reveal(followed);
     }
-  }, [followed, handle, place]);
+  }, [followed, handle]);
 
   const leaves = auxiliary?.leaves;
   const kitNodes = useMemo(() => nodes.map((node) => kitNode(node)), [nodes]);
@@ -285,6 +282,7 @@ export function Tree({
         selectAgain
         typeahead={false}
         inset={inset}
+        height={follow ? 'content' : 'fill'}
         expandOnClick
         onSelect={(id, node, click) => {
           // A group is opened by the tree; what a group says is never chosen.

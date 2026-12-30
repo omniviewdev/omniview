@@ -210,16 +210,14 @@ export const entries = {
     ],
   },
   PaneStack: {
-    summary:
-      'PaneStack divides one height between titled panes that a person can resize, close and move.',
+    summary: 'PaneStack is one scrolling list of titled panes that a person can close and move.',
     guidance: [
-      'Use it for a sidebar that shows more trees than one, each of its own scope, or a list of sources beside a view. It takes any number of panes. Put it in a box of a definite height. For sections that unfold in a page that scrolls, use Disclosure.',
-      'You own the state: keep the weight and collapsed of each pane, and take both from onChange, which is called once for a release, a key, a press or a reset and never during a drag. Give no weight until onChange says one: the pane is then no higher than what is in it, and defaultWeight is its share. A double click on an edge goes back to that.',
-      'A body is not mounted while its pane is closed, and it owns its scrolling. Give a closed pane a status when something in it needs a person, and current when it holds the page on screen.',
+      'Use it for a sidebar that shows more trees than one, each of its own scope, or a list of sources beside a view. It takes any number of panes. Put it in a box of a definite height, in which it scrolls as a whole. For sections that unfold in a page that scrolls, use Disclosure.',
+      'You own the state: keep collapsed of each pane, and take it from onChange, which is called once for a press or a key.',
+      'A body is not mounted while its pane is closed, and it is as tall as what is in it: give a Tree height="content". Give a closed pane a status when something in it needs a person, and current when it holds the page on screen.',
       'note is for a few muted words after the title, such as whose the pane is. They are part of the name of the region.',
       'Give onMove to let a person change the order: a header is dragged, or moved with Alt and Up or Down on its title. You own the order: nothing moves until panes says so.',
       'actions are commands of the pane, seen with the pointer or the focus and always Tab stops. end is for what always stands there. Keep both to icon buttons.',
-      'Every open body has at least 88 px. Where that is more than the height of the stack, the stack scrolls: the header of the pane in view stays at its top, the pane that takes the focus comes into view, and there are no edges to drag.',
     ],
   },
   ConfirmDialog: {

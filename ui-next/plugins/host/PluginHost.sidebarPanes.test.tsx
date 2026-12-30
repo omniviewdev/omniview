@@ -252,30 +252,19 @@ describe('a plugin with more trees in its sidebar', () => {
     ).toBe('sidebar');
   });
 
-  it('keeps the pane, its open groups and its size where the tree above it is the navigator of a page with no connection', async () => {
+  it('keeps the pane, and its open groups where the tree above it is the navigator of a page with no connection', async () => {
     answers.nodes = ({ route }) => (route.connection === undefined ? ORDERS.slice(1) : undefined);
     const { user, panel } = mount();
     await user.click(entryOf('Orders', 'Everywhere'));
     await user.click(entryOf('Orders', 'Everywhere'));
     fireEvent.click(within(pane('Orders')).getByRole('button', { name: 'Orders' }));
     fireEvent.click(within(pane('Orders')).getByRole('button', { name: 'Orders' }));
-    panel.setPanes(
-      'acme',
-      [
-        { id: 'main', weight: 100 },
-        { id: 'orders', weight: 80 },
-      ],
-      { orders: { weight: 50, collapsed: false } },
-    );
     await user.click(entryOf('Orders', 'All orders'));
     expect(await screen.findByRole('heading', { name: 'All orders' })).toBeInTheDocument();
     expect(entryOf('Acme', 'Places')).toBeInTheDocument();
     expect(selected()).toEqual(['all']);
     expect(within(pane('Orders')).queryByRole('treeitem', { name: /^Here/ })).toBeNull();
     expect(entryOf('Orders', 'Everywhere')).toHaveAttribute('aria-expanded', 'true');
-    expect(panel.getSnapshot().sidebar.panes).toEqual({
-      'acme/orders': { weight: 50, collapsed: false },
-    });
     // No hook answers for the notes there, and a skeleton is of a connection's pages.
     expect(screen.queryByRole('region', { name: 'Notes' })).toBeNull();
   });
@@ -362,9 +351,7 @@ describe('a plugin with more trees in its sidebar', () => {
     await user.keyboard('{Escape}');
     told.nodes = [];
     act(() => {
-      panel.setPanes('acme', [{ id: 'main', weight: 100 }], {
-        main: { weight: 70, collapsed: false },
-      });
+      panel.setPanes('acme', [{ id: 'main' }], { main: { collapsed: true } });
     });
     expect(told.nodes).toEqual([]);
   });
@@ -1003,9 +990,7 @@ describe('the views of a sidebar', () => {
       arranged({ id: 'notes' }, { id: 'main' }, { id: 'orders', hidden: true }),
     );
     expect(titles()).toEqual(['Notes', 'Acme']);
-    expect(
-      within(pane('Notes')).getByRole('button', { name: 'Collapse sidebar' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
     expect(told).toEqual({ nodes: [], header: [] });
   });
 
@@ -1128,7 +1113,7 @@ describe('the panes in the palette', () => {
     expect(rows).not.toContain('Orders live');
   });
 
-  it('goes to a pane, opening it and the sidebar for it, and resets the sizes', async () => {
+  it('goes to a pane, opening it and the sidebar for it', async () => {
     const { user, panel } = mount();
     act(() => {
       panel.toggleSidebar();
@@ -1142,17 +1127,6 @@ describe('the panes in the palette', () => {
       width: null,
       collapsed: false,
       panes: { 'acme/notes': { collapsed: false } },
-    });
-
-    act(() => {
-      panel.setPanes('acme', [{ id: 'main', weight: 100 }], {
-        main: { weight: 70, collapsed: false },
-      });
-    });
-    await search(user, 'reset pane sizes');
-    await user.keyboard('{Enter}');
-    await waitFor(() => {
-      expect(panel.getSnapshot().sidebar.panes).toEqual({ 'acme/notes': { collapsed: false } });
     });
   });
 });

@@ -1,23 +1,18 @@
 // A sidebar with more than one tree in a real engine, on the fixture's `?case=panes` (fixture.tsx: the real `Shell` over the real layout model): what jsdom cannot read, with a real pointer and real keys. shell-probe.mjs runs it
 // (section `panes`) in WebKit and Chromium at 1440 x 900 and 1280 x 800. The name starts each line of a failure:
 //
-//   panes.fills     the panes fill the sidebar; the first header is 41 px and the others 32, the bodies share the rest by weight, and nothing sticks out sideways
-//   panes.drag      the edge follows the pointer, and only the tracks change while it does; Escape puts it back; a press without a move changes nothing; a double click goes back to the default
-//   panes.keys      the arrows (16, 64 with Shift), Home, Enter
-//   panes.close     a drag far under the minimum closes the pane, whose header stands at the bottom and says its status; the title opens it at the size it had
+//   panes.list      the panes are one list: the first header is 40 px and the others 32, each body is as high as its tree, nothing sticks out sideways, and the stack is the one thing that scrolls
+//   panes.toggle    the sidebar's toggle keeps its place while the list scrolls, and no row is drawn under it
+//   panes.close     a closed pane is its header, at its place, and says its status; the title opens it
 //   panes.f6        F6 and Shift+F6 go through every pane, to its tree or, closed, to its title
 //   panes.current   one entry is selected in all the trees, and it is in sight
-//   panes.column    Mod+B: one item for each pane, whose flyout has its tree, and back at the sizes there were
-//   panes.natural   a pane that nobody sized is as high as its tree, and follows it when a group closes and opens
-//   panes.scroll    in a window too low for every least height each open body has 88 px, the stack scrolls with the header of the pane in view at its top, F6 brings a pane into view, there are no edges, and nothing of it is saved
+//   panes.column    Mod+B: one item for each pane, whose flyout has its tree, and back as it was
 //   panes.order     a header that is dragged and dropped moves its pane, and so does Alt with Up on a title, which keeps the focus; the list of views hides one
 //   panes.actions   a header's commands are seen with the pointer or the focus on its pane
 //   panes.axe       axe-core: nothing serious or critical
 //   panes.errors    the page raised no error and no request failed
 import path from 'node:path';
 import { NATIVE_VIEWPORTS, open } from './harness.mjs';
-
-const MIN = 88;
 
 const read = (page) =>
   page.evaluate(() => {
@@ -29,16 +24,22 @@ const read = (page) =>
     return {
       nav: box(nav),
       sideways: nav.scrollWidth > nav.clientWidth,
+      scrollers: [...nav.querySelectorAll('*')]
+        .filter((el) => /auto|scroll/.test(getComputedStyle(el).overflowY))
+        .map((el) => el.dataset.ovPart),
+      toggle: box(nav.querySelector('[aria-label="Collapse sidebar"]')),
+      height: nav.querySelector('[data-ov-part="pane-stack"]').scrollHeight,
       panes: [...nav.querySelectorAll('[data-ov-part="pane"]')].map((pane) => ({
         region: pane.dataset.shellRegion,
         open: pane.dataset.ovOpen === 'true',
         head: box(pane.querySelector('[data-ov-part="pane-header"]')),
         body: pane.querySelector('[data-ov-part="pane-body"]')?.getBoundingClientRect().height ?? 0,
+        tree: pane.querySelector('[role="tree"]')?.getBoundingClientRect().height ?? 0,
         text: pane.querySelector('[data-ov-part="pane-header"]').innerText,
       })),
       selected: [...document.querySelectorAll('[role="treeitem"][aria-selected="true"]')].map(
         (row) => {
-          const tree = row.closest('[role="tree"]').getBoundingClientRect();
+          const tree = row.closest('[data-ov-part="pane-stack"]').getBoundingClientRect();
           const { top, bottom } = row.getBoundingClientRect();
           return {
             id: row.dataset.ovId,
@@ -69,42 +70,24 @@ export async function panesSection({ browser, engine, origin, axe, shots, fail, 
           `panes.${what}: ${typeof said === 'string' ? said : JSON.stringify(said)}`,
         );
     };
-    const edge = page.getByRole('separator', { name: 'Resize Items and Orders' });
-    const now = async () => Number(await edge.getAttribute('aria-valuenow'));
     const title = (text) => page.getByRole('region', { name: text }).locator('h2 button');
-    /** Presses on the edge and moves by `by` px. The caller lets go. */
-    const drag = async (by) => {
-      const box = await edge.boundingBox();
-      await page.mouse.move(box.x + 60, box.y + box.height / 2);
-      await page.mouse.down();
-      if (by !== 0) await page.mouse.move(box.x + 60, box.y + box.height / 2 + by, { steps: 6 });
-      await page.evaluate(
-        () =>
-          new Promise((done) => {
-            requestAnimationFrame(() => requestAnimationFrame(done));
-          }),
-      );
-    };
+    const stack = page.locator('[data-ov-part="pane-stack"]');
     try {
-      await edge.waitFor();
+      await title('Orders').waitFor();
       const first = await read(page);
-      const start = await now();
-      const room = first.nav.height - 41 - 32 - 32;
       expect(
-        'fills',
-        first.panes.map(({ head }) => head.height).join() === '41,32,32' &&
+        'list',
+        first.panes.map(({ head }) => head.height).join() === '40,32,32' &&
+          first.panes.every(({ body, tree }) => body === tree) &&
+          first.scrollers.join() === 'pane-stack' &&
           Math.abs(
-            first.panes.reduce((sum, pane) => sum + pane.head.height + pane.body, 0) -
-              first.nav.height,
-          ) <= 1,
+            first.panes.reduce((sum, pane) => sum + pane.head.height + pane.body, 0) - first.height,
+          ) <= 1 &&
+          !first.sideways,
         first,
       );
-      expect('fills', Math.abs(start - (room * 100) / 180) <= 1 && !first.sideways, {
-        start,
-        room,
-      });
       expect(
-        'fills',
+        'list',
         first.panes.map(({ open: is }) => is).join() === 'true,true,false' &&
           first.panes.map(({ region }) => region).join() === 'sidebar,sidebar:orders,sidebar:notes',
         first.panes,
@@ -118,68 +101,31 @@ export async function panesSection({ browser, engine, origin, axe, shots, fail, 
       );
       if (shots) await page.screenshot({ path: path.join(shots, `panes-${engine}-${name}.png`) });
 
-      await drag(0);
-      await page.evaluate(() => {
-        window.__changed = [];
-        const nav = document.querySelector('[data-ov-part="pane-stack"]').parentElement;
-        new MutationObserver((records) => {
-          for (const { target, attributeName } of records)
-            window.__changed.push(`${target.dataset?.ovPart} ${attributeName}`);
-        }).observe(nav, { subtree: true, childList: true, characterData: true, attributes: true });
-      });
-      await page.mouse.move((await edge.boundingBox()).x + 60, first.panes[1].head.y - 100, {
-        steps: 8,
-      });
-      await page.evaluate(
-        () =>
-          new Promise((done) => {
-            requestAnimationFrame(() => requestAnimationFrame(done));
-          }),
-      );
-      const changed = await page.evaluate(() => [...new Set(window.__changed)]);
-      expect('drag', changed.join() === 'pane-stack style', changed);
+      const scrolled = async (top) => {
+        await stack.evaluate((el, to) => {
+          el.scrollTop = to;
+        }, top);
+        return read(page);
+      };
+      const low = await scrolled(60);
       expect(
-        'drag',
-        Math.abs((await read(page)).panes[1].head.y - (first.panes[1].head.y - 100)) <= 2,
-        'the edge did not follow the pointer',
+        'toggle',
+        low.toggle.y === first.toggle.y &&
+          low.panes[0].head.y < low.nav.y &&
+          (await page.evaluate(({ x, y, width, height }) => {
+            const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+            return hit?.closest('[aria-label="Collapse sidebar"]') !== null;
+          }, low.toggle)),
+        low.toggle,
       );
-      await page.keyboard.press('Escape');
-      await page.mouse.up();
-      expect(
-        'drag',
-        (await now()) === start && (await read(page)).panes[1].head.y === first.panes[1].head.y,
-        'Escape did not put the edge back',
-      );
-      await drag(-100);
-      await page.mouse.up();
-      expect(
-        'drag',
-        (await now()) === start - 100,
-        `released at ${await now()}, expected ${start - 100}`,
-      );
-      await drag(0);
-      await page.mouse.up();
-      expect('drag', (await now()) === start - 100, 'a press without a move changed the sizes');
-      await edge.dblclick();
-      expect('drag', (await now()) === start, 'a double click did not reset the sizes');
 
-      await edge.focus();
-      const pressed = [];
-      for (const key of ['ArrowDown', 'Shift+ArrowUp', 'Home', 'Enter']) {
-        await page.keyboard.press(key);
-        pressed.push(await now());
-      }
-      expect('keys', pressed.join() === [start + 16, start - 48, MIN, start].join(), pressed);
-
-      await page.keyboard.press('Shift+ArrowUp');
-      await drag(viewport.height);
-      await page.mouse.up();
+      await title('Orders').click();
       const closed = await read(page);
       expect(
         'close',
         !closed.panes[1].open &&
           closed.panes[1].text.includes('2 late') &&
-          Math.abs(closed.panes[2].head.bottom - closed.nav.bottom) <= 1,
+          Math.abs(closed.panes[2].head.y - closed.panes[1].head.bottom) <= 1,
         closed.panes,
       );
       expect('close', closed.region === 'sidebar:orders' && closed.role === 'button', {
@@ -209,11 +155,7 @@ export async function panesSection({ browser, engine, origin, axe, shots, fail, 
         walk,
       );
       await title('Orders').press('ArrowRight');
-      expect(
-        'close',
-        (await now()) === start - 64,
-        `opened again at ${await now()}, it was ${start - 64}`,
-      );
+      expect('close', (await read(page)).panes[1].open, 'the title did not open its pane');
 
       const seen = () =>
         page
@@ -256,85 +198,22 @@ export async function panesSection({ browser, engine, origin, axe, shots, fail, 
         await page.screenshot({ path: path.join(shots, `panes-column-${engine}-${name}.png`) });
       await page.keyboard.press('Escape');
       await page.keyboard.press(`${mod}+b`);
-      expect('column', (await now()) === start - 64, 'the sizes changed with the sidebar');
+      expect(
+        'column',
+        (await read(page)).panes.map(({ open: is }) => is).join() === 'true,true,false',
+        'the panes changed with the sidebar',
+      );
 
-      const bodies = async () => (await read(page)).panes.map(({ body }) => body);
-      await edge.dblclick();
+      // A group that closes leaves the list shorter, and what is under it in it.
       const late = page
         .getByRole('region', { name: 'Orders' })
         .getByRole('treeitem', { name: /^Late/ });
+      const long = (await read(page)).panes[1].body;
       await late.click();
-      // Two rows are less than the least height of a body.
-      await page
-        .waitForFunction(
-          (least) =>
-            document.querySelectorAll('[data-ov-part="pane-body"]')[1]?.getBoundingClientRect()
-              .height === least,
-          MIN,
-        )
-        .catch(() => undefined);
-      expect('natural', (await bodies())[1] === MIN, await bodies());
-      await late.click();
-      await page
-        .waitForFunction(
-          (least) =>
-            document.querySelectorAll('[data-ov-part="pane-body"]')[1]?.getBoundingClientRect()
-              .height > least,
-          MIN,
-        )
-        .catch(() => undefined);
-      expect(
-        'natural',
-        (await now()) === start,
-        `the panes did not go back to ${start} when the group opened: ${await now()}`,
-      );
-
-      const before = (await read(page)).layout;
-      await page.setViewportSize({ width: viewport.width, height: 340 });
-      await page
-        .waitForFunction(() =>
-          document.querySelector('[data-ov-part="pane-stack"]').hasAttribute('data-ov-scrolls'),
-        )
-        .catch(() => undefined);
-      expect(
-        'scroll',
-        (await bodies()).join() === `${MIN},${MIN},0` &&
-          (await page.getByRole('separator', { name: /^Resize .* and / }).count()) === 0,
-        await bodies(),
-      );
-      await page.getByRole('region', { name: 'Items' }).getByRole('treeitem').first().focus();
-      await page.keyboard.press('F6');
       await page.waitForTimeout(100);
-      const low = await read(page);
-      expect(
-        'scroll',
-        low.region === 'sidebar:orders' &&
-          low.panes[1].head.y >= low.nav.y - 1 &&
-          low.panes[1].head.bottom + MIN <= low.nav.bottom + 1,
-        low.panes[1],
-      );
-      await page.locator('[data-ov-part="pane-stack"]').evaluate((stack) => {
-        stack.scrollTop = 20;
-      });
-      expect(
-        'scroll',
-        Math.abs((await read(page)).panes[0].head.y - low.nav.y) <= 1,
-        'the header of the first pane did not stay at the top',
-      );
-      if (shots)
-        await page.screenshot({ path: path.join(shots, `panes-low-${engine}-${name}.png`) });
-      await page.setViewportSize(viewport);
-      await page
-        .waitForFunction(
-          () =>
-            !document.querySelector('[data-ov-part="pane-stack"]').hasAttribute('data-ov-scrolls'),
-        )
-        .catch(() => undefined);
-      expect(
-        'scroll',
-        JSON.stringify((await read(page)).layout) === JSON.stringify(before),
-        'a low window was saved',
-      );
+      const short = (await read(page)).panes[1];
+      expect('list', short.body < long && short.body === short.tree, { long, short });
+      await title('Notes').scrollIntoViewIfNeeded();
 
       const order = async () => (await read(page)).panes.map(({ region }) => region).join();
       const from = await title('Notes').boundingBox(),

@@ -26,7 +26,6 @@ import {
 import {
   MAIN_PANE,
   paneKey,
-  resetPanes,
   sidebarPanes,
   type PanelStore,
   type SidebarLayout,
@@ -201,7 +200,7 @@ function PaneActions({
 }
 
 /**
- * The expanded sidebar with more trees than one: the kit's `PaneStack` with a tree in each pane, the main one first. The window's layout keeps each pane's share and whether it is closed, by the rail entry and the pane's
+ * The expanded sidebar with more trees than one: the kit's `PaneStack` with a tree in each pane, the main one first. They are one list with one scroll bar, over which the sidebar's toggle keeps its corner. The window's layout keeps whether each pane is closed, by the rail entry and the pane's
  * id; the window's memory of its trees keeps a pane's open groups under the same two, so both stay when the main tree becomes another list. Each pane is a region for F6. What asks for a pane's tree (`source`) is
  * mounted in its body, which only an open pane has. A pane with nothing in it and nothing that asks for it is not drawn.
  */
@@ -262,17 +261,6 @@ export function SidebarPanes({
         label: 'Collapse all groups',
         onSelect: () => trees.get(found.id)?.current?.collapseAll(),
       },
-      {
-        kind: 'action',
-        id: 'host.reset',
-        label: 'Reset pane sizes',
-        onSelect: () =>
-          store?.setPanes(
-            owner,
-            defaults,
-            resetPanes(store.getSnapshot().sidebar, owner, defaults),
-          ),
-      },
       ...(sidebar.views === undefined
         ? []
         : [
@@ -317,19 +305,12 @@ export function SidebarPanes({
         owner,
         defaults,
         Object.fromEntries(
-          drawn.map(({ id, weight, collapsed }) => [
-            id,
-            { weight, collapsed: collapsed && !open.includes(id) },
-          ]),
+          drawn.map(({ id, collapsed }) => [id, { collapsed: collapsed && !open.includes(id) }]),
         ),
       );
     }
   }, [reveal]); // oxlint-disable-line react/exhaustive-deps
 
-  // What the panes' heights are made of: the tree that follows its page looks again when it changes.
-  const place = drawn
-    .map(({ id, weight, collapsed }) => `${id} ${String(weight)} ${String(collapsed)}`)
-    .join();
   const treeOf = (
     id: string,
     nodes: readonly ShellTreeNode[],
@@ -356,7 +337,6 @@ export function SidebarPanes({
         onIntent={onIntent}
         handle={trees.get(id)}
         follow
-        place={place}
       />
     );
   };
@@ -408,19 +388,23 @@ export function SidebarPanes({
         }
       }}
     >
+      {/* Of the first pane to the keys, which go to its tree. */}
+      {toggle === undefined || drawn[0] === undefined ? null : (
+        <div className={styles.toggle} data-shell-region={paneRegion(drawn[0].id)}>
+          {toggle}
+        </div>
+      )}
       <PaneStack
         key={owner}
         onMove={sidebar.views?.onMove}
         onChange={(next) => {
           store?.setPanes(owner, defaults, next);
         }}
-        panes={drawn.map(({ id, weight, collapsed, defaultWeight, pane }, at): PaneStackPane => ({
+        panes={drawn.map(({ id, collapsed, pane }, at): PaneStackPane => ({
           id,
           title: pane.title,
           note: pane.note,
-          weight,
           collapsed: collapsed || pane.onPress !== undefined,
-          defaultWeight,
           status: pane.status,
           current: pane.current !== undefined,
           mark: pane.mark,
@@ -429,7 +413,7 @@ export function SidebarPanes({
             pane.onPress === undefined ? (
               <PaneActions id={id} title={pane.title} actions={pane.actions} menu={menu} />
             ) : undefined,
-          end: at === 0 ? toggle : undefined,
+          end: at === 0 && toggle !== undefined ? <span className={styles.seat} /> : undefined,
           closedTitle: CLOSED_TITLE,
           'data-shell-region': paneRegion(id),
           children: (

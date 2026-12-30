@@ -130,21 +130,11 @@ function readPanes(saved: unknown, problems: string[]): SidebarLayout['panes'] {
 
   const kept: Array<readonly [string, SidebarPaneLayout]> = [];
   for (const [key, pane] of Object.entries(saved).slice(-LIMITS.sidebarPanes)) {
-    if (
-      isPlainObject(pane) &&
-      (pane.weight === undefined ||
-        (typeof pane.weight === 'number' && pane.weight > 0 && pane.weight <= LIMITS.paneWeight)) &&
-      typeof pane.collapsed === 'boolean'
-    ) {
-      kept.push([
-        key,
-        Object.freeze({
-          ...(pane.weight === undefined ? {} : { weight: pane.weight }),
-          collapsed: pane.collapsed,
-        }),
-      ]);
+    // An older window kept a share of the height too, which nothing reads now.
+    if (isPlainObject(pane) && typeof pane.collapsed === 'boolean') {
+      kept.push([key, Object.freeze({ collapsed: pane.collapsed })]);
     } else {
-      problems.push(`the sidebar pane ${key} is not a weight and whether it is collapsed`);
+      problems.push(`the sidebar pane ${key} does not say whether it is collapsed`);
     }
   }
 

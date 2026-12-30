@@ -136,10 +136,8 @@
     flex: 1 1 auto;
   }
 
-  /* Held at three characters of its own type (two digits and a tilde), empty or not, so a number that arrives moves no label. */
   .count {
     flex: none;
-    min-inline-size: 3.2ch;
     text-align: end;
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);

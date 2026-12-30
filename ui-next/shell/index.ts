@@ -62,8 +62,6 @@ export {
   HOST as PANEL_HOST,
   MAIN_PANE,
   paneKey,
-  PANE_WEIGHT,
-  resetPanes,
   sidebarPanes,
 } from './core/panel';
 export { focusPane, paneDefaults } from './paneRegions';

@@ -31,7 +31,6 @@ const sidebar: ShellSidebar = {
       id: 'orders',
       title: 'Orders',
       icon: 'list',
-      weight: 80,
       status: { role: 'error', label: '2 failed' },
       nodes: [
         { id: 'open', label: 'Open', icon: 'box' },
@@ -63,7 +62,6 @@ const sidebar: ShellSidebar = {
       id: 'extra',
       title: 'Extra',
       icon: 'box',
-      weight: 60,
       collapsed: true,
       nodes: [{ id: 'one', label: 'One', icon: 'box' }],
     },
@@ -146,7 +144,7 @@ const region = () =>
   document.activeElement?.closest('[data-shell-region]')?.getAttribute('data-shell-region');
 
 describe('a sidebar with more trees', () => {
-  it('draws each tree in a pane with its own title, one entry selected in all of them, and the toggle in the first header', () => {
+  it('draws each tree in a pane with its own title, one entry selected in all of them, and one toggle', () => {
     const { pane, title } = setup();
     expect(within(pane('Items')).getByRole('tree', { name: 'Acme items' })).toBeTruthy();
     expect(within(pane('Orders')).getByRole('tree', { name: 'Orders' })).toBeTruthy();
@@ -157,8 +155,7 @@ describe('a sidebar with more trees', () => {
         .getAllByRole('treeitem', { selected: true })
         .map((item) => item.getAttribute('data-ov-id')),
     ).toEqual(['late']);
-    expect(within(pane('Items')).getByRole('button', { name: 'Collapse sidebar' })).toBeTruthy();
-    expect(within(pane('Orders')).queryByRole('button', { name: 'Collapse sidebar' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Collapse sidebar' })).toHaveLength(1);
   });
 
   it('is the one tree it always was without panes', () => {
@@ -209,7 +206,7 @@ describe('a sidebar with more trees', () => {
     );
     redraw({ nodes: [] });
     expect(screen.queryByRole('region', { name: 'Items' })).toBeNull();
-    expect(within(pane('Orders')).getByRole('button', { name: 'Collapse sidebar' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toBeTruthy();
     expect(within(pane('Orders')).getByRole('treeitem', { name: 'More orders' })).toHaveAttribute(
       'aria-expanded',
       'false',
@@ -247,28 +244,28 @@ describe('a sidebar with more trees', () => {
     expect(document.activeElement).toBe(tab);
   });
 
-  it('brings the entry of the page on screen into sight when it changes, and after its pane was sized', () => {
-    const offsets = stubScroll();
-    const { redraw, store, pane } = setup();
-    const tree = () => within(pane('Orders')).getByRole('tree');
-    // jsdom lays nothing out, so a row in sight is one the tree has scrolled to.
-    const late = tree().scrollTop;
-    expect(late).toBeGreaterThan(0);
-    redraw({ panes: [{ ...sidebar.panes![0], current: 'more-open' }] });
-    expect(tree().scrollTop).toBeGreaterThan(late);
-    tree().scrollTop = 0;
-    act(() => {
-      store.setPanes(
-        'acme',
-        [
-          { id: 'main', weight: 100 },
-          { id: 'orders', weight: 80 },
-        ],
-        { orders: { weight: 30, collapsed: false } },
-      );
-    });
-    expect(tree().scrollTop).toBeGreaterThan(late);
-    offsets.restore();
+  it('brings the entry of the page on screen into sight when it changes, and not again when a pane is closed', () => {
+    const shown: string[] = [];
+    const native = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
+      shown.push(this.getAttribute('aria-label') ?? this.textContent);
+    };
+
+    try {
+      const { redraw, title } = setup();
+      expect(shown.at(-1)).toContain('Late');
+      redraw({ panes: [{ ...sidebar.panes![0], current: 'more-open' }] });
+      const seen = shown.length;
+      expect(shown.at(-1)).not.toContain('Late');
+      fireEvent.click(title('Items'));
+      expect(shown).toHaveLength(seen);
+    } finally {
+      if (native === undefined) {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      } else {
+        Object.defineProperty(Element.prototype, 'scrollIntoView', native);
+      }
+    }
   });
 
   it('gives each tree its own scroll back when a drag that collapsed the sidebar comes back', () => {
@@ -458,7 +455,6 @@ describe('a closed tree that shows the page on screen', () => {
       id: 'extra',
       title: 'Extra',
       icon: 'box',
-      weight: 60,
       collapsed: true,
       revealed: true,
       current: 'one',
@@ -482,14 +478,10 @@ describe('the header of a pane', () => {
   it("has its first two commands as buttons, and the others and the window's own in More", async () => {
     const user = userEvent.setup();
     const { pane, store, kept } = setup();
-    store.setPanes(
-      'acme',
-      [
-        { id: 'main', weight: 100 },
-        { id: 'orders', weight: 80 },
-      ],
-      { main: { weight: 120, collapsed: false }, orders: { weight: 60, collapsed: false } },
-    );
+    store.setPanes('acme', [{ id: 'main' }, { id: 'orders' }], {
+      main: { collapsed: false },
+      orders: { collapsed: false },
+    });
     await user.click(within(pane('Orders')).getByRole('button', { name: 'Add order' }));
     expect(orders.add).toHaveBeenCalledWith(expect.objectContaining({ type: 'click' }));
     await user.click(within(pane('Orders')).getByRole('button', { name: 'Show late' }));
@@ -503,7 +495,7 @@ describe('the header of a pane', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['Count again', 'Collapse all groups', 'Reset pane sizes']);
+    ).toEqual(['Count again', 'Collapse all groups']);
     await user.click(within(menu).getByRole('menuitem', { name: 'Count again' }));
     expect(orders.count).toHaveBeenCalledOnce();
 
@@ -513,10 +505,6 @@ describe('the header of a pane', () => {
       'aria-expanded',
       'false',
     );
-
-    await more();
-    await user.click(screen.getByRole('menuitem', { name: 'Reset pane sizes' }));
-    expect(kept()).toBeUndefined();
   });
 });
 

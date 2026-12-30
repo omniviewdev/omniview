@@ -1274,13 +1274,13 @@ export type SidebarV1 = {
     | ((context: SidebarContextV1) => readonly SidebarNodeV1[] | undefined)
     | undefined;
   /**
-   * More trees under the main one, in this order, as many as the plugin has. A person sizes, closes and opens each, moves it and hides it, and the host remembers it. Absent: one tree, drawn as it always was. A pane is for another way of working with a scope of its own ("Orders" under "Parts"), or
+   * More trees under the main one, in this order, as many as the plugin has. They are one list that scrolls as a whole. A person closes and opens each, moves it and hides it, and the host remembers it. Absent: one tree, drawn as it always was. A pane is for another way of working with a scope of its own ("Orders" under "Parts"), or
    * for one of several like things that is worked in by itself, not for a kind of thing, which is a group of the main tree. How many the host draws is the host's to say, and never a reason to refuse the plugin. The host's Extensions group stays in the main tree.
    */
   readonly panes?: readonly SidebarPaneV1[] | undefined;
   /**
    * More panes, after those of `panes`: for as many as there are now, such as one for each of what the plugin has found. It is mounted for as long as the sidebar is on the rail, so it reads what the plugin holds or needs to know which panes there are, and never what is in one. `undefined`:
-   * not known yet, and the panes that were there in this connection stay. A pane it leaves out goes, and its size, its place, its open groups and whether the person hid it are kept for its `id`. The hooks of a pane are the ones it was first answered with: give one function, and read `context.pane` in it.
+   * not known yet, and the panes that were there in this connection stay. A pane it leaves out goes, and its place, its open groups and whether the person hid it are kept for its `id`. The hooks of a pane are the ones it was first answered with: give one function, and read `context.pane` in it.
    */
   readonly usePanes?:
     | ((context: SidebarContextV1) => readonly SidebarPaneV1[] | undefined)
@@ -1320,13 +1320,13 @@ export type TreeV1 =
     };
 
 /**
- * One more tree of the sidebar, in a pane of its own under the main one. It stays the same pane when the tree above it changes from a page to another: its size and its open groups are kept by the plugin and `id`.
+ * One more tree of the sidebar, in a pane of its own under the main one. It stays the same pane when the tree above it changes from a page to another: its open groups are kept by the plugin and `id`.
  *
  * The page on screen has one current entry in all the trees together: the trees are read in order, and the first entry that fits is it. The tree of a pane that was closed is known as its hook last answered in this connection. A pane with no `useTree` is not drawn where none of its
  * `nodes` can be opened (a page that is read in no connection). The palette lists the entries of `nodes`, by the pane's title and the entry's groups, and never those of the hook alone.
  */
 export type SidebarPaneV1 = {
-  /** 1 to 128 characters, none of them a control character (the host keeps those for its own keys), unique among the plugin's panes: a word of the plugin's (`orders`), or the name of what the pane is of. The size and the open groups are kept under it, so it stays the same. `main` is the main tree's. */
+  /** 1 to 128 characters, none of them a control character (the host keeps those for its own keys), unique among the plugin's panes: a word of the plugin's (`orders`), or the name of what the pane is of. The open groups are kept under it, so it stays the same. `main` is the main tree's. */
   readonly id: string;
   /** The pane's header, the accessible name of its tree and the heading of its flyout. One or two words. */
   readonly title: string;
@@ -1339,7 +1339,7 @@ export type SidebarPaneV1 = {
   readonly useTree?: ((context: PaneContextV1) => TreeV1) | undefined;
   /** What the pane's header has. It is mounted while the pane is closed too, so it reads nothing the window does not hold already. */
   readonly useHeader?: ((context: PaneContextV1) => SidebarPaneHeaderV1 | undefined) | undefined;
-  /** Its share of the height against the 100 of the main tree, 25 to 100, until the person sizes it. A pane is no higher than what is in it before that. Default 80. */
+  /** @deprecated The trees of a sidebar are one list and none has a height of its own: nothing reads it. */
   readonly size?: number | undefined;
   /** The pane is closed until the person opens it. */
   readonly collapsed?: true | undefined;
@@ -1348,7 +1348,7 @@ export type SidebarPaneV1 = {
 export type SidebarPaneHeaderV1 = {
   /** What a closed pane still has to say ("2 failed"). It is drawn while the pane is closed. */
   readonly status?: ShellRowStatus | undefined;
-  /** The first two are buttons, and the others are in the header's More menu, where the host has Collapse all groups and Reset pane sizes. */
+  /** The first two are buttons, and the others are in the header's More menu, where the host has Collapse all groups. */
   readonly actions?: readonly SidebarPaneActionV1[] | undefined;
 };
 

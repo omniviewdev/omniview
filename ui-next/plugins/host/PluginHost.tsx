@@ -118,7 +118,6 @@ import {
   type Terminals,
   type TerminalsOptions,
   type TabsStore,
-  PANE_WEIGHT,
 } from '../../shell';
 import {
   movedOn,
@@ -7105,7 +7104,6 @@ export function PluginHost({
     icon: 'box',
     mark: tree.mark,
     nodes: tree.leaves.map((leaf) => leaf.node),
-    weight: PANE_WEIGHT,
     collapsed: true,
     revealed: true,
     actions: [],

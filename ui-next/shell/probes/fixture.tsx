@@ -141,7 +141,6 @@ const paned: Described = {
         id: 'orders',
         title: 'Orders',
         icon: 'list',
-        weight: 80,
         current: 'late-9',
         status: { role: 'attention', label: '2 late' },
         nodes: [
@@ -164,7 +163,6 @@ const paned: Described = {
         id: 'notes',
         title: 'Notes',
         icon: 'file-text',
-        weight: 60,
         collapsed: true,
         nodes: [{ id: 'note', label: 'A note', icon: 'box' }],
       },

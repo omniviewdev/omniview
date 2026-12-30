@@ -26,7 +26,6 @@ import {
   MAIN_PANE,
   moveToPane,
   paneDefaults,
-  resetPanes,
   sidebarPanes,
   type Contributions,
   type Description,
@@ -876,7 +875,7 @@ function commandsOf(
               Object.fromEntries(
                 panes()
                   .filter((pane) => pane.id === id)
-                  .map(({ weight }) => [id, { weight, collapsed: false }]),
+                  .map(() => [id, { collapsed: false }]),
               ),
             );
             // The palette gives the focus back when it closes, so the pane takes it one task later.
@@ -904,17 +903,6 @@ function commandsOf(
         },
       });
     }
-
-    commands.push({
-      id: `${PANE_COMMAND}reset`,
-      title: 'Reset pane sizes',
-      context: 'Sidebar',
-      icon: 'panel-left',
-      run: () => {
-        panel.setPanes(owner, defaults, resetPanes(panel.getSnapshot().sidebar, owner, defaults));
-        return true;
-      },
-    });
   }
 
   if (newTerminal !== undefined) {

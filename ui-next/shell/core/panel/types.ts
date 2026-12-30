@@ -148,18 +148,11 @@ export type SidebarLayout = {
   readonly panes?: Readonly<Record<string, SidebarPaneLayout>> | undefined;
 };
 
-/** A pane of a sidebar: whether it is closed to its header, and its share of the height against the others' once a person has sized it. */
-export type SidebarPaneLayout = {
-  readonly weight?: number | undefined;
-  readonly collapsed: boolean;
-};
+/** A pane of a sidebar: whether it is closed to its header. The panes are one list that scrolls as a whole, so none has a height of its own. */
+export type SidebarPaneLayout = { readonly collapsed: boolean };
 
 /** A pane as its plugin starts it. */
-export type SidebarPaneDefault = {
-  readonly id: string;
-  readonly weight: number;
-  readonly collapsed?: boolean | undefined;
-};
+export type SidebarPaneDefault = { readonly id: string; readonly collapsed?: boolean | undefined };
 
 export type PanelState = {
   readonly version: typeof PANEL_VERSION;
@@ -207,8 +200,6 @@ export const LIMITS = Object.freeze({
   persistedSessions: 50,
   /** Panes of sidebars the window keeps, the last changed: a plugin that is gone keeps its own until others need the room. */
   sidebarPanes: 256,
-  /** The most a pane's saved share is: far above what any drag makes of the 100 of a main tree, and far below where sums of shares lose their value. */
-  paneWeight: 10_000,
   /** Characters of a title or a scope that the model keeps. */
   text: 200,
 });

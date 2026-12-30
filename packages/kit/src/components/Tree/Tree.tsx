@@ -433,8 +433,15 @@ export function Tree<Node extends TreeNode = TreeNode>({
       return;
     }
 
+    // A tree as tall as its rows stands in what scrolls: every row is drawn, and the row itself is brought into view.
+    if (height === 'content') {
+      element
+        .querySelector(`[data-ov-index="${String(index)}"]`)
+        ?.scrollIntoView({ block: 'nearest' });
+    }
+
     const top = scrollFor(index, rowHeight, element.scrollTop, element.clientHeight);
-    if (top !== element.scrollTop) {
+    if (height === 'fill' && top !== element.scrollTop) {
       element.scrollTop = top;
       setTopRow(topRowOf(top, rowHeight));
     }
@@ -449,7 +456,7 @@ export function Tree<Node extends TreeNode = TreeNode>({
       pending.current = undefined;
       drawn.focus({ preventScroll: true });
     }
-  }, [rows, rowHeight, topRow, seek]);
+  }, [rows, rowHeight, topRow, seek, height]);
 
   // A row that is scrolled out of what is drawn takes the focus with it, and is still a row: the person went away from it, so it is no more followed.
   useLayoutEffect(() => {

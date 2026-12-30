@@ -1,15 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { restorePanel, serialise } from './persist';
-import { resetPanes, sidebarPanes } from './sidebarPanes';
+import { sidebarPanes } from './sidebarPanes';
 import { boot } from './testing';
 
 // The panes of a sidebar (`SidebarV1.panes`) as the window keeps them: what differs from a pane's default, by plugin and pane, saved with the sidebar.
 
-const DEFAULTS = [
-  { id: 'main', weight: 100 },
-  { id: 'parts', weight: 80 },
-  { id: 'extra', weight: 60, collapsed: true },
-] as const;
+const DEFAULTS = [{ id: 'main' }, { id: 'parts' }, { id: 'extra', collapsed: true }] as const;
 
 function setup() {
   const h = boot();
@@ -28,25 +24,18 @@ describe('the panes of a sidebar', () => {
     const { drawn, kept } = setup();
     expect(kept()).toBeUndefined();
     expect(drawn()).toEqual([
-      { id: 'main', collapsed: false, defaultWeight: 100 },
-      { id: 'parts', collapsed: false, defaultWeight: 80 },
-      { id: 'extra', collapsed: true, defaultWeight: 60 },
+      { id: 'main', collapsed: false },
+      { id: 'parts', collapsed: false },
+      { id: 'extra', collapsed: true },
     ]);
   });
 
   it('keep what differs from a default, by plugin and pane, and nothing of one that is back at it', () => {
     const { change, drawn, kept } = setup();
-    change({
-      main: { weight: 90, collapsed: false },
-      parts: { weight: 90, collapsed: true },
-      extra: { collapsed: true },
-    });
-    expect(kept()).toEqual({
-      'acme/main': { weight: 90, collapsed: false },
-      'acme/parts': { weight: 90, collapsed: true },
-    });
-    expect(drawn()[1]).toMatchObject({ weight: 90, collapsed: true });
-    expect(drawn('other')[1]).toEqual({ id: 'parts', collapsed: false, defaultWeight: 80 });
+    change({ main: { collapsed: false }, parts: { collapsed: true }, extra: { collapsed: true } });
+    expect(kept()).toEqual({ 'acme/parts': { collapsed: true } });
+    expect(drawn()[1]).toMatchObject({ collapsed: true });
+    expect(drawn('other')[1]).toEqual({ id: 'parts', collapsed: false });
     change({ main: { collapsed: false }, parts: { collapsed: true } });
     expect(kept()).toEqual({ 'acme/parts': { collapsed: true } });
     change({ parts: { collapsed: false } });
@@ -55,9 +44,9 @@ describe('the panes of a sidebar', () => {
 
   it('tell nobody of a change that is none, and are kept when the sidebar is sized, collapsed or reset', () => {
     const { h, change, kept } = setup();
-    change({ parts: { weight: 50, collapsed: false } });
+    change({ parts: { collapsed: true } });
     const before = h.snapshot();
-    change({ parts: { weight: 50, collapsed: false } });
+    change({ parts: { collapsed: true } });
     expect(h.snapshot()).toBe(before);
     h.store.resizeSidebar({ size: 300 });
     h.store.toggleSidebar();
@@ -66,34 +55,20 @@ describe('the panes of a sidebar', () => {
     expect(h.snapshot().sidebar).toEqual({
       width: null,
       collapsed: false,
-      panes: { 'acme/parts': { weight: 50, collapsed: false } },
+      panes: { 'acme/parts': { collapsed: true } },
     });
     expect(kept()).toBe(before.sidebar.panes);
-  });
-
-  it('go back to their default sizes and stay closed or open', () => {
-    const { h, change, drawn } = setup();
-    change({
-      main: { weight: 130, collapsed: false },
-      parts: { weight: 50, collapsed: true },
-      extra: { weight: 60, collapsed: false },
-    });
-    change(resetPanes(h.snapshot().sidebar, 'acme', DEFAULTS));
-    expect(drawn().map(({ weight, collapsed }) => [weight, collapsed])).toEqual([
-      [undefined, false],
-      [undefined, true],
-      [undefined, false],
-    ]);
   });
 
   it('keep the 256 that were changed last', () => {
     const { h } = setup();
     for (let at = 0; at < 257; at++) {
-      h.store.setPanes(`p${String(at)}`, DEFAULTS, { parts: { weight: 50, collapsed: false } });
+      h.store.setPanes(`p${String(at)}`, DEFAULTS, { parts: { collapsed: true } });
     }
 
-    h.store.setPanes('p1', DEFAULTS, { parts: { weight: 51, collapsed: false } });
-    h.store.setPanes('p257', DEFAULTS, { parts: { weight: 50, collapsed: false } });
+    h.store.setPanes('p1', DEFAULTS, { parts: { collapsed: false } });
+    h.store.setPanes('p1', DEFAULTS, { parts: { collapsed: true } });
+    h.store.setPanes('p257', DEFAULTS, { parts: { collapsed: true } });
     const keys = Object.keys(h.snapshot().sidebar.panes!);
     expect(keys).toHaveLength(256);
     expect(keys.slice(-2)).toEqual(['p1/parts', 'p257/parts']);
@@ -109,51 +84,51 @@ describe('the saved panes', () => {
 
   it('come back as they were left', () => {
     const { h, change } = setup();
-    change({ parts: { weight: 41.5, collapsed: true }, extra: { collapsed: false } });
+    change({ parts: { collapsed: true }, extra: { collapsed: false } });
     expect(restored(JSON.parse(JSON.stringify(serialise(h.snapshot()).sidebar)))).toEqual({
       sidebar: {
         width: null,
         collapsed: false,
-        panes: {
-          'acme/parts': { weight: 41.5, collapsed: true },
-          'acme/extra': { collapsed: false },
-        },
+        panes: { 'acme/parts': { collapsed: true }, 'acme/extra': { collapsed: false } },
       },
       problems: [],
     });
   });
 
   it('drop an entry that is damaged, and that one alone', () => {
-    const good = { weight: 50, collapsed: false };
+    const good = { collapsed: true };
     expect(
       restored({
         width: 300,
         collapsed: false,
-        panes: {
-          'a/x': good,
-          'a/y': { weight: 0, collapsed: false },
-          'a/z': { weight: 5, collapsed: 'no' },
-          'b/x': 4,
-        },
+        panes: { 'a/x': good, 'a/y': {}, 'a/z': { collapsed: 'no' }, 'b/x': 4 },
       }),
     ).toEqual({
       sidebar: { width: 300, collapsed: false, panes: { 'a/x': good } },
       problems: [
-        'the sidebar pane a/y is not a weight and whether it is collapsed',
-        'the sidebar pane a/z is not a weight and whether it is collapsed',
-        'the sidebar pane b/x is not a weight and whether it is collapsed',
+        'the sidebar pane a/y does not say whether it is collapsed',
+        'the sidebar pane a/z does not say whether it is collapsed',
+        'the sidebar pane b/x does not say whether it is collapsed',
       ],
     });
+    // An older window kept a share of the height as well.
     expect(
       restored({
         width: null,
         collapsed: false,
         panes: {
-          'a/x': { weight: 1e308, collapsed: false },
-          'a/y': { weight: 10_000, collapsed: false },
+          'a/x': { weight: 41.5, collapsed: true },
+          'a/y': { weight: 'x', collapsed: false },
         },
-      })?.sidebar.panes,
-    ).toEqual({ 'a/y': { weight: 10_000, collapsed: false } });
+      }),
+    ).toEqual({
+      sidebar: {
+        width: null,
+        collapsed: false,
+        panes: { 'a/x': { collapsed: true }, 'a/y': { collapsed: false } },
+      },
+      problems: [],
+    });
     expect(restored({ width: null, collapsed: false, panes: [] })).toEqual({
       sidebar: { width: null, collapsed: false },
       problems: ['the sidebar panes are not an object'],

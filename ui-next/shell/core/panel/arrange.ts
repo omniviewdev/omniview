@@ -153,7 +153,7 @@ export function resetSidebar(state: PanelState): Step<PanelResult> {
   return withSidebar(state, { width: null, collapsed: false });
 }
 
-/** What a stack of panes says after a release, a key, a press or a reset: each pane's share and whether it is closed. One that is not sized and is closed or open as it starts is not kept, and the window keeps the ones that were changed last. */
+/** What a stack of panes says after a press or a key: whether each is closed. One that is closed or open as it starts is not kept, and the window keeps the ones that were changed last. */
 export function setPanes(
   state: PanelState,
   owner: string,
@@ -166,23 +166,14 @@ export function setPanes(
     const pane = own(next, id);
     const key = paneKey(owner, id);
     const before = kept.get(key) ?? { collapsed: collapsed === true };
-    if (
-      pane === undefined ||
-      (pane.weight === before.weight && pane.collapsed === before.collapsed)
-    ) {
+    if (pane === undefined || pane.collapsed === before.collapsed) {
       continue;
     }
 
     changed = true;
     kept.delete(key);
-    if (pane.weight !== undefined || pane.collapsed !== (collapsed === true)) {
-      kept.set(
-        key,
-        Object.freeze({
-          ...(pane.weight === undefined ? {} : { weight: pane.weight }),
-          collapsed: pane.collapsed,
-        }),
-      );
+    if (pane.collapsed !== (collapsed === true)) {
+      kept.set(key, Object.freeze({ collapsed: pane.collapsed }));
     }
   }
 

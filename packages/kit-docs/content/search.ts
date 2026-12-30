@@ -103,8 +103,6 @@ export const synonyms: Readonly<Record<string, readonly string[]>> = {
   toolbar: ['ToolHeader', 'WorkspaceToolbar', 'ListFilterBar'],
   accordion: ['Disclosure'],
   collapse: ['Disclosure', 'PaneStack'],
-  splitter: ['PaneStack'],
-  resize: ['PaneStack'],
   drag: ['Sortable'],
   reorder: ['Sortable', 'ColumnChooser'],
   focus: ['RovingGroup'],

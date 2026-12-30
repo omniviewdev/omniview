@@ -80,8 +80,6 @@ export type ShellSidebarPane = {
     | undefined;
   /** The entry of the page on screen, when it is in this tree. */
   readonly current?: string | undefined;
-  /** Its share of the height against the 100 of the main tree, until the person sizes it. */
-  readonly weight: number;
   /** Closed until the person opens it. */
   readonly collapsed?: boolean | undefined;
   /** What it still has to say while it is closed. */

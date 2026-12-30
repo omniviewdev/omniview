@@ -34,14 +34,7 @@ export {
   sidebarLimits,
   widthKey,
 } from './sidebar';
-export {
-  MAIN_PANE,
-  MAIN_WEIGHT,
-  PANE_WEIGHT,
-  paneKey,
-  resetPanes,
-  sidebarPanes,
-} from './sidebarPanes';
+export { MAIN_PANE, paneKey, sidebarPanes } from './sidebarPanes';
 export { restorePanel, serialise, LAYOUT_MIGRATIONS, MIGRATIONS, RESTORED_CAUSE } from './persist';
 export type { MigrateResult, Migration, RestoreOptions, RestoreResult } from './persist';
 export { createPanelSaver } from './saver';

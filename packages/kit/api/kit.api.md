@@ -4491,7 +4491,7 @@ export type PaneStackPane = {
     readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
     readonly onPress?: ((event: MouseEvent_2<HTMLButtonElement>) => void) | undefined;
     readonly weight?: number | undefined;
-    readonly defaultWeight: number;
+    readonly defaultWeight?: number | undefined;
     readonly collapsed: boolean;
     readonly status?: {
         readonly role: StatusRole;

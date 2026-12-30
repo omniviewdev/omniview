@@ -14,7 +14,6 @@ import { PlacementBoundary } from '../../../page';
 import type { SidebarLayoutStore } from '../../../page/columnLayout';
 import {
   MAIN_PANE,
-  PANE_WEIGHT,
   paneKey,
   type ShellPaneAction,
   type ShellSidebar,
@@ -585,10 +584,7 @@ export function useSidebarPanes(
   } = contribution;
   const hooks = hooksOf();
   const drawn = panes.flatMap(
-    (
-      { id, title, icon, visual, size, collapsed, useTree, useHeader },
-      index,
-    ): readonly DrawnPane[] => {
+    ({ id, title, icon, visual, collapsed, useTree, useHeader }, index): readonly DrawnPane[] => {
       const at = keys[index] ?? '';
       const hooks = hooksOf(at);
       const held = trees[index];
@@ -623,7 +619,6 @@ export function useSidebarPanes(
           visual,
           nodes,
           source,
-          weight: size ?? PANE_WEIGHT,
           collapsed,
           status: header?.status,
           say:
