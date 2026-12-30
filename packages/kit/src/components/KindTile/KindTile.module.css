@@ -81,7 +81,7 @@
     height: 24px;
   }
 
-  /* The corner mark: 8 px of art in a 1 px ring of the surface colour, over the glyph's corner and outside the layout. */
+  /* The corner mark: 8 px of art in a 1 px ring of the surface, over the glyph's corner and outside the layout. */
   .badge {
     position: absolute;
     inset-block-end: -2px;
@@ -93,9 +93,10 @@
     width: 8px;
     height: 8px;
     overflow: hidden;
-    border: 1px solid var(--ov-fill);
+    /* The surface it stands on, with the fill of a chosen row over it, up to the outer edge of the ring. */
+    border: 1px solid transparent;
     border-radius: var(--ov-radius-mark);
-    background-color: var(--ov-fill);
+    background: linear-gradient(var(--ov-chosen-fill) 0 0) border-box var(--ov-fill);
     color: var(--ov-icon);
     pointer-events: none;
   }
@@ -134,8 +135,7 @@
     height: var(--_plate);
     border: 2px solid var(--_ring);
     border-radius: 50%;
-    background-color: var(--_fill);
-    background-clip: padding-box;
+    background: var(--_fill) padding-box;
     color: var(--_ink);
   }
 

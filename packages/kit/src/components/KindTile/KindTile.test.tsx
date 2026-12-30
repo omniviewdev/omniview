@@ -308,7 +308,7 @@ describe('the KindTile stylesheet', () => {
       width: '8px',
       height: '8px',
       'box-sizing': 'content-box',
-      border: '1px solid var(--ov-fill)',
+      border: '1px solid transparent',
       'pointer-events': 'none',
     });
     expect(rule('.badge > svg[data-ov-size]')).toEqual({ width: '8px', height: '8px' });

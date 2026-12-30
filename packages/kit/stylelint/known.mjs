@@ -12,7 +12,7 @@ export const CLOSED_LINES = {
   'src/components/GraphCanvas/GraphControls.module.css': 1,
   'src/components/GraphCanvas/WaitingView.module.css': 1,
   'src/components/Heatmap/Heatmap.module.css': 1,
-  'src/components/KindTile/KindTile.module.css': 2,
+  'src/components/KindTile/KindTile.module.css': 1,
   'src/components/Legend/Legend.module.css': 1,
   'src/components/LineChart/LineChart.module.css': 1,
   'src/components/Menu/Menu.module.css': 1,

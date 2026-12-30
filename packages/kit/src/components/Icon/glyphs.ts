@@ -7,9 +7,9 @@
  * A layer carries no width of its own; glyphs.test.ts holds the rule, and names the few layers that are filled.
  *
  * A glyph is an artboard and layers. A layer is one <path>: every shape of one paint is merged into it, so a glyph costs one <svg>
- * and one <path> per paint. A paint is `ink` (currentColor: the glyph follows the text colour of its context), a role pinned to a
- * theme token (the chevron grey, the status colours, the mark of the warning and the green of `play`, resolved in Icon.module.css),
- * or the white of the other status marks. A status glyph is a solid disc or triangle with a contrasting mark, both Lucide shapes.
+ * and one <path> per paint. A paint is `ink` (currentColor: the glyph follows the text colour of its context), or a role pinned to a
+ * theme token (the chevron grey, the status colours, the marks on them and the green of `play`, resolved in Icon.module.css).
+ * A status glyph is a solid disc or triangle with a contrasting mark, both Lucide shapes.
  *
  * Provenance and licences. Lucide (https://github.com/lucide-icons/lucide), ISC License; the glyphs Lucide derives from Feather carry
  * Feather's MIT notice. The full texts are in packages/kit/NOTICE. A new glyph is taken from the raw SVG of release 1.95.0 (commit
@@ -211,7 +211,7 @@ export type IconName =
 /** The width of every line of every glyph, in artboard units: 1 px at 12, 1.33 at 16, 1.67 at 20, 2 at 24. The only stroke width of the registry. */
 export const STROKE = 2;
 
-/** What a layer is painted with: `ink` (the text colour of the context), a role pinned to a theme token, or the white of a status mark. */
+/** What a layer is painted with: `ink` (the text colour of the context), or a role pinned to a theme token. */
 export type GlyphPaint =
   | 'ink'
   | 'chevron'
@@ -221,7 +221,7 @@ export type GlyphPaint =
   | 'info'
   | 'warning'
   | 'warning-mark'
-  | '#FFFFFF';
+  | 'mark';
 
 /** One <path>: the merged shapes of one paint, stroked `STROKE` wide. */
 export type GlyphLayer = {
@@ -2039,7 +2039,7 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
         cap: 'round',
         join: 'round',
       },
-      { d: 'M12 8L12 12M12 16L12.01 16', stroke: '#FFFFFF', cap: 'round', join: 'round' },
+      { d: 'M12 8L12 12M12 16L12.01 16', stroke: 'mark', cap: 'round', join: 'round' },
     ],
   },
   /* Lucide info (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: IntUiInfo. */
@@ -2053,7 +2053,7 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
         cap: 'round',
         join: 'round',
       },
-      { d: 'M12 16v-4M12 8h.01', stroke: '#FFFFFF', cap: 'round', join: 'round' },
+      { d: 'M12 16v-4M12 8h.01', stroke: 'mark', cap: 'round', join: 'round' },
     ],
   },
   /* Lucide circle-check (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: IntUiSuccess. */
@@ -2067,7 +2067,7 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
         cap: 'round',
         join: 'round',
       },
-      { d: 'M16 9l-5.5 5.5L8 12', stroke: '#FFFFFF', cap: 'round', join: 'round' },
+      { d: 'M16 9l-5.5 5.5L8 12', stroke: 'mark', cap: 'round', join: 'round' },
     ],
   },
   /* Lucide triangle-exclamation-point (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: IntUiWarning. */

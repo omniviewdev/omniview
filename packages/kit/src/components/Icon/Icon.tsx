@@ -14,14 +14,14 @@ export type IconProps = {
   readonly motion?: 'spin' | 'pulse' | undefined;
 } & DataAttributes;
 
-/** The paint a presentation attribute carries: ink is the text colour of the context; a literal is part of the artwork; a role is the stylesheet's. Kit-internal (not exported from the package): a part that draws a glyph as a node does, as `Icon` does. */
+/** The paint a presentation attribute carries: ink is the text colour of the context; a role is the stylesheet's. Kit-internal (not exported from the package): a part that draws a glyph as a node does, as `Icon` does. */
 export function attributePaint(paint: GlyphPaint | undefined): string | undefined {
-  return paint === 'ink' ? 'currentColor' : paint?.startsWith('#') ? paint : undefined;
+  return paint === 'ink' ? 'currentColor' : undefined;
 }
 
 /** The role a stylesheet rule resolves to a theme token. Kit-internal, with `attributePaint`. */
 export function rolePaint(paint: GlyphPaint | undefined): string | undefined {
-  return paint === 'ink' || paint?.startsWith('#') ? undefined : paint;
+  return paint === 'ink' ? undefined : paint;
 }
 
 // A zero-duration pulse also finishes. Re-enabling motion must not announce the same observation twice.

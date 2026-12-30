@@ -23,6 +23,8 @@ export type ValuePickerOption = {
   readonly disabledReason?: string | undefined;
   /** The connection the option is: its tile stands before the label. */
   readonly identity?: IdentityRef | undefined;
+  /** @deprecated Since 0.39 nothing is drawn for it: a name is text. */
+  readonly mono?: boolean | undefined;
 };
 
 export type ValuePickerProps = {

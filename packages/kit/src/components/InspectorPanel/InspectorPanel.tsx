@@ -23,6 +23,8 @@ export type InspectorPanelRow = {
   readonly value?: string | readonly string[] | undefined;
   /** The text is compared letter by letter (a hash, an ARN): the code face. Not applied to a list. */
   readonly code?: boolean | undefined;
+  /** @deprecated Since 0.39 nothing is drawn for it: a name, a number, an address and a version are text. Say `code` for a command, an expression or a hash. */
+  readonly mono?: boolean | undefined;
   /** Puts a Copy button after a text value, named "Copy <copyLabel>" ("Copy connection ID"), as the Copy button of a `PageHeader` fact is. It calls the panel's `onCopy` with the value. Not applied to a list or to a missing value. */
   readonly copyLabel?: string | undefined;
 };

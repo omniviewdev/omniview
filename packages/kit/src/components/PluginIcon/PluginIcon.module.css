@@ -66,11 +66,11 @@
     pointer-events: none;
   }
 
-  /* A tint, for the glyph of a plugin that has no image: the glyph in the hue of its tone over a tint of that hue (the mock's 24% of the hue over the island); a plugin with no hue is the mock's neutral avatar, in the muted text colour.
+  /* A tint, for the glyph of a plugin that has no image: the glyph in the hue of its tone over a tint of that hue (24% of it over the surface, a chosen row as well); a plugin with no hue is the mock's neutral avatar, in the muted text colour.
      The plugin's own image is drawn over nothing. */
   .root[data-ov-tint='true'] > .face[data-ov-face='glyph'] {
-    /* stylelint-disable-next-line function-disallowed-list -- the tint is the mock's own, 24% of the hue over the island, which the token scale does not carry */
-    --_fill: color-mix(in srgb, var(--_tone) 24%, var(--ov-fill));
+    /* stylelint-disable-next-line function-disallowed-list -- a share of the hue over whatever the icon stands on, which the token scale does not carry */
+    --_fill: color-mix(in srgb, var(--_tone) 24%, transparent);
 
     background-color: var(--_fill);
   }

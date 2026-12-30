@@ -112,6 +112,8 @@ export type PageHeaderFact = {
   readonly text: string;
   /** The text is compared letter by letter (a hash, an ARN): the code face. */
   readonly code?: boolean | undefined;
+  /** @deprecated Since 0.39 nothing is drawn for it: a name, a number, an address and a version are text. Say `code` for a command, an expression or a hash. */
+  readonly mono?: boolean | undefined;
   readonly icon?: IconName | undefined;
   /** Makes the text a link (the kit's `Link`), for a count that leads to what it counts. It is as high as the text. Such a fact is not one of the four: every one is drawn, and they come after the others. */
   readonly to?: LinkTarget | undefined;

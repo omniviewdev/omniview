@@ -16,6 +16,8 @@ export type KeyValueRow = {
   readonly value?: ReactNode;
   /** The value is code, or is compared letter by letter (a command, an expression, a hash, an ARN): the code face. A name, a number, an address, a port and a version are words. */
   readonly code?: boolean | undefined;
+  /** @deprecated Since 0.39 nothing is drawn for it: a name, a number, an address and a version are text. Say `code` for a command, an expression or a hash. */
+  readonly mono?: boolean | undefined;
   /** Spans every column of a many-column list. */
   readonly wide?: boolean | undefined;
 };

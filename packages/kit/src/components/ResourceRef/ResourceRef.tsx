@@ -35,6 +35,8 @@ export type ResourceRefProps = {
         readonly target?: LinkTarget | undefined;
         /** How many trailing characters of the name stay whole when it is cut (`MiddleEllipsis`). */
         readonly tail?: number | undefined;
+        /** @deprecated Since 0.39 nothing is drawn for it: a name is text. */
+        readonly mono?: boolean | undefined;
         /** What the mark of an `unavailable` reference says (for example, that no page shows it): its accessible name and tip. Without it no mark is drawn. */
         readonly unavailable?: string | undefined;
       }
@@ -44,6 +46,7 @@ export type ResourceRefProps = {
         readonly name?: undefined;
         readonly target?: undefined;
         readonly tail?: undefined;
+        readonly mono?: undefined;
         readonly unavailable?: undefined;
       }
   );

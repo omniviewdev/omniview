@@ -45,6 +45,8 @@ export type SensitiveValueProps = {
   readonly onShownChange?: ((shown: boolean) => void) | undefined;
   /** The value is read letter by letter, as a token or a line of a file is: the code face. */
   readonly code?: boolean | undefined;
+  /** @deprecated Since 0.39 nothing is drawn for it: a name, a number, an address and a version are text. Say `code` for a command, an expression or a hash. */
+  readonly mono?: boolean | undefined;
 } & DataAttributes;
 
 /** What the part draws for a value that is covered: a fixed mask, never as long as the value, so that the page does not tell how long it is. */

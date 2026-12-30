@@ -185,6 +185,7 @@ export type BarListProps = {
     readonly label: string;
     readonly rows: readonly BarListRow[];
     readonly max?: number | undefined;
+    readonly mono?: boolean | undefined;
 } & DataAttributes;
 
 // @public (undocumented)
@@ -2526,6 +2527,7 @@ export function GroupHeader(input: GroupHeaderProps): JSX.Element;
 export type GroupHeaderProps = {
     readonly title: string;
     readonly level?: 3 | 4 | undefined;
+    readonly bleed?: 'none' | 'end' | undefined;
     readonly collapsible?: boolean | undefined;
     readonly count?: number | undefined;
     readonly aside?: ReactNode;
@@ -2911,6 +2913,7 @@ export type InspectorPanelRow = {
     readonly label: string;
     readonly value?: string | readonly string[] | undefined;
     readonly code?: boolean | undefined;
+    readonly mono?: boolean | undefined;
     readonly copyLabel?: string | undefined;
 };
 
@@ -2983,6 +2986,7 @@ export type KeyValueRow = {
     readonly label: string;
     readonly value?: ReactNode;
     readonly code?: boolean | undefined;
+    readonly mono?: boolean | undefined;
     readonly wide?: boolean | undefined;
 };
 
@@ -3202,6 +3206,7 @@ export type LinkHandler = {
 export type LinkProps = {
     readonly to: LinkTarget | LinkedRowLinkTarget;
     readonly children: ReactNode;
+    readonly mono?: boolean | undefined;
     readonly label?: string | undefined;
 } & DataAttributes;
 
@@ -4305,6 +4310,7 @@ export type PageHeaderFact = {
     readonly id?: string | undefined;
     readonly text: string;
     readonly code?: boolean | undefined;
+    readonly mono?: boolean | undefined;
     readonly icon?: IconName | undefined;
     readonly to?: LinkTarget | undefined;
     readonly identity?: IdentityRef | undefined;
@@ -4976,6 +4982,7 @@ export type ResourceChipProps = {
     readonly to?: LinkTarget | undefined;
     readonly tail?: number | undefined;
     readonly cut?: 'end' | 'middle' | undefined;
+    readonly mono?: boolean | undefined;
     readonly tip?: string | undefined;
 } & DataAttributes;
 
@@ -5030,12 +5037,14 @@ export type ResourceRefProps = {
     readonly name: string;
     readonly target?: LinkTarget | undefined;
     readonly tail?: number | undefined;
+    readonly mono?: boolean | undefined;
     readonly unavailable?: string | undefined;
 } | {
     readonly state: 'stub';
     readonly name?: undefined;
     readonly target?: undefined;
     readonly tail?: undefined;
+    readonly mono?: undefined;
     readonly unavailable?: undefined;
 });
 
@@ -5473,6 +5482,7 @@ export type SensitiveValueProps = {
     readonly resetKey: string;
     readonly onShownChange?: ((shown: boolean) => void) | undefined;
     readonly code?: boolean | undefined;
+    readonly mono?: boolean | undefined;
 } & DataAttributes;
 
 // @public
@@ -6155,6 +6165,7 @@ export type TextCell = {
     readonly kind: 'text';
     readonly text: string;
     readonly code?: boolean;
+    readonly mono?: boolean;
     readonly tip?: string;
 };
 
@@ -6836,6 +6847,7 @@ export type TreeNode = {
     readonly identity?: IdentityRef | undefined;
     readonly connected?: boolean | undefined;
     readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
+    readonly tone?: 'blue' | 'green' | 'amber' | 'red' | 'purple' | 'cyan' | 'gray' | undefined;
     readonly note?: string | undefined;
     readonly emphasis?: 'strong' | undefined;
     readonly detail?: string | undefined;
@@ -6857,6 +6869,7 @@ export type TreeProps<Node extends TreeNode = TreeNode> = {
     readonly nodes: readonly Node[];
     readonly open: ReadonlySet<string>;
     readonly onOpenChange: (open: ReadonlySet<string>) => void;
+    readonly accent?: 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal' | undefined;
     readonly selected?: string | undefined;
     readonly onSelect?: ((id: string, node: Node, click?: MouseEvent_2) => void) | undefined;
     readonly typeahead?: boolean | undefined;
@@ -6995,6 +7008,7 @@ export type ValueChangeProps = {
     readonly from?: string | undefined;
     readonly to: string;
     readonly code?: boolean | undefined;
+    readonly mono?: boolean | undefined;
 } & DataAttributes;
 
 // @public
@@ -7007,6 +7021,7 @@ export type ValuePickerOption = {
     readonly description?: string | undefined;
     readonly disabledReason?: string | undefined;
     readonly identity?: IdentityRef | undefined;
+    readonly mono?: boolean | undefined;
 };
 
 // @public (undocumented)
@@ -7123,7 +7138,7 @@ export type ZoneToggleProps = {
 // Warnings were encountered during analysis:
 //
 // dist/types/src/components/DataTable/types.d.ts:70:5 - (ae-forgotten-export) The symbol "StatusIndicator" needs to be exported by the entry point index.d.ts
-// dist/types/src/components/PageHeader/PageHeader.d.ts:180:5 - (ae-forgotten-export) The symbol "OnPageSaid" needs to be exported by the entry point index.d.ts
+// dist/types/src/components/PageHeader/PageHeader.d.ts:182:5 - (ae-forgotten-export) The symbol "OnPageSaid" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/PanelBody/PanelBody.d.ts:55:5 - (ae-forgotten-export) The symbol "DataOfEach" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/PanelBody/PanelBody.d.ts:56:5 - (ae-forgotten-export) The symbol "Said" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/SearchField/SearchField.d.ts:38:5 - (ae-forgotten-export) The symbol "SearchFieldMode" needs to be exported by the entry point index.d.ts
