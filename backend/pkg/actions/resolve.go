@@ -368,8 +368,8 @@ func (h *Hub) toSendAgain(ctx context.Context, pluginID string, action preparedA
 		lookErr := h.resolveAgain(ctx, pluginID, &action)
 		return resourcev2.ErrorCode(lookErr) == actionResetRequired, lookErr
 	})
-	// The look can wait: a stop, which reaches the context of the batch first, or a window that closed meanwhile sends nothing more.
-	if err != nil || action.observation.key.stamp.Revision == named || asked.Err() != nil || recheckActionPolicy(ctx) != nil {
+	// The look can wait: a stop, or a window that closed meanwhile sends nothing more.
+	if err != nil || action.observation.key.stamp.Revision == named || asked.Err() != nil || Stopped(ctx) || recheckActionPolicy(ctx) != nil {
 		return action, false
 	}
 	return action, true

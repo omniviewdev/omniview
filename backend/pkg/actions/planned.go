@@ -614,13 +614,6 @@ func (h *Hub) askAndWrite(
 	if err == nil && !samePass(pass, now) {
 		err = errPlanMoved
 	}
-	// An end asks about the whole of what is written, and a yes to it stops the press as Cancel does: what is being written is not cut.
-	answered := func() {}
-	if err == nil {
-		descriptor := action.Request.ExpectedDescriptor
-		answered, err = h.awaitAnswer(approval.ctx, run.consumer, descriptor.ConnectionOwner, descriptor.Label, parent, func() { run.stop(errPlanStopped) })
-	}
-	defer func() { answered() }()
 	var writeCtx context.Context
 	if err == nil {
 		writeCtx, err = approval.commit()
@@ -635,6 +628,8 @@ func (h *Hub) askAndWrite(
 		return record(), 0, nil, err
 	}
 	defer now.release()
+	// A stop is the press's own Cancel: what is being written is not cut.
+	approval.batch.stopGently(func() { run.stop(errPlanStopped) })
 	writeCtx, cancel := context.WithCancel(writeCtx)
 	defer cancel()
 	defer context.AfterFunc(ctx, cancel)()

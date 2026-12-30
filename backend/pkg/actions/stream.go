@@ -187,7 +187,7 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 		if err = h.runs.track(reservation, &stoppableRun{
 			plugin: reservation.provider, connection: request.Target().Connection, label: descriptor.Label, owner: descriptor.ConnectionOwner,
 			where:     h.connectionName(cmp.Or(descriptor.ConnectionOwner, reservation.provider), request.Target().Connection),
-			recording: recording, stopOpening: stopOpening, order: 0, awaited: false,
+			recording: recording, stopOpening: stopOpening, order: 0, awaited: false, within: batchIn(ctx),
 		}); err != nil {
 			return "", recording, err
 		}
@@ -513,11 +513,12 @@ func (h *Hub) produceStream(ctx, producerCtx context.Context, opening *streamEst
 		switch {
 		case refused != nil:
 			err = refused
-		case opening.stillOpen(ctx, producerCtx): // Else the plugin's proof that nothing was made stands.
+		case !Stopped(producerCtx) && opening.stillOpen(ctx, producerCtx): // Else the plugin's proof that nothing was made stands.
 			pass = next
 			err = action.sendStream(sending, pluginID, pass, dispatch, events)
 		}
 	}
+	err = UnsentIfStopped(producerCtx, err)
 	if resourcev2.ErrorCode(err) == actionResetRequired {
 		action.Invalidate()
 	}

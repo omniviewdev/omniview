@@ -387,12 +387,16 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 	if err == nil {
 		err = h.deletions.commit(ctx, key)
 	}
+	// It ends when a person stops the delete or allowed an end: nothing more is sent then, and what is sent is answered, if that comes soon.
+	open, closed := context.WithCancel(context.Background())
+	defer closed()
+	approval.batch.stopGently(closed)
 	if err != nil {
 		finishBatchRefusal(approval.ctx, parent, children, err)
 		result.Record = parent.Current()
 		return result, err
 	}
-	return h.runNativeDeleteChildren(runCtx, approval, plan, requests, everyEvidence(shown), yes, parent, children)
+	return h.runNativeDeleteChildren(runCtx, open, approval, plan, requests, everyEvidence(shown), yes, parent, children)
 }
 
 // askInDialog holds a window's yes to the declaration its dialog was asked under, and answers the call with the question where it has none for that: a delete's yes is to its question, and a form's button is
@@ -561,7 +565,7 @@ func errDeleteChanged(changed string) error {
 
 // runNativeDeleteChildren reads and deletes each target on its own, [deleteSends] at once. Where nothing was sent because of what was read, the first reason ends the delete.
 func (h *Hub) runNativeDeleteChildren(
-	ctx context.Context, approval *batchApproval, plan NativeDeletePlan, requests []resourcev2.MutationRequest, shown []*DeleteEvidence, yes time.Time, parent Recording, children []Recording,
+	ctx, open context.Context, approval *batchApproval, plan NativeDeletePlan, requests []resourcev2.MutationRequest, shown []*DeleteEvidence, yes time.Time, parent Recording, children []Recording,
 ) (DeleteBatchResult, error) {
 	ctx, stop := context.WithTimeout(ctx, ExecutionDeadline)
 	defer stop()
@@ -570,7 +574,7 @@ func (h *Hub) runNativeDeleteChildren(
 		Terminal: false, ResultUnavailable: false,
 	})
 	results := make([]deleteSent, len(requests))
-	run, ended := newDeleteRun(plan.Lost)
+	run, ended := newDeleteRun(open, plan.Lost)
 	defer ended()
 	var sends sync.WaitGroup
 	free := make(chan struct{}, deleteSends)
@@ -579,6 +583,7 @@ func (h *Hub) runNativeDeleteChildren(
 		select {
 		case free <- struct{}{}:
 		case <-ctx.Done():
+		case <-open.Done():
 		}
 		sends.Go(func() {
 			results[i] = h.runNativeDeleteChild(ctx, approval, plan, i, request, shown, yes, run, children[i], stop)
@@ -592,7 +597,7 @@ func (h *Hub) runNativeDeleteChildren(
 	sends.Wait()
 	outcomes := make([]DeleteBatchOutcome, len(requests))
 	var tally batchTally
-	held, byPerson := 0, stoppedByPerson(parent)
+	held, byPerson := 0, open.Err() != nil || stoppedByPerson(parent)
 	left := batchReasons{total: len(requests), names: nil, order: nil}
 	for i, one := range results {
 		outcomes[i] = one.outcome
@@ -618,6 +623,7 @@ func (h *Hub) runNativeDeleteChildren(
 		recordPredispatchSnapshot(parent, snapshot)
 		return DeleteBatchResult{Record: parent.Current(), Outcomes: outcomes}, results[0].held
 	}
+	tally.own = tally.own || open.Err() != nil
 	tally.finish(parent, title)
 	return DeleteBatchResult{Record: parent.Current(), Outcomes: outcomes}, nil
 }
@@ -731,6 +737,7 @@ func (t *batchTally) addDelete(outcome DeleteBatchOutcome) {
 		t.unknown++
 	case deleteSkipped:
 		t.skipped++
+		t.own = t.own || outcome.Error != nil && outcome.Error.Code == apperror.CodeEnding
 	case deleteFailed:
 		if deniedUnsent(outcome.Error) {
 			t.denied++
@@ -818,12 +825,13 @@ func (h *Hub) rereadForDelete(ctx context.Context, plan NativeDeletePlan, place 
 	checking, checked := context.WithDeadline(ctx, yes.Add(deleteYesLife))
 	defer checked()
 	defer context.AfterFunc(run.halted, checked)()
+	defer context.AfterFunc(run.open, checked)()
 	now, err := observeDeleteCall(checking, h.runs, cancel, func(*actionReservation) (DeleteRecheck, error) {
 		return plan.Recheck(checking, place)
 	}, nil)
 	// The end of the yes's own time says nothing of the server. A read that the server did not answer says the same of every object still to go; one that was refused is this object's alone.
 	switch {
-	case ctx.Err() != nil || stillYes(yes, h.registry.now()) != nil:
+	case ctx.Err() != nil || run.open.Err() != nil || stillYes(yes, h.registry.now()) != nil:
 	case unanswered(err):
 		run.halt()
 	default:
@@ -856,6 +864,7 @@ func (h *Hub) sendDelete(
 	}
 	defer time.AfterFunc(time.Until(yes.Add(deleteYesLife)), expire).Stop()
 	defer context.AfterFunc(run.halted, expire)()
+	defer context.AfterFunc(run.open, expire)()
 	if err == nil {
 		reference, err = observeDeleteCall(sending, h.runs, cancel, func(reservation *actionReservation) (resourcev2.ResourceReference, error) {
 			return plan.Dispatch(sending, request, func(child context.Context, fence func() error) error {
@@ -866,7 +875,7 @@ func (h *Hub) sendDelete(
 	passed := gate.seal()
 	if passed.sent {
 		markDispatched(recording)
-	} else if ctx.Err() == nil && (passed.refused || passed.late && errors.Is(err, context.Canceled)) {
+	} else if ctx.Err() == nil && run.open.Err() == nil && (passed.refused || passed.late && errors.Is(err, context.Canceled)) {
 		// Ended by the time or the silence, and not by an answer of the provider's own.
 		err = errNotSentInTime
 	}
@@ -900,6 +909,9 @@ func (h *Hub) runNativeDeleteChild(
 	if err := h.consentLifetime.Err(); err != nil {
 		return unsent(err, err)
 	}
+	if err := run.open.Err(); err != nil {
+		return unsent(err, err)
+	}
 	if run.silent() {
 		return left(ErrNoAnswer())
 	}
@@ -912,6 +924,8 @@ func (h *Hub) runNativeDeleteChild(
 	}
 	now, err := h.rereadForDelete(ctx, plan, place, yes, run, cancel)
 	switch {
+	case run.open.Err() != nil:
+		return unsent(run.open.Err(), run.open.Err())
 	case run.silent() || stillYes(yes, h.registry.now()) != nil:
 		return left(ErrNoAnswer())
 	case err != nil:
@@ -1074,11 +1088,14 @@ func deleteChildOutcome(request resourcev2.MutationRequest, reference resourcev2
 	switch {
 	case sent && err == nil:
 		outcome.Status, outcome.Reference, event = deleteAccepted, &reference, sdkaction.EventComplete
+	case sent && refused(err) && resourcev2.ErrorCode(err) == actionCancelledCode:
+		// It was stopped before anything was written.
+		outcome.Status, event = deleteSkipped, sdkaction.EventCancelled
 	case sent && refused(err):
 		// The server answered that it did not delete: that is the outcome, with its reason.
 	case sent:
 		outcome.Status, event = deleteUncertain, sdkaction.EventUnknown
-	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || endRefused(err):
 		outcome.Status, event = deleteSkipped, sdkaction.EventCancelled
 	case err == nil:
 		err = unavailableAction()
@@ -1100,6 +1117,11 @@ func deleteChildOutcome(request resourcev2.MutationRequest, reference resourcev2
 		// The record says of a delete what it says of any other write: whether the provider refused it.
 		Sequence: 1, Event: ActionEventDTO{Type: event, Data: nil, Error: nil, Activity: nil, Run: nil, refused: sent && refused(err)}, Terminal: true, ResultUnavailable: false,
 	}
+}
+
+// endRefused says that the host refused a delete as an end was allowed, which had asked about the whole of it.
+func endRefused(err error) bool {
+	return err != nil && apperror.ForResource(err, "").Code == apperror.CodeEnding
 }
 
 type deleteCallResult[T any] struct {

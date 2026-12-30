@@ -22,7 +22,7 @@ const (
 )
 
 var (
-	errRegistryChanged = resourcev2.NewError(actionResetRequired, "Action catalog changed; acquire a fresh observation.")
+	errRegistryChanged = resourcev2.NewError(actionResetRequired, "What the plugin offers changed.")
 	errRegistryExpired = resourcev2.NewError(actionResetRequired, "Action catalog observation expired.")
 )
 
@@ -476,7 +476,7 @@ func (c *catalogSnapshot) admit(input resourcev2.ActionRequest, typ, authority s
 		return none, err
 	}
 	if c.value.Authorities[typ] != authority {
-		return none, resourcev2.NewError(actionResetRequired, "Request authority is not current for this route.")
+		return none, resourcev2.NewError(actionResetRequired, "Connection configuration changed.")
 	}
 	return descriptor, nil
 }

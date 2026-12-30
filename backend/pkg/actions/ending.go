@@ -55,6 +55,8 @@ type stoppableRun struct {
 	order       uint64 // Of the start, set by track or await.
 	// awaited is a write whose answer is outstanding, which is all that is known of it.
 	awaited bool
+	// within is the batch that the run is a member of, or nil. It is part of what the batch is asked about, for as long as the batch counts.
+	within *stoppableRun
 }
 
 func (s EndScope) cuts(run *stoppableRun) bool {
@@ -290,18 +292,22 @@ type endedRun struct {
 
 func (r *Runs) stoppableLocked(scope EndScope) []endedRun {
 	var runs []endedRun
+	cuts := func(run *stoppableRun) bool {
+		_, counted := r.awaited[run.within]
+		return !counted && scope.cuts(run)
+	}
 	for reservation := range r.pending {
-		if run := reservation.stoppable; run != nil && scope.cuts(run) {
+		if run := reservation.stoppable; run != nil && cuts(run) {
 			runs = append(runs, endedRun{run, false})
 		}
 	}
 	for _, handle := range r.entries {
-		if run := handle.stoppable; run != nil && !handle.closing && !handle.snapshot.Terminal && scope.cuts(run) {
+		if run := handle.stoppable; run != nil && !handle.closing && !handle.snapshot.Terminal && cuts(run) {
 			runs = append(runs, endedRun{run, true})
 		}
 	}
 	for run := range r.awaited {
-		if scope.cuts(run) {
+		if cuts(run) {
 			runs = append(runs, endedRun{run, true})
 		}
 	}
