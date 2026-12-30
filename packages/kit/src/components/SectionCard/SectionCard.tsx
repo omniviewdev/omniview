@@ -1,7 +1,8 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import commandStyles from '../../shared/command.module.css';
 import { PanelFrameContext, type PanelFrame } from '../../shared/panelFrame';
+import { useScrolls } from '../../shared/useScrolls';
 import { Count } from '../Count';
 import type { FacetVisual } from '../FacetLabel';
 import { useExpanded, type ExpandState } from '../Disclosure/useExpanded';
@@ -68,29 +69,7 @@ function RowsBody({
 }) {
   const body = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const [scrolls, setScrolls] = useState(false);
-  // What it holds changes of itself (a read that answers inside it), so what is in it is watched for size, and not the props alone.
-  useLayoutEffect(() => {
-    const element = body.current!;
-    const measure = () => {
-      setScrolls(
-        element.scrollHeight > element.clientHeight || element.scrollWidth > element.clientWidth,
-      );
-    };
-
-    measure();
-    // What comes wider than the card may leave the size of the content's own box as it was: what it holds is watched as it changes.
-    const changes = new MutationObserver(measure);
-    changes.observe(content.current!, { childList: true, subtree: true });
-    const observer =
-      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
-    observer?.observe(element);
-    observer?.observe(content.current!);
-    return () => {
-      observer?.disconnect();
-      changes.disconnect();
-    };
-  }, [children, rows]);
+  const scrolls = useScrolls(body, content, { children, size: rows });
   return (
     <div
       ref={body}

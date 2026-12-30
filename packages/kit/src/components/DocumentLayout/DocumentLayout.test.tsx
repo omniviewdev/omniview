@@ -38,6 +38,53 @@ it('says that there is no room where the facts would take that of the outline', 
   expect(screen.getByText('Tight')).toBeDefined();
 });
 
+it('makes the facts beside the text no Tab stop where they do not scroll', () => {
+  sized(1000, 800, 300);
+  expect(screen.queryByRole('region', { name: 'Facts, Manual' })).toBeNull();
+});
+
+it('makes the facts that scroll a Tab stop while they hold nothing that takes the focus', async () => {
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(100);
+  vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(300);
+  const control = { show: vi.fn<(isShown: boolean) => void>() };
+  function Fact() {
+    const [isShown, setShown] = useState(false);
+    useEffect(() => {
+      control.show.mockImplementation(setShown);
+    }, []);
+    return isShown ? (
+      <button type="button" tabIndex={0}>
+        Copy
+      </button>
+    ) : (
+      'Version 2.4'
+    );
+  }
+
+  function Manual() {
+    return (
+      <DocumentLayout label="Manual" outline={useMarkdownOutline()} facts={() => <Fact />}>
+        Words
+      </DocumentLayout>
+    );
+  }
+
+  render(<Manual />);
+  const show = async (isShown: boolean) => {
+    await act(async () => {
+      control.show(isShown);
+      await Promise.resolve();
+    });
+  };
+  const stop = () => screen.queryByRole('region', { name: 'Facts, Manual' });
+  expect(stop()?.tabIndex).toBe(0);
+  await show(true);
+  expect(stop()).toBeNull();
+  await show(false);
+  expect(stop()?.tabIndex).toBe(0);
+});
+
 it('stands the facts above the text of a narrow pane, inside of what scrolls', () => {
   expect(sized(700, 800, 300).textContent).toBe('TightWords');
 });

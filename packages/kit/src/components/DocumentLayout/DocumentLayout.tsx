@@ -1,5 +1,6 @@
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { useScrolls } from '../../shared/useScrolls';
 import type { MarkdownOutline } from '../Markdown';
 import { Outline } from '../Outline';
 import { PanelStop } from '../Tabs/panelStop';
@@ -59,6 +60,28 @@ function usePane(): readonly [(element: HTMLElement | null) => void, Pane, HTMLE
     };
   }, [element]);
   return [setElement, { isWide, isShown }, element];
+}
+
+/** What Tab reaches in the app's engine, which passes over a link or a button that says nothing of its place. */
+const TAB_STOPS = '[tabindex]:not([tabindex="-1"]), input, select, textarea';
+
+/** The facts beside the text, which scroll by themselves. While they do and hold nothing that takes the focus, they are a Tab stop. */
+function SideFacts({ label, children }: { readonly label: string; readonly children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const isStop = useScrolls(box, content, { children, focusable: TAB_STOPS });
+  return (
+    <div
+      ref={box}
+      className={styles.beside}
+      role={isStop ? 'region' : undefined}
+      aria-label={isStop ? `Facts, ${label}` : undefined}
+      data-ov-scroll-region={isStop ? '' : undefined}
+      tabIndex={isStop ? 0 : undefined}
+    >
+      <div ref={content}>{children}</div>
+    </div>
+  );
 }
 
 /**
@@ -128,7 +151,7 @@ export function DocumentLayout({ label, outline, facts, children, ...rest }: Doc
       </div>
       {isWide ? (
         <div ref={side} className={styles.side}>
-          {cards}
+          {cards ? <SideFacts label={label}>{cards}</SideFacts> : null}
           <Outline outline={outline} />
         </div>
       ) : null}
