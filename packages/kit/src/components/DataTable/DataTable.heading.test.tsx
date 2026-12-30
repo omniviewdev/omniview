@@ -788,7 +788,9 @@ describe('a row that is brought into view', () => {
 
 describe('which place of a row is meant', () => {
   it('its menu and the row that has the focus say the row that holds it', () => {
-    const resolve = vi.fn((_key: string | undefined) => []);
+    const resolve = vi.fn((_key: string | undefined) => [
+      { kind: 'action' as const, id: 'open', label: 'Open', onSelect: () => undefined },
+    ]);
     const onRowFocus = vi.fn();
     function Page() {
       const menu = useMenu(resolve);
@@ -814,6 +816,9 @@ describe('which place of a row is meant', () => {
     expect(resolve.mock.lastCall![0]).toBe('Pay/shared');
     fireEvent.contextMenu(line('shared'));
     expect(resolve.mock.lastCall![0]).toBe('Lab/shared');
+    expect(screen.getByRole('menu', { hidden: true }).getAttribute('aria-label')).toBe(
+      'Actions for shared in Lab',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Pay in the list' }));
     expect(resolve.mock.lastCall![0]).toBe('/Pay');
     focusOn(line('shared', 1));
@@ -822,5 +827,20 @@ describe('which place of a row is meant', () => {
     expect(onRowFocus).toHaveBeenLastCalledWith('shared', 'Lab');
     focusOn(head('Pay'));
     expect(onRowFocus).toHaveBeenLastCalledWith('Pay', undefined);
+  });
+
+  it('its focus stays where it was: one that leaves its heading leaves the focus there, though it stands under another', () => {
+    const tree = (kids: readonly Row[]) => (
+      <List
+        rows={[
+          { id: 'Lab', folder: true, kids },
+          { id: 'Pay', folder: true, kids: [SHARED] },
+        ]}
+      />
+    );
+    const view = render(tree([SHARED, { id: 'a' }]));
+    focusOn(line('shared'));
+    view.rerender(tree([{ id: 'a' }]));
+    expect(document.activeElement).toBe(head('Lab'));
   });
 });

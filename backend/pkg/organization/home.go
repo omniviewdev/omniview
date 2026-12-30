@@ -22,6 +22,13 @@ type Home struct {
 	Favourites Shelf
 	// Folders are those that have a place, in their order.
 	Folders []Folder
+	// Loose are the connections that are in no folder.
+	Loose Shelf
+	// By is what the connections are grouped by.
+	By By
+	// Look is what a person chose of it, and worked how it looks without that.
+	Look   Look
+	worked worked
 	// Recents are those opened last.
 	Recents Shelf
 	// Apps are the plugins that have connections, by id: a window has them in the order of its rail.
@@ -46,11 +53,15 @@ type Row struct {
 	Word string `json:"word,omitempty"`
 	// Production says whether the word counts as production, and is absent where nobody said so.
 	Production *bool `json:"production,omitempty"`
+	// Unread says that the plugin that keeps the word cannot say it now: it is the one that was read last, or there is none.
+	Unread bool `json:"unread,omitempty"`
 	// Doubt says that the word may not be of the system that the connection reaches now.
 	Doubt Doubt `json:"doubt,omitempty"`
 	Place Place `json:"place"`
 	// AsOf is when it was listed last, when it is not now.
 	AsOf time.Time `json:"asOf,omitzero"`
+	// Opened is when a person opened it last, zero for never and for longer ago than anybody noted.
+	Opened time.Time `json:"opened,omitzero"`
 }
 
 // Place says where a connection stands with its plugin.
@@ -80,6 +91,8 @@ type Shelf struct {
 	Rows     []int `json:"rows"`
 	Waiting  int   `json:"waiting,omitempty"`
 	Unlisted int   `json:"unlisted,omitempty"`
+	// Closed says that the heading of it is closed.
+	Closed bool `json:"closed,omitempty"`
 }
 
 // Folder is a folder and its connections: those that were put into it by hand, and those that the rule of a folder adds that a plugin keeps.
@@ -89,10 +102,11 @@ type Folder struct {
 	Name   string `json:"name"`
 	Colour string `json:"colour,omitempty"`
 	Icon   string `json:"icon,omitempty"`
-	// Keeper is the plugin that keeps the folder itself. Count is how many connections its own page shows in it, nil where that is not known, and Rule says why the rule of the folder does
+	// Keeper is the plugin that keeps the folder itself. Count is how many connections its own page shows in it, nil where that is not known, Ruled says that a rule adds connections to it, and Rule why the rule of the folder does
 	// not say all.
 	Keeper string    `json:"keeper,omitempty"`
 	Count  *int      `json:"count,omitempty"`
+	Ruled  bool      `json:"ruled,omitempty"`
 	Rule   RuleState `json:"rule,omitempty"`
 	// Parent is the folder that it is shown in, and Noted says that there is a note: Folder reads it.
 	Parent string `json:"parent,omitempty"`
@@ -144,8 +158,14 @@ func (s *Service) Home() *Home {
 	if s.home != nil && s.homeOf == snapshot && s.homeWith == k {
 		return s.home
 	}
-	next := homeOf(snapshot.doc, s.named(k), s.shows, s.now())
-	next.Keepers = s.options.Keepers
+	now := s.named(k)
+	if s.worked.by != "" {
+		now.look.worked = s.worked
+	}
+	next := homeOf(snapshot.doc, now, s.options.Keepers, s.shows, s.now())
+	if now.told(s.options.Keepers) {
+		s.worked = next.worked
+	}
 	s.homeOf, s.homeWith = snapshot, k
 	if s.home != nil {
 		next.Version = s.home.Version
@@ -165,7 +185,6 @@ type making struct {
 	*Home
 	doc   *document
 	known *known
-	words map[string]map[WordID]shownWord
 	at    map[AddressKey]int
 	// unnamed are the rows of connections without a name, which are in the folders of the person alone.
 	unnamed map[AddressKey]int
@@ -182,20 +201,16 @@ type shownWord struct {
 	production *bool
 }
 
-func homeOf(doc *document, k *known, shows func(plugin string) []Shown, now time.Time) *Home {
-	m := making{Home: new(Home), doc: doc, known: k, words: make(map[string]map[WordID]shownWord, len(k.laid)), at: map[AddressKey]int{}, unnamed: map[AddressKey]int{}, found: map[AddressKey]spot{}, now: now, weight: 0, cut: map[string]int{}}
-	for plugin, laid := range k.laid {
-		words := make(map[WordID]shownWord, len(laid.Words))
-		for _, word := range laid.Words {
-			words[word.ID] = word.shown()
-		}
-		m.words[plugin] = words
-	}
+func homeOf(doc *document, k *known, keepers []string, shows func(plugin string) []Shown, now time.Time) *Home {
+	m := making{Home: new(Home), doc: doc, known: k, at: map[AddressKey]int{}, unnamed: map[AddressKey]int{}, found: map[AddressKey]spot{}, now: now, weight: 0, cut: map[string]int{}}
+	m.Keepers = keepers
 	m.index()
 	m.apps()
 	m.Favourites = m.shelf(m.favourites(), false)
 	m.folders(shows)
+	m.loose()
 	m.recents()
+	m.looks()
 	m.Last = m.last()
 	for _, one := range doc.Recoveries {
 		m.Asks = append(m.Asks, Ask{State: one.State, AsOf: one.AsOf, Noted: one.Noted})
@@ -318,7 +333,7 @@ func (m *making) add(key AddressKey, one called, place Place) int {
 }
 
 func (m *making) row(key AddressKey, one called, place Place) int {
-	row := Row{ID: "", Plugin: key.Plugin, Key: key.Connection, Name: one.name, Word: "", Production: nil, Doubt: "", Place: place, AsOf: time.Time{}}
+	row := Row{ID: "", Plugin: key.Plugin, Key: key.Connection, Name: one.name, Word: "", Production: nil, Unread: false, Doubt: "", Place: place, AsOf: time.Time{}, Opened: time.Time{}}
 	if place != PlaceListed {
 		row.AsOf = one.at
 	}
@@ -330,13 +345,10 @@ func (m *making) row(key AddressKey, one called, place Place) int {
 // marks are what is said of a connection: by its plugin alone, when that keeps it itself.
 func (m *making) marks(key AddressKey, row *Row) Marks {
 	var marks Marks
-	if laid, itself := m.known.laid[key.Plugin]; itself {
+	if laid, itself := m.known.laid[key.Plugin]; itself || slices.Contains(m.Keepers, key.Plugin) {
 		marks = laid.Marks[key.Connection]
-		word := m.words[key.Plugin][marks.Environment.Value]
-		row.Word, row.Production = word.label, word.production
-		if marks.Environment.Set {
-			row.Doubt = m.doc.Addresses[key].doubtOfWord()
-		}
+		says := m.known.says(key, m.doc.Addresses[key])
+		row.Word, row.Production, row.Doubt, row.Unread = says.Word, says.Production, says.Doubt, says.Unread
 		return marks
 	}
 	id, there := m.doc.at[key]
@@ -346,7 +358,10 @@ func (m *making) marks(key AddressKey, row *Row) Marks {
 	marks = m.doc.Marks[rowKey[ThingID]{ID: id, Source: Person}]
 	row.ID = id
 	if marks.Environment.Set {
-		row.Word = shortWord(cmp.Or(m.doc.wordOf(marks.Environment.Value).Label, unknownWord))
+		row.Word = unknownWord
+		if word := m.doc.wordOf(marks.Environment.Value); word.Label != "" {
+			row.Word, row.Production = shortWord(word.Label), new(word.Production)
+		}
 	}
 	if marks.Environment.Set {
 		row.Doubt = m.doc.Addresses[key].doubtSince(marks.Environment.Stamp.Said)
@@ -375,7 +390,7 @@ func (m *making) nameless(key AddressKey, stands Place) (int, bool) {
 
 // shelf has a row for each connection of a list of which a name is known, and counts the others. With all, one that nobody is about to name has a row too.
 func (m *making) shelf(keys []AddressKey, all bool) Shelf {
-	out := Shelf{Rows: make([]int, 0, len(keys)), Waiting: 0, Unlisted: 0}
+	out := Shelf{Rows: make([]int, 0, len(keys)), Waiting: 0, Unlisted: 0, Closed: false}
 	for _, key := range keys {
 		at, there := m.at[key]
 		if !there {
@@ -483,7 +498,7 @@ func (m *making) folders(shows func(plugin string) []Shown) {
 func (m *making) folder(group *Group, folder Folder, members []AddressKey) {
 	folder.Shelf = m.shelf(members, folder.Keeper == "")
 	folder.Name, folder.Colour, folder.Icon = shortName(group.Name.Value), group.Colour.Value, group.Icon.Value
-	folder.Noted = group.Note.Set
+	folder.Noted, folder.Ruled = group.Note.Set, group.Rule.Set
 	weight := folder.weight()
 	if folder.Keeper != "" && m.weight+weight > foldersBytes {
 		m.cut[folder.Keeper]++
@@ -509,6 +524,9 @@ func (m *making) recents() {
 	}
 	for _, one := range m.known.recents(m.now) {
 		at, there := m.at[one.key]
+		if there {
+			m.Rows[at].Opened = one.at
+		}
 		if of := apps[one.key.Plugin]; !there || of == nil || m.Rows[at].Place == PlaceNotListed || m.Rows[at].Place == PlaceAppMissing {
 			continue
 		} else if of.Last == "" {
@@ -563,7 +581,7 @@ func (f *Folder) weight() int {
 
 // weight is about how much the blocks hold.
 func (h *Home) weight() int {
-	out := h.Favourites.weight() + h.Recents.weight() + blockBytes*(len(h.Asks)+len(h.Unread))
+	out := h.Favourites.weight() + h.Loose.weight() + h.Look.weight() + h.Recents.weight() + blockBytes*(len(h.Asks)+len(h.Unread))
 	for i := range h.Folders {
 		out += h.Folders[i].weight()
 	}
@@ -587,11 +605,15 @@ type Blocks struct {
 	Asks       []Ask    `json:"asks"`
 	Favourites Shelf    `json:"favourites"`
 	Folders    []Folder `json:"folders"`
-	Recents    Shelf    `json:"recents"`
-	Apps       []App    `json:"apps"`
-	Unread     []Unread `json:"unread"`
-	Keepers    []string `json:"keepers,omitempty"`
-	Last       *Last    `json:"last,omitempty"`
+	Loose      Shelf    `json:"loose"`
+	By         By       `json:"by"`
+	// Look is what of it a person chose.
+	Look    Look     `json:"look"`
+	Recents Shelf    `json:"recents"`
+	Apps    []App    `json:"apps"`
+	Unread  []Unread `json:"unread"`
+	Keepers []string `json:"keepers,omitempty"`
+	Last    *Last    `json:"last,omitempty"`
 }
 
 // Page is a part of Home, counted from zero. One that is past the last has no rows.
@@ -600,7 +622,7 @@ func (h *Home) Page(page int) HomePage {
 	start, size := 0, h.weight()
 	for i := range h.Rows {
 		row := &h.Rows[i]
-		weight := 80 + len(row.ID) + len(row.Plugin) + len(row.Key) + len(row.Name) + len(row.Word)
+		weight := 120 + len(row.ID) + len(row.Plugin) + len(row.Key) + len(row.Name) + len(row.Word)
 		if size != 0 && size+weight > pageBytes {
 			if out.Pages-1 == page {
 				out.Rows = h.Rows[start:i]
@@ -614,7 +636,7 @@ func (h *Home) Page(page int) HomePage {
 		out.Rows = h.Rows[start:]
 	}
 	if page == 0 {
-		out.Blocks = &Blocks{Asks: h.Asks, Favourites: h.Favourites, Folders: h.Folders, Recents: h.Recents, Apps: h.Apps, Unread: h.Unread, Keepers: h.Keepers, Last: h.Last}
+		out.Blocks = &Blocks{Asks: h.Asks, Favourites: h.Favourites, Folders: h.Folders, Loose: h.Loose, By: h.By, Look: h.Look, Recents: h.Recents, Apps: h.Apps, Unread: h.Unread, Keepers: h.Keepers, Last: h.Last}
 	}
 	return out
 }

@@ -84,7 +84,7 @@ func TestHomeShowsWhatThePersonSaid(t *testing.T) {
 	assert.Equal(t, "Europe", home.Folders[0].Name)
 	assert.Equal(t, []string{"C", "a"}, home.named(home.Folders[0].Rows), "in the order in which they were put there")
 	a := home.row(t, "a")
-	assert.Equal(t, Row{ID: a.ID, Plugin: "acme", Key: "id-a", Name: "a", Word: "Live", Place: PlaceListed}, a)
+	assert.Equal(t, Row{ID: a.ID, Plugin: "acme", Key: "id-a", Name: "a", Word: "Live", Production: new(true), Place: PlaceListed}, a)
 	assert.NotEmpty(t, a.ID)
 	assert.Len(t, home.Rows, 3, "a connection is one row, however many blocks name it")
 }
@@ -161,11 +161,13 @@ func TestWhatAPluginKeepsIsShownAndCannotBeChangedHere(t *testing.T) {
 
 	home := r.Home()
 	a, b := home.row(t, "a"), home.row(t, "b")
+	assert.True(t, a.Opened.Equal(kept.Opened["id-a"]))
+	a.Opened, b.Opened = time.Time{}, time.Time{}
 	assert.Equal(t, Row{Plugin: "acme", Key: "id-a", Name: "a", Place: PlaceListed}, a, "its plugin alone says what it is marked with, and it has no id")
 	assert.Equal(t, Row{Plugin: "acme", Key: "id-b", Name: "b", Word: "Production", Production: counts(true), Place: PlaceListed}, b)
 	assert.Equal(t, []string{"b"}, home.named(home.Favourites.Rows))
 	require.Len(t, home.Folders, 1)
-	assert.Equal(t, Folder{Shelf: Shelf{Rows: home.Apps[0].Rows[:1], Unlisted: 1}, Key: "acme/f", Name: "Mine", Keeper: "acme", Count: new(1), Rule: RuleUnreadable}, home.Folders[0])
+	assert.Equal(t, Folder{Shelf: Shelf{Rows: home.Apps[0].Rows[:1], Unlisted: 1}, Key: "acme/f", Name: "Mine", Keeper: "acme", Count: new(1), Ruled: true, Rule: RuleUnreadable}, home.Folders[0])
 	assert.Equal(t, []string{"a", "b"}, home.named(home.Recents.Rows), "one open that both record is one row, with the newer time, and a time to come is none")
 	assert.Equal(t, "id-a", home.Apps[0].Last)
 	assert.Equal(t, []Unread{{Plugin: "acme", Kind: KindFolders, Count: 2}}, home.Unread)
@@ -517,6 +519,33 @@ func TestAWordSaysWhenItMayNotBeOfTheSystemThatIsThereNow(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestARowSaysOfTheEnvironmentWhatItsCardSays(t *testing.T) {
+	r := newRig(t)
+	r.keepers = []string{"laid"}
+	r.restart()
+	r.Listed("laid", listOf("c"))
+	r.Listed("acme", listOf("a", "b"))
+	same := func(want KeptWord) {
+		t.Helper()
+		row := r.Home().row(t, "c")
+		assert.Equal(t, want, KeptWord{Word: row.Word, Production: row.Production, Doubt: row.Doubt, Unread: row.Unread})
+		assert.Equal(t, want, *r.Card("laid", "id-c").Says)
+	}
+	same(KeptWord{Unread: true})
+	marks := map[string]Marks{"id-c": {Environment: Field[WordID]{Set: true, Value: "production"}}}
+	r.Lay("laid", Rows{Words: StandardWords(), Marks: marks}, nil)
+	same(KeptWord{Word: "Production", Production: new(true)})
+	r.Lay("laid", Rows{}, Report{{Name: KindCards, Refused: "unreadable"}})
+	same(KeptWord{Word: "Production", Production: new(true), Unread: true})
+
+	for connection, id := range map[string]WordID{"a": "production", "b": "staging"} {
+		r.must("ann", Step{Do: Set, At: &AddressKey{Plugin: "acme", Connection: "id-" + connection}, Field: fieldEnvironment, Value: raw(id), Was: new(uint64(0))})
+	}
+	assert.Equal(t, new(true), r.Home().row(t, "a").Production)
+	assert.Equal(t, new(false), r.Home().row(t, "b").Production)
+	assert.False(t, r.Home().row(t, "a").Unread)
 }
 
 func TestATargetThatIsStatedForTheFirstTimeAsksNothing(t *testing.T) {

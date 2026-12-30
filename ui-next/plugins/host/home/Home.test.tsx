@@ -1,25 +1,24 @@
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { VisualSourceProvider } from '@omniviewdev/kit';
 import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Profiler } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeVisuals } from '../../../shell/testingVisuals';
 import {
   Home,
   type HomeConnectionGroup,
   type HomeConnectionRow,
   type HomeEntry,
+  type HomeFolder,
   type HomeProps,
   type HomeShelf,
 } from './Home';
+import { rowOfMenu } from './homeRows';
+import { showApp } from './showApp';
 
-// The Home page on its own (HM1, HM2): plain data in, what was chosen out. jsdom lays nothing out, so the two columns, the ellipsis and the focus ring are the screen's; the things of the layout that are numbers the page is held to are read
-// from the stylesheet as text, at the end. The rows are made by the host (`homeModel.ts`) and the menu, the Retry and the announcements are the host's (`homePage.tsx`, `homePage.test.tsx`); here they are invented, and so are the plugins.
-
-const css = await readFile(path.join(import.meta.dirname, 'Home.module.css'), 'utf8');
+// The Home page on its own: plain data in, what was chosen out. jsdom lays nothing out, so which columns stand and whether there is room beside the list is said by the width that a test gives the page. The rows are made by the host (`homeModel.ts`), and the menu, the Retry and the announcements are the
+// host's (`homePage.tsx`, `homePage.test.tsx`); here they are invented, and so are the plugins.
 
 const entry = (id: string, label: string, state?: string): HomeEntry => ({
   id,
@@ -83,15 +82,22 @@ const propsOf = ({
   recent = [],
   groups = [],
   notes = [],
+  by = folders.length > 0 ? 'folder' : groups.length > 1 ? 'app' : 'none',
+  loose = shelf(
+    ...groups.flatMap(({ rows }) =>
+      rows.filter(({ id }) => !folders.some((folder) => folder.rows.some((row) => row.id === id))),
+    ),
+  ),
   ...over
 }: Over = {}): HomeProps => ({
   entries: [entry('acme', 'Acme'), entry('beta', 'Beta')],
-  model: { asks, favourites, folders, recent, groups, notes },
+  model: { by, asks, favourites, folders, loose, recent, groups, notes },
   connections: 'ready',
   empty: false,
   onOpenPlugin: vi.fn(),
   onOpenConnection: vi.fn(),
   onRetry: vi.fn(),
+  onLook: vi.fn(),
   ...over,
 });
 
@@ -99,12 +105,14 @@ function mount(over: Over = {}) {
   const onOpenPlugin = vi.fn<HomeProps['onOpenPlugin']>();
   const onOpenConnection = vi.fn<HomeProps['onOpenConnection']>();
   const onRetry = vi.fn<HomeProps['onRetry']>();
-  const given = { onOpenPlugin, onOpenConnection, onRetry, ...over };
+  const onLook = vi.fn<HomeProps['onLook']>();
+  const given = { onOpenPlugin, onOpenConnection, onRetry, onLook, ...over };
   const view = render(<Home {...propsOf(given)} />);
   return {
     onOpenPlugin,
     onOpenConnection,
     onRetry,
+    onLook,
     user: userEvent.setup(),
     again: (next: Over) => {
       view.rerender(<Home {...propsOf({ ...given, ...next })} />);
@@ -114,225 +122,163 @@ function mount(over: Over = {}) {
 
 const plugins = () => within(screen.getByRole('region', { name: 'Plugins you can open' }));
 const connections = () => screen.getByRole('region', { name: 'Connections' });
-const recent = () => screen.getByRole('region', { name: 'Recent' });
-const part = (name: string): HTMLElement => {
-  const found = document.querySelector<HTMLElement>(`[data-home-part="${name}"]`);
-  if (found === null) {
-    throw new Error(`the page draws no ${name}`);
+
+/** The row of each connection in the region: of the table, or the button of a part. */
+const rowsOf = (region: HTMLElement): HTMLElement[] =>
+  [...region.querySelectorAll<HTMLElement>('[data-home-part="connection"]')].map(
+    (drawn) => drawn.closest('tr') ?? drawn,
+  );
+const nameOf = (row: HTMLElement): string =>
+  row.querySelector('[data-home-part="name"]')?.textContent ?? '';
+const namesIn = (region: HTMLElement): string[] => rowsOf(region).map(nameOf);
+const row = (name: string, region: HTMLElement = connections()): HTMLElement => {
+  const found = rowsOf(region).find((each) => nameOf(each) === name);
+  if (found === undefined) {
+    throw new Error(`no row is called ${name}`);
   }
 
   return found;
 };
 
-const rowsOf = (region: HTMLElement): HTMLElement[] => [
-  ...region.querySelectorAll<HTMLElement>('[data-home-part="connection"]'),
+/** The headings of the list, in their order, each with what it says. */
+const headings = (): HTMLElement[] => [
+  ...connections().querySelectorAll<HTMLElement>('tr[aria-expanded]'),
 ];
-/** The name a connection row draws: the first of its lines. */
-const nameOf = (row: HTMLElement): string | null | undefined =>
-  row.querySelector('[data-home-part="name"]')?.textContent;
-const listOf = (label: string) =>
-  within(within(connections()).getByRole('group', { name: `${label} connections` }));
+const heading = (name: string): HTMLElement =>
+  within(connections()).getByText(name, { selector: 'tr[aria-expanded] *' }).closest('tr')!;
 const tabindexes = (rows: readonly HTMLElement[]): Array<string | null> =>
-  rows.map((row) => row.getAttribute('tabindex'));
+  rows.map((one) => one.getAttribute('tabindex'));
 const search = () => screen.getByRole('searchbox', { name: 'Search connections' });
 const focus = (element: HTMLElement) => {
   act(() => {
     element.focus();
   });
 };
-
-/** Whether `next` comes after `first` in the document. */
-const follows = (first: Element, next: Element): boolean =>
-  (first.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-/** The rule of a selector in the page's stylesheet, read as text: from the first `selector {` at or after `from` to its closing brace. */
-const block = (selector: string, from = 0): string => {
-  const start = css.indexOf(`${selector} {`, from);
-  expect(start, `${selector} has a rule`).toBeGreaterThanOrEqual(0);
-  return css.slice(start, css.indexOf('}', start));
+const part = (name: string): HTMLElement =>
+  document.querySelector<HTMLElement>(`[data-home-part="${name}"]`)!;
+/** Lays the page out that wide. */
+const wide = (width: number) => {
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(width);
 };
 
-afterEach(cleanup);
+beforeEach(() => {
+  // A table that is not laid out draws no row of a long list.
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(800);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const seven = ['harbour', 'meadow', 'summit', 'valley', 'north', 'south', 'west'] as const;
+const eu = connection('eu', 'prod-eu', { environment: { word: 'Production', production: true } });
+const folder = (
+  key: string,
+  name: string,
+  rows: readonly HomeConnectionRow[],
+  over: Partial<HomeFolder> = {},
+): HomeFolder => ({ ...shelf(...rows), key, name, icon: 'folder', count: rows.length, ...over });
 
 describe('the page', () => {
-  it('has its title, and says nothing of an empty window in a tab of its own', () => {
-    mount();
+  it('is a region of its name, with its title for assistive technology alone, and says that no tab is open only where that is so', () => {
+    const { again } = mount();
+    const page = screen.getByRole('region', { name: 'Home' });
 
-    expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+    expect(within(page).getByRole('heading', { level: 1, name: 'Home' })).toBe(
+      page.firstElementChild,
+    );
     expect(screen.queryByText('No tabs are open.')).toBeNull();
+    again({ empty: true });
+    expect(screen.getByText('No tabs are open.')).toBeInTheDocument();
   });
 
-  it('says that no tab is open in a muted line between the title and the sections when the window has none', () => {
-    mount({ empty: true });
-
-    const title = screen.getByRole('heading', { level: 1, name: 'Home' });
-    const line = screen.getByText('No tabs are open.');
-    expect(line).toHaveAttribute('data-ov-tone', 'muted');
-    expect(follows(title, line)).toBe(true);
-    expect(follows(line, screen.getByRole('region', { name: 'Plugins you can open' }))).toBe(true);
-  });
-
-  it('has its blocks in one fixed order, every connection and the plugins after them, and last what comes late', () => {
-    const orchard = connection('r1', 'orchard');
+  it('has the list, and beside it what waits for an answer, what was opened last, the plugins and what comes late, in this order', () => {
     mount({
       asks: [{ state: 'recovered', noted: 4 }],
-      favourites: shelf(orchard),
-      recent: [orchard],
-      groups: [
-        group(
-          'acme',
-          'Acme',
-          named('harbour', 'meadow', 'summit', 'valley', 'north', 'south', 'west'),
-        ),
-      ],
-      folders: [{ ...shelf(orchard), key: 'f', name: 'Europe', icon: 'globe' }],
-      late: <p>left open</p>,
+      recent: [connection('a', 'orchard')],
+      groups: [group('acme', 'Acme', named(...seven))],
+      late: [{ id: 'x', title: 'Late', body: <section aria-label="Late" /> }],
     });
-
-    const blocks = [
-      ...['Needs an answer', 'Favorites', 'Folders', 'Recent'].map((name) =>
-        screen.getByRole('region', { name }),
-      ),
-      search(),
-      connections(),
-      screen.getByRole('region', { name: 'Plugins you can open' }),
-      screen.getByText('left open'),
-    ];
-    blocks.slice(1).forEach((next, at) => {
-      expect(follows(blocks[at], next)).toBe(true);
-    });
-  });
-
-  it('makes no column for what comes late: it stands under the plugins, and nothing that is there leaves its place', () => {
-    const { again } = mount({ groups: [group('acme', 'Acme', named('solo'))] });
-    const column = part('main');
-    const before = [...document.querySelectorAll('section')];
-    again({ late: <section aria-label="Left open" /> });
-
-    expect(document.querySelector('[data-home-part="yours"]')).toBeNull();
-    expect(part('main')).toBe(column);
-    expect([...document.querySelectorAll('section')]).toEqual([
-      ...before,
-      screen.getByRole('region', { name: 'Left open' }),
-    ]);
-  });
-
-  it('has no block for what a person did not say: with one connection, the connection and the plugin', () => {
-    mount({ entries: [entry('acme', 'Acme')], groups: [group('acme', 'Acme', named('solo'))] });
 
     expect(
       screen.getAllByRole('region').map((region) => region.getAttribute('aria-label')),
-    ).toEqual(['Home content', 'Connections', 'Plugins you can open']);
-    expect(document.querySelector('[data-home-part="yours"]')).toBeNull();
-  });
-});
-
-describe('what the person organized', () => {
-  const eu = connection('eu', 'prod-eu', { mark: 'Production' });
-
-  it('draws the word of an environment beside the name, and nothing that looks as if it protected something', () => {
-    mount({ favourites: shelf(eu) });
-
-    const row = within(screen.getByRole('region', { name: 'Favorites' })).getByRole('button', {
-      name: 'prod-eu Production Acme Connected',
-    });
-    const drawn = [...row.querySelectorAll('[data-ov-glyph]')].map((glyph) =>
-      glyph.getAttribute('data-ov-glyph'),
-    );
-    expect(drawn.filter((glyph) => /lock|shield/.test(glyph ?? ''))).toEqual([]);
+    ).toEqual(['Home', 'Connections', 'Needs an answer', 'Recent', 'Plugins you can open', 'Late']);
   });
 
-  it('says the number that it is given of a folder, and none where nobody knows it', () => {
+  it('has the parts beside the list where the list keeps 960 px, and else as buttons above it', async () => {
+    wide(1272);
+    const { again, user } = mount({ recent: [connection('a', 'orchard')] });
+    expect(screen.getByRole('region', { name: 'Recent' })).toBeInTheDocument();
+    cleanup();
+
+    wide(1271);
     mount({
-      folders: [
-        { ...shelf(eu), waiting: 2, count: 3, key: 'a', name: 'By hand', icon: 'folder' },
-        {
-          ...shelf(eu),
-          key: 'b',
-          name: 'By rule',
-          icon: 'folder',
-          count: undefined,
-          note: 'Connections that its rule adds are not known now.',
-        },
-        { ...NONE, count: 0, key: 'c', name: 'Empty', icon: 'folder' },
-      ],
+      recent: [connection('a', 'orchard')],
+      late: [{ id: 'x', title: 'Late', count: 2, body: <p>late words</p> }],
     });
-
-    const [first, second, third] = [
-      ...document.querySelectorAll<HTMLElement>('[data-home-part="folder"]'),
-    ];
-    expect(first.querySelector('[data-ov-part="lane"]')).toHaveTextContent('By hand3');
-    expect(first).toHaveTextContent('2 connections are not read yet');
-    expect(second.querySelector('[data-ov-part="lane"]')?.textContent).toBe('By rule');
-    expect(second).toHaveTextContent('Connections that its rule adds are not known now.');
-    expect(third).toHaveTextContent('No connections');
+    expect(again).toBeDefined();
+    expect(screen.queryByRole('region', { name: 'Recent' })).toBeNull();
+    const buttons = within(screen.getByRole('group', { name: 'Find and group connections' }));
+    expect(buttons.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Recent',
+      'Plugins',
+      'Late 2',
+    ]);
+    await user.click(buttons.getByRole('button', { name: 'Late' }));
+    expect(screen.getByText('late words')).toBeInTheDocument();
   });
 
-  it('folds a folder away and back', async () => {
+  it('keeps the list and the focus where they are when something comes late, narrow and wide', () => {
+    for (const width of [900, 1400]) {
+      wide(width);
+      const { again } = mount({ groups: [group('acme', 'Acme', named('solo', 'duo'))] });
+      const [first, second] = rowsOf(connections());
+      focus(second);
+      const table = connections();
+      again({
+        asks: [{ state: 'lost', noted: 1 }],
+        late: [{ id: 'x', title: 'Late', body: <p>late words</p> }],
+      });
+
+      expect(connections()).toBe(table);
+      expect(rowsOf(connections())).toEqual([first, second]);
+      expect(second).toHaveFocus();
+      cleanup();
+    }
+  });
+
+  it('goes on beside a part that breaks, which can be tried again', async () => {
+    vi.spyOn(console, 'error').mockReturnValue(undefined);
+    let isBroken = true;
+    function Part() {
+      if (isBroken) {
+        throw new Error('broken');
+      }
+
+      return <p>part words</p>;
+    }
+
     const { user } = mount({
-      folders: [{ ...shelf(eu), key: 'a', name: 'Europe', icon: 'folder' }],
+      groups: [group('acme', 'Acme', named('solo'))],
+      late: [{ id: 'x', title: 'Late', body: <Part /> }],
     });
-
-    await user.click(screen.getByRole('button', { name: 'Collapse Europe' }));
-    expect(screen.queryByRole('group', { name: 'Connections in Europe' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Expand Europe' }));
-    expect(screen.getByRole('group', { name: 'Connections in Europe' })).toBeInTheDocument();
-  });
-
-  it('counts, under its app, the marked connections of which nobody knows the name, and draws the usual state quietly', () => {
-    mount({
-      groups: [
-        {
-          ...group('acme', 'Acme', [
-            connection('a', 'a', { role: 'stopped', word: 'Disconnected' }),
-            connection('b', 'b'),
-          ]),
-          unlisted: 2,
-        },
-      ],
-    });
-
-    expect(screen.getByRole('region', { name: 'Connections' })).toHaveTextContent(
-      '2 connections are not listed now',
+    expect(namesIn(connections())).toEqual(['solo']);
+    isBroken = false;
+    await user.click(
+      within(screen.getByRole('region', { name: 'Late' })).getByRole('button', { name: 'Retry' }),
     );
-    expect(screen.getByText('Disconnected')).toHaveAttribute('data-ov-tone', 'muted');
-    expect(screen.getByText('Connected')).not.toHaveAttribute('data-ov-tone');
+    expect(screen.getByText('part words')).toBeInTheDocument();
   });
 
-  it('draws the first rows of a long folder, and the others when it is asked', async () => {
-    const long = Array.from({ length: 203 }, (_, at) =>
-      connection(`k${String(at)}`, `n${String(at)}`),
+  it('has a menu of its own only where it offers something', () => {
+    const { again } = mount();
+    expect(screen.queryByRole('button', { name: 'Home actions' })).toBeNull();
+    again({ pageMenu: 'page' });
+    expect(screen.getByRole('button', { name: 'Home actions' })).toHaveAttribute(
+      'data-ov-menu',
+      'page',
     );
-    const { user } = mount({
-      folders: [{ rows: long, waiting: 0, unlisted: 0, key: 'a', name: 'Long', icon: 'folder' }],
-    });
-    const rows = () =>
-      within(screen.getByRole('group', { name: 'Connections in Long' })).getAllByRole('button');
-
-    expect(rows()).toHaveLength(200);
-    await user.click(screen.getByRole('button', { name: '3 more' }));
-    expect(rows()).toHaveLength(203);
-    expect(rows()[200]).toHaveFocus();
-    expect(screen.queryByRole('button', { name: '3 more' })).toBeNull();
-  });
-
-  it('says why a connection cannot be opened now, and does not open it', async () => {
-    const { onOpenConnection, user } = mount({
-      favourites: shelf(
-        connection('old', 'old', {
-          closed: true,
-          role: 'stopped',
-          word: 'Not listed now',
-          detail: 'As of yesterday 18:04',
-        }),
-      ),
-    });
-    const row = screen.getByRole('button', {
-      name: 'old Acme · As of yesterday 18:04 Not listed now',
-    });
-
-    expect(row).toHaveAttribute('aria-disabled', 'true');
-    await user.click(row);
-    expect(onOpenConnection).not.toHaveBeenCalled();
   });
 
   it('asks about a loss, and tells the host the answer', async () => {
@@ -357,6 +303,448 @@ describe('what the person organized', () => {
     expect(screen.getByText("Acme: 2 saved folders can't be read here.")).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Read again' }));
     expect(onReadAgain).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the headings', () => {
+  const acme = group('acme', 'Acme', [
+    connection('a1', 'staging'),
+    connection('a2', 'production', { role: 'error', word: 'Not reachable', reason: 'No answer' }),
+  ]);
+  const beta = group('beta', 'Beta', [
+    connection('b1', 'sandbox', { role: 'stopped', word: 'Disconnected' }),
+  ]);
+
+  it('are the folders in their order and then what is in none, a connection in each of its folders', () => {
+    mount({
+      groups: [acme, beta],
+      folders: [
+        folder('f', 'Europe', [acme.rows[0], beta.rows[0]], { icon: 'globe', colour: 'green' }),
+        folder('g', 'Lab', [acme.rows[0]]),
+      ],
+    });
+
+    expect(headings().map((one) => one.textContent)).toEqual([
+      expect.stringMatching(/^Europe2.*1 connected$/),
+      expect.stringMatching(/^Lab1.*1 connected$/),
+      expect.stringMatching(/^No folder1.*1 failed$/),
+    ]);
+    expect(namesIn(connections())).toEqual(['staging', 'sandbox', 'staging', 'production']);
+  });
+
+  it('are the apps, whose names open them', async () => {
+    const { onLook, onOpenPlugin, user } = mount({ groups: [acme, beta] });
+
+    expect(headings()).toHaveLength(2);
+    await user.click(within(heading('Beta')).getByRole('button', { name: 'Beta' }));
+    expect(onOpenPlugin).toHaveBeenCalledExactlyOnceWith('beta', expect.anything());
+    expect(onLook).not.toHaveBeenCalled();
+  });
+
+  it('are not there where nothing is grouped, and then the favorites are first', () => {
+    mount({
+      by: 'none',
+      groups: [acme, group('beta', 'Beta', [connection('b', 'loved', { favourite: true })])],
+    });
+
+    expect(headings()).toHaveLength(0);
+    expect(namesIn(connections())).toEqual(['loved', 'staging', 'production']);
+    expect(within(row('loved')).getByRole('img', { name: 'Favorite' })).toBeInTheDocument();
+  });
+
+  it('fold by a press, and the host is told which', async () => {
+    const europe = folder('f', 'Europe', [eu]);
+    const { onLook, user, again } = mount({ groups: [acme], folders: [europe] });
+
+    await user.click(heading('Europe'));
+    expect(onLook).toHaveBeenLastCalledWith({ folds: [{ heading: 'folder:f', closed: true }] });
+    again({ groups: [acme], folders: [{ ...europe, closed: true }] });
+    expect(namesIn(connections())).toEqual(['staging', 'production']);
+    await user.click(heading('Europe'));
+    expect(onLook).toHaveBeenLastCalledWith({ folds: [{ heading: 'folder:f', closed: false }] });
+  });
+
+  it('stand in each other as the folders do, and one whose folder is not there stands at the top', () => {
+    mount({
+      folders: [
+        folder('in', 'Inside', [eu], { parent: 'out' }),
+        folder('out', 'Outside', []),
+        folder('lost', 'Lost', [], { parent: 'nowhere' }),
+      ],
+    });
+
+    expect(headings().map((one) => [one.getAttribute('aria-level'), one.textContent])).toEqual([
+      ['1', expect.stringContaining('Outside')],
+      ['2', expect.stringContaining('Inside')],
+    ]);
+    expect(connections()).toHaveTextContent('Lost');
+  });
+
+  it('say what is not known of a folder, who keeps it, and that a rule fills it', () => {
+    const onNote = vi.fn();
+    const noted = folder('a', 'By hand', [eu], { waiting: 2, unlisted: 1, count: 4, noted: true });
+    mount({
+      onNote,
+      folders: [
+        noted,
+        folder('b', 'By rule', [eu], {
+          count: undefined,
+          ruled: true,
+          keeper: { plugin: 'beta', name: 'Beta' },
+          note: 'Connections that its rule adds are not known now.',
+        }),
+        folder('c', 'Empty', []),
+      ],
+    });
+
+    expect(heading('By hand')).toHaveTextContent(
+      /^By hand4.*1 connected · 2 not read yet · 1 not listed now$/,
+    );
+    expect(heading('By rule')).toHaveTextContent(
+      /^By rule1 connected · in Beta · Connections that its rule adds are not known now\.Rule$/,
+    );
+    expect(connections()).toHaveTextContent('No connections');
+    fireEvent.click(screen.getByRole('button', { name: 'Note of By hand' }));
+    expect(onNote).toHaveBeenCalledExactlyOnceWith(noted);
+  });
+
+  it('warn of a failure only while the row that says it is not to be seen', () => {
+    const { again } = mount({ groups: [acme, beta] });
+    const warned = () => heading('Acme').querySelector('[data-ov-role="error"]');
+    expect(warned()).toBeNull();
+    again({ groups: [{ ...acme, closed: true }, beta] });
+    expect(warned()).not.toBeNull();
+  });
+
+  it('have the favorites first, also those that stand in a closed one', () => {
+    const star = connection('a1', 'staging', { favourite: true });
+    const starred = { ...acme, rows: [star, acme.rows[1]], closed: true };
+    mount({ favourites: shelf(star), groups: [starred, beta] });
+    expect(headings().map((one) => one.textContent)).toEqual([
+      expect.stringContaining('Favorites'),
+      expect.stringContaining('Acme'),
+      expect.stringContaining('Beta'),
+    ]);
+  });
+
+  it('say that a folder is empty only where that is known, and not over a folder in it that is not', () => {
+    mount({
+      folders: [
+        { ...folder('p', 'Parent', []), count: 0 },
+        { ...folder('c', 'Child', [eu]), parent: 'p' },
+        { ...folder('r', 'Ruled', []), count: undefined, note: 'Its rule is not known now' },
+        { ...folder('e', 'Empty', []), count: 0 },
+      ],
+    });
+    const said = [...connections().querySelectorAll('tr[data-ov-heading]')].map(
+      (one) => one.textContent,
+    );
+    expect(said.filter((text) => text.includes('No connections'))).toEqual([
+      expect.stringContaining('Empty'),
+    ]);
+  });
+
+  it('are chosen in the lane', () => {
+    const { onLook } = mount({ groups: [group('acme', 'Acme', named('a', 'b'))] });
+    const by = screen.getByRole('combobox', { name: 'Group by' });
+    fireEvent.change(by, { target: { value: 'app' } });
+    expect(onLook).toHaveBeenCalledExactlyOnceWith({ by: 'app' });
+  });
+});
+
+describe('what Enter in the field opens', () => {
+  it('is marked, and what comes late stands below it and takes nothing from it', () => {
+    const { again, onOpenConnection } = mount({
+      groups: [group('acme', 'Acme', named('my-prod'))],
+    });
+    const field = screen.getByRole('searchbox');
+    fireEvent.change(field, { target: { value: 'prod' } });
+    again({
+      folders: [folder('p', 'Production', [])],
+      groups: [group('acme', 'Acme', named('my-prod', 'prod'))],
+    });
+    const rows = () => screen.getAllByRole('row').slice(1);
+    expect(rows()[0]).toHaveTextContent('my-prod');
+    expect(rows()).toHaveLength(3);
+    expect(rows()[0]).toHaveAttribute('aria-current');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(onOpenConnection).toHaveBeenCalledExactlyOnceWith('acme', 'my-prod', undefined);
+    fireEvent.change(field, { target: { value: 'pro' } });
+    expect(rows()[0], 'another text is ranked anew').toHaveTextContent('Production');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(onOpenConnection).toHaveBeenLastCalledWith('acme', 'prod', undefined);
+  });
+
+  it('has the focus after the arrow down, before any heading, and Escape there gives the whole list back', async () => {
+    const { user } = mount({
+      folders: [folder('p', 'Production', [eu])],
+      groups: [group('acme', 'Acme', named('production-eu', 'other'))],
+    });
+    const field = screen.getByRole('searchbox');
+    await user.type(field, 'prod');
+    await user.keyboard('{ArrowDown}');
+    expect(row('production-eu')).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(field).toHaveValue('');
+    expect(field).toHaveFocus();
+    expect(row('other')).toBeInTheDocument();
+  });
+});
+
+describe('an app that is asked for while Home is on screen', () => {
+  it('has the heading of its first connection opened, and nothing else of the look changed', () => {
+    const beta = group('beta', 'Beta', named('b'));
+    const { onLook, again } = mount({
+      groups: [group('acme', 'Acme', named('a')), { ...beta, closed: true }],
+    });
+    act(() => {
+      showApp('beta');
+    });
+    expect(onLook).toHaveBeenCalledExactlyOnceWith({
+      folds: [{ heading: 'app:beta', closed: false }],
+    });
+    again({ groups: [group('acme', 'Acme', named('a')), beta] });
+    expect(onLook).toHaveBeenCalledTimes(1);
+    act(() => {
+      showApp('acme');
+    });
+    expect(onLook).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a connection in the list', () => {
+  it('says its environment, its app where there are several, its details, when it was opened and its state', () => {
+    const full = connection('a', 'orders', {
+      environment: { word: 'Production', production: true },
+      detail: '1.31',
+      opened: 'yesterday 18:04',
+    });
+    const { again } = mount({ groups: [group('acme', 'Acme', [full])] });
+    const cells = () => [...row('orders').querySelectorAll('td')].map((one) => one.textContent);
+    expect(cells()).toEqual(['orders', 'Production', '1.31', 'yesterday 18:04', 'Connected']);
+
+    again({
+      by: 'none',
+      groups: [group('acme', 'Acme', [full]), group('beta', 'Beta', named('b'))],
+    });
+    expect(cells()).toEqual([
+      'orders',
+      'Production',
+      'Acme',
+      '1.31',
+      'yesterday 18:04',
+      'Connected',
+    ]);
+  });
+
+  it('gives up when it was opened, its app and its environment, in this order, where there is less room, and never its name, its details or its state', () => {
+    const groups = [group('acme', 'Acme', [eu]), group('beta', 'Beta', named('b'))];
+    const columns = [1100, 1000, 850, 700].map((width) => {
+      wide(width);
+      mount({ by: 'none', groups });
+      const names = screen.getAllByRole('columnheader').map((one) => one.textContent);
+      cleanup();
+      return names.join(' ');
+    });
+    expect(columns).toEqual([
+      'Name Environment App Details Last opened State',
+      'Name Environment App Details State',
+      'Name Environment Details State',
+      'Name Details State',
+    ]);
+  });
+
+  it('says why it failed in place of its details, and each state in words', () => {
+    mount({
+      groups: [
+        group('acme', 'Acme', [
+          connection('a', 'broken', {
+            role: 'error',
+            word: 'Not reachable',
+            detail: 'eu-1',
+            reason: 'No answer',
+          }),
+          connection('b', 'idle', { role: 'stopped', word: 'Disconnected' }),
+        ]),
+      ],
+    });
+
+    expect(row('broken')).toHaveTextContent('No answer');
+    expect(row('broken')).not.toHaveTextContent('eu-1');
+    expect(row('idle')).toHaveTextContent('Disconnected');
+  });
+
+  it('opens by a press and by Enter, with the keys that were held', async () => {
+    const { onOpenConnection, user } = mount({
+      groups: [group('acme', 'Acme', named('staging', 'production'))],
+    });
+
+    fireEvent.click(row('staging'), { metaKey: true });
+    expect(onOpenConnection).toHaveBeenLastCalledWith(
+      'acme',
+      'staging',
+      expect.objectContaining({ metaKey: true }),
+    );
+    focus(row('staging'));
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(onOpenConnection).toHaveBeenLastCalledWith('acme', 'production', expect.anything());
+  });
+
+  it('does not open while it starts, nor when it cannot be opened now', async () => {
+    const { onOpenConnection, user } = mount({
+      groups: [
+        group('acme', 'Acme', [
+          connection('a', 'starting', { role: 'progress', word: 'Connecting…', busy: true }),
+          connection('b', 'gone', { role: 'info', word: 'Not listed now', closed: true }),
+        ]),
+      ],
+    });
+
+    for (const name of ['starting', 'gone']) {
+      await user.click(row(name));
+      focus(row(name));
+      await user.keyboard('{Enter}');
+    }
+
+    expect(onOpenConnection).not.toHaveBeenCalled();
+  });
+
+  it('has the menu of the place that it stands in: of the folder it can be taken out of, or of itself', () => {
+    const kept = { keeper: { plugin: 'beta', name: 'Beta' } };
+    mount({
+      menu: 'menu',
+      recent: [eu],
+      folders: [folder('f', 'Europe', [eu]), folder('k', 'Kept', [eu], kept)],
+    });
+
+    expect(
+      rowsOf(document.body).map((one) => rowOfMenu(one.getAttribute('data-ov-menu-key') ?? '')),
+    ).toEqual([{ folder: 'f', id: eu.id }, { id: eu.id }, { id: eu.id }]);
+    expect(screen.getByRole('button', { name: 'prod-eu actions in Europe' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Europe actions' })).toBeInTheDocument();
+  });
+
+  it('gives the focus to the one beside it when it goes, and to the field when it was the last', () => {
+    const { again } = mount({ groups: [group('acme', 'Acme', named('a', 'b', 'c'))] });
+    focus(row('b'));
+    again({ groups: [group('acme', 'Acme', named('a', 'c'))] });
+    expect(row('c')).toHaveFocus();
+    again({ groups: [] });
+    expect(search()).toHaveFocus();
+  });
+});
+
+describe('while the connections are not known', () => {
+  const some = [group('acme', 'Acme', named('staging'))];
+
+  it('has the lanes of the list and no number, and does not say that there are none', () => {
+    mount({ connections: 'loading' });
+    expect(rowsOf(document.body)).toHaveLength(0);
+    expect(document.body).not.toHaveTextContent(/\d+ connection|No connections/);
+  });
+
+  it('says that they could not be read, and asks again, with rows and without', async () => {
+    const { again, onRetry, user } = mount({ connections: 'failed' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Connections could not be read.');
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    again({ connections: 'failed', groups: some });
+    expect(namesIn(connections())).toEqual(['staging']);
+    expect(screen.getByText('Connections could not be read.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalledTimes(2);
+  });
+
+  it('says whose are still read below the others', () => {
+    mount({ groups: some, reading: 'Beta' });
+    expect(namesIn(connections())).toEqual(['staging']);
+    expect(screen.getByText('Reading connections of Beta…')).toBeInTheDocument();
+  });
+
+  it('counts them when they are read, and says that there are none', () => {
+    const { again } = mount({ groups: some });
+    expect(screen.getByText('1 connection')).toBeInTheDocument();
+    expect(screen.getByText('1 connected')).toBeInTheDocument();
+    again({ groups: [] });
+    expect(connections()).not.toBeNull();
+    expect(screen.getAllByText('No connections')).not.toHaveLength(0);
+  });
+});
+
+describe('the field that finds a connection', () => {
+  const groups = [
+    group('acme', 'Acme', [
+      connection('a', 'west-harbour'),
+      connection('b', 'harbour'),
+      connection('c', 'harbour-2'),
+      connection('d', 'plain', { detail: 'harbour region' }),
+      connection('e', 'other', { reason: 'harbour is down', word: 'harbour' }),
+    ]),
+    group('beta', 'Harbour master', named('zero')),
+  ];
+
+  it('has one flat list of the best first, by name and then by details, and nothing by a state or a reason', async () => {
+    const { user } = mount({ groups });
+    await user.type(search(), 'harbour');
+    expect(namesIn(connections())).toEqual(['harbour', 'harbour-2', 'west-harbour', 'plain']);
+    expect(screen.getByText('4 of 6 connections')).toBeInTheDocument();
+  });
+
+  it('finds a folder and an app by its name, closed, and opens it there without a word to the host', async () => {
+    const { onLook, user } = mount({
+      groups,
+      folders: [folder('f', 'Harbours', [groups[1].rows[0]], { noted: true })],
+    });
+    await user.type(search(), 'harbours');
+    expect(headings()).toHaveLength(1);
+    expect(namesIn(connections())).toEqual([]);
+    await user.click(heading('Harbours'));
+    expect(namesIn(connections())).toEqual(['zero']);
+    expect(onLook).not.toHaveBeenCalled();
+  });
+
+  it('opens the best with Enter, and gives the list back with Escape', async () => {
+    const { onOpenConnection, user } = mount({ groups });
+    await user.type(search(), 'harb{Enter}');
+    expect(onOpenConnection).toHaveBeenCalledExactlyOnceWith('acme', 'b', undefined);
+    await user.keyboard('{Escape}');
+    expect(search()).toHaveValue('');
+    expect(namesIn(connections())).toHaveLength(6);
+  });
+
+  it('says that nothing matches, and narrows nothing for a query of white space', async () => {
+    const { user } = mount({ groups });
+    await user.type(search(), 'zzz');
+    expect(screen.getByText('Nothing matches "zzz"').closest('[role="status"]')).not.toBeNull();
+    await user.clear(search());
+    await user.type(search(), '   ');
+    expect(namesIn(connections())).toHaveLength(6);
+  });
+
+  it('takes what is typed on a row, a heading and in Recent, and a Backspace, and leaves Space, chords and the plugins alone', async () => {
+    const { user } = mount({ groups, recent: [groups[0].rows[0]] });
+    focus(row('harbour'));
+    await user.keyboard('p');
+    expect(search()).toHaveFocus();
+    expect(search()).toHaveValue('p');
+    focus(row('plain'));
+    await user.keyboard('{Backspace}');
+    expect(search()).toHaveFocus();
+    await user.clear(search());
+    focus(headings()[0]);
+    await user.keyboard('l');
+    expect(search()).toHaveValue('l');
+    focus(rowsOf(screen.getByRole('region', { name: 'Recent' }))[0]);
+    await user.keyboard('a');
+    expect(search()).toHaveValue('la');
+
+    const plugin = plugins().getAllByRole('button')[0];
+    focus(plugin);
+    await user.keyboard('x');
+    expect(plugin).toHaveFocus();
+    await user.clear(search());
+    focus(row('harbour'));
+    await user.keyboard('{Control>}k{/Control}{ArrowDown}');
+    expect(search()).not.toHaveFocus();
   });
 });
 
@@ -420,10 +808,7 @@ describe('the plugins you can open', () => {
     const rows = plugins().getAllByRole('button');
     expect(tabindexes(rows)).toEqual(['0', '-1', '-1']);
 
-    // The page's scroll region is its first stop (a pane scrolls inside it); the content follows.
-    await user.tab();
-    await user.tab();
-    expect(rows[0]).toHaveFocus();
+    focus(rows[0]);
     await user.keyboard('{ArrowDown}');
     expect(rows[1]).toHaveFocus();
     expect(tabindexes(rows)).toEqual(['-1', '0', '-1']);
@@ -438,818 +823,16 @@ describe('the plugins you can open', () => {
   });
 });
 
-describe('the connections', () => {
-  const acme = group(
-    'acme',
-    'Acme',
-    [
-      connection('a1', 'staging'),
-      connection('a2', 'production', { role: 'attention', word: 'Needs sign-in' }),
-    ],
-    true,
-  );
-  const beta = group(
-    'beta',
-    'Beta',
-    [connection('b1', 'sandbox', { role: 'stopped', word: 'Disconnected' })],
-    true,
-  );
-
-  it("draws a list for each plugin, a row for each connection by its name with its state beside it, and the plugin's name over each list when the host says to name them", () => {
-    mount({ groups: [acme, beta] });
-
-    const region = connections();
-    expect(
-      within(region).getByRole('heading', { level: 2, name: 'Connections' }),
-    ).toBeInTheDocument();
-    expect(
-      within(region)
-        .getAllByRole('heading', { level: 3 })
-        .map((heading) => heading.textContent),
-    ).toEqual(['Acme', 'Beta']);
-
-    const first = listOf('Acme');
-    expect(first.getAllByRole('button').map((row) => row.textContent)).toEqual([
-      'staging Connected',
-      'production Needs sign-in',
-    ]);
-    expect(first.getByText('Connected')).toHaveAttribute('data-ov-role', 'healthy');
-    expect(first.getByText('Needs sign-in')).toHaveAttribute('data-ov-role', 'attention');
-    const second = listOf('Beta');
-    expect(second.getAllByRole('button').map((row) => row.textContent)).toEqual([
-      'sandbox Disconnected',
-    ]);
-    expect(second.getByText('Disconnected')).toHaveAttribute('data-ov-role', 'stopped');
-  });
-
-  it('does not name the list when the host does not: the title says what they are', () => {
-    mount({ groups: [group('acme', 'Acme', named('staging', 'production'))] });
-
-    expect(within(connections()).queryAllByRole('heading', { level: 3 })).toHaveLength(0);
-    expect(listOf('Acme').getAllByRole('button')).toHaveLength(2);
-  });
-
-  it('puts the reason the last start failed on the second muted line, which is whole to the pointer when it is cut, and no second line where there is none', () => {
-    const failed = connection('a1', 'prod', {
-      role: 'error',
-      word: 'Not reachable',
-      reason: 'The server did not answer',
-    });
-    mount({
-      groups: [
-        group('acme', 'Acme', [
-          failed,
-          connection('a2', 'staging'),
-          connection('a3', 'sandbox', { reason: '' }),
-        ]),
-      ],
-    });
-
-    const row = within(connections()).getByRole('button', {
-      name: 'prod The server did not answer Not reachable',
-    });
-    expect([...row.querySelectorAll('[data-ov-clip]')].map((line) => line.textContent)).toEqual([
-      'prod',
-      'The server did not answer',
-    ]);
-    expect(within(row).getByText('The server did not answer')).toHaveAttribute(
-      'data-ov-tone',
-      'muted',
-    );
-    expect(
-      within(row).getByText('The server did not answer').closest('[data-ov-clip]'),
-    ).not.toBeNull();
-    // A row with no reason has one line, and an empty reason is none.
-    expect(
-      within(connections())
-        .getByRole('button', { name: 'staging Connected' })
-        .querySelectorAll('[data-ov-clip]'),
-    ).toHaveLength(1);
-    expect(
-      within(connections())
-        .getByRole('button', { name: 'sandbox Connected' })
-        .querySelectorAll('[data-ov-clip]'),
-    ).toHaveLength(1);
-  });
-
-  it('marks a row that is busy, says its state as the host words it, and does not open it again by click or by Enter, while the others open', async () => {
-    const connecting = connection('a1', 'staging', {
-      role: 'progress',
-      word: 'Connecting…',
-      busy: true,
-    });
-    const { onOpenConnection, user } = mount({
-      groups: [group('acme', 'Acme', [connecting, connection('a2', 'production')])],
-    });
-
-    const busy = within(connections()).getByRole('button', { name: 'staging Connecting…' });
-    const idle = within(connections()).getByRole('button', { name: 'production Connected' });
-    expect(busy).toHaveAttribute('aria-busy', 'true');
-    expect(idle).not.toHaveAttribute('aria-busy');
-    expect(within(busy).getByText('Connecting…')).toHaveAttribute('data-ov-role', 'progress');
-
-    await user.click(busy);
-    focus(busy);
-    await user.keyboard('{Enter}');
-    expect(onOpenConnection).not.toHaveBeenCalled();
-
-    await user.click(idle);
-    expect(onOpenConnection).toHaveBeenCalledTimes(1);
-    expect(onOpenConnection).toHaveBeenCalledWith(
-      'acme',
-      'a2',
-      expect.objectContaining({ type: 'click' }),
-    );
-  });
-
-  it('opens a connection with its plugin, its key and the event that chose it, by click and by Enter; a failed one is opened again the same way, with no button of its own for it', async () => {
-    const failed = connection('b2', 'edge', {
-      role: 'error',
-      word: 'Not reachable',
-      reason: 'The server did not answer',
-    });
-    const { onOpenConnection, user } = mount({
-      groups: [acme, group('beta', 'Beta', [connection('b1', 'sandbox'), failed], true)],
-    });
-    const region = connections();
-
-    await user.click(within(region).getByRole('button', { name: 'staging Connected' }));
-    expect(onOpenConnection).toHaveBeenLastCalledWith(
-      'acme',
-      'a1',
-      expect.objectContaining({ type: 'click', metaKey: false }),
-    );
-
-    fireEvent.click(within(region).getByRole('button', { name: 'staging Connected' }), {
-      metaKey: true,
-    });
-    expect(onOpenConnection).toHaveBeenLastCalledWith(
-      'acme',
-      'a1',
-      expect.objectContaining({ type: 'click', metaKey: true }),
-    );
-
-    focus(within(region).getByRole('button', { name: 'sandbox Connected' }));
-    await user.keyboard('{Enter}');
-    expect(onOpenConnection).toHaveBeenLastCalledWith(
-      'beta',
-      'b1',
-      expect.objectContaining({ type: 'click' }),
-    );
-
-    await user.click(within(region).getByRole('button', { name: /^edge / }));
-    expect(onOpenConnection).toHaveBeenLastCalledWith(
-      'beta',
-      'b2',
-      expect.objectContaining({ type: 'click' }),
-    );
-    expect(onOpenConnection).toHaveBeenCalledTimes(4);
-    expect(within(region).queryByRole('button', { name: /retry/i })).toBeNull();
-  });
-
-  it("keeps the rows of a plugin in one Tab stop that the arrows move in and Tab leaves, and each plugin's list is a stop of its own", async () => {
-    const { onOpenConnection, user } = mount({ entries: [], groups: [acme, beta] });
-    const first = listOf('Acme').getAllByRole('button');
-    const second = listOf('Beta').getAllByRole('button');
-    expect(tabindexes(first)).toEqual(['0', '-1']);
-    expect(tabindexes(second)).toEqual(['0']);
-
-    // The page's scroll region is its first stop (a pane scrolls inside it); the content follows.
-    await user.tab();
-    await user.tab();
-    expect(first[0]).toHaveFocus();
-    await user.keyboard('{ArrowDown}');
-    expect(first[1]).toHaveFocus();
-    expect(tabindexes(first)).toEqual(['-1', '0']);
-    // The arrow stops at the end of the list: it does not carry the focus into the next plugin's.
-    await user.keyboard('{ArrowDown}');
-    expect(first[1]).toHaveFocus();
-
-    await user.tab();
-    expect(second[0]).toHaveFocus();
-    await user.keyboard('{Enter}');
-    expect(onOpenConnection).toHaveBeenCalledTimes(1);
-    expect(onOpenConnection).toHaveBeenCalledWith(
-      'beta',
-      'b1',
-      expect.objectContaining({ type: 'click' }),
-    );
-  });
-});
-
-// The row (core.js:1092-1098): "The shared clickable row of a list: one real element per row, never an interactive element inside another. label is html or [label, secondary] (the secondary is the muted second line, .cell2); icon an icon name or html
-// (a tile, an avatar), meta the trailing muted html (a status, a count, a chip, a chevron)". The mock's connection row is `H.listrow([name, [plugin, detail].join(' · ')], { icon, meta: state word })` (shell-page-home.js:144).
-describe('a connection row', () => {
-  const staging = connection('k1', 'staging', { detail: 'managed · north-1' });
-  const rowOf = (name: string): HTMLElement => within(connections()).getByRole('button', { name });
-
-  it('is one native button with nothing interactive inside it, and says which plugin it is of', () => {
-    mount({ groups: [group('acme', 'Acme', [staging])] });
-
-    const row = rowOf('staging managed · north-1 Connected');
-    expect(row.tagName).toBe('BUTTON');
-    expect(row).toHaveAttribute('type', 'button');
-    expect(row).toHaveAttribute('data-home-part', 'connection');
-    expect(row).toHaveAttribute('data-home-plugin', 'acme');
-    expect(
-      row.querySelectorAll(
-        'button, a, input, select, textarea, summary, [role="button"], [tabindex]',
-      ),
-    ).toHaveLength(0);
-  });
-
-  it("wears the connection's tile, then the name in the title weight, the plugin's secondary text under it in the muted caption, and the state at the end", () => {
-    mount({ groups: [group('acme', 'Acme', [staging])] });
-
-    const row = rowOf('staging managed · north-1 Connected');
-    const tile = row.firstElementChild;
-    expect(tile).toHaveAttribute('aria-hidden', 'true');
-    expect(tile).toHaveAttribute('data-ov-size', '20');
-    expect(tile).toHaveAttribute('data-ov-part', 'avatar');
-
-    const [first, second] = [...row.querySelectorAll('[data-ov-clip]')];
-    expect(first?.textContent).toBe('staging');
-    expect(first?.querySelector('[data-ov-variant="title"]')).not.toBeNull();
-    expect(second?.textContent).toBe('managed · north-1');
-    expect(
-      second?.querySelector('[data-ov-variant="caption"][data-ov-tone="muted"]'),
-    ).not.toBeNull();
-    expect(row.querySelectorAll('[data-ov-clip]')).toHaveLength(2);
-
-    expect(row.lastElementChild).toHaveAttribute('data-ov-role', 'healthy');
-    expect(row.lastElementChild).toHaveTextContent('Connected');
-  });
-
-  it("says the host's reason on the second line when the last start failed: the reason takes the line and the plugin's text waits", () => {
-    const failed = connection('k1', 'staging', {
-      detail: 'managed · north-1',
-      role: 'error',
-      word: 'Not reachable',
-      reason: 'The server did not answer',
-    });
-    mount({ groups: [group('acme', 'Acme', [failed])] });
-
-    const row = rowOf('staging The server did not answer Not reachable');
-    expect([...row.querySelectorAll('[data-ov-clip]')].map((line) => line.textContent)).toEqual([
-      'staging',
-      'The server did not answer',
-    ]);
-    expect(row).not.toHaveTextContent('managed');
-  });
-
-  it('has one line when the plugin gives no secondary text, and an empty one is none', () => {
-    mount({
-      groups: [
-        group('acme', 'Acme', [
-          connection('k1', 'staging'),
-          connection('k2', 'production', { detail: '' }),
-        ]),
-      ],
-    });
-
-    expect(rowOf('staging Connected').querySelectorAll('[data-ov-clip]')).toHaveLength(1);
-    expect(rowOf('production Connected').querySelectorAll('[data-ov-clip]')).toHaveLength(1);
-  });
-
-  it('is named by its text: the name, the secondary line and the state, with a space between them', () => {
-    mount({
-      groups: [
-        group('acme', 'Acme', [
-          staging,
-          connection('k2', 'production', { role: 'attention', word: 'Needs sign-in' }),
-        ]),
-      ],
-    });
-
-    expect(rowOf('staging managed · north-1 Connected')).toBeInTheDocument();
-    expect(rowOf('production Needs sign-in')).toBeInTheDocument();
-  });
-
-  it('keeps the state whole at the end of a row whose name is a hundred characters: the name is in the row in full, in a clipping line, and the line is what gives way', () => {
-    const long = `connection-${'abcdefghij'.repeat(10)}`;
-    mount({
-      groups: [
-        group('acme', 'Acme', [
-          connection('k1', long, { detail: `managed · ${'north-1 '.repeat(12)}` }),
-        ]),
-      ],
-    });
-
-    const [row] = rowsOf(connections());
-    expect(nameOf(row)).toBe(long);
-    expect(row?.querySelectorAll('[data-ov-clip]')).toHaveLength(2);
-    expect(row?.lastElementChild).toHaveAttribute('data-ov-role', 'healthy');
-    // The lines clip with an ellipsis and may shrink to nothing; the text that holds them takes what the tile and the state leave; the state never shrinks (the kit's `Status`).
-    const line = block('.line');
-    expect(line).toContain('min-inline-size: 0;');
-    expect(line).toContain('overflow: hidden;');
-    expect(line).toContain('text-overflow: ellipsis;');
-    expect(line).toContain('white-space: nowrap;');
-    const text = block('.text');
-    expect(text).toContain('flex: 1 1 auto;');
-    expect(text).toContain('min-inline-size: 0;');
-  });
-});
-
-describe('Recent', () => {
-  const north = connection('n1', 'north', { plugin: 'acme' });
-  const orchard = connection('o1', 'orchard', { plugin: 'beta' });
-
-  it('is a region under a level 2 heading above the connections, with the rows of the recent connections, each with its own tile', () => {
-    mount({ recent: [north, orchard], groups: [group('acme', 'Acme', named('staging'), true)] });
-
-    const region = recent();
-    expect(within(region).getByRole('heading', { level: 2, name: 'Recent' })).toBeInTheDocument();
-    expect(follows(region, connections())).toBe(true);
-    expect(rowsOf(region).map(nameOf)).toEqual(['north', 'orchard']);
-    expect(rowsOf(region).map((row) => row.getAttribute('data-home-plugin'))).toEqual([
-      'acme',
-      'beta',
-    ]);
-    expect(
-      rowsOf(region).map((row) =>
-        row
-          .querySelector('[data-ov-part="avatar"]')
-          ?.querySelector('[data-ov-letters]')
-          ?.getAttribute('data-ov-letters'),
-      ),
-    ).toEqual(['N', 'O']);
-    // The same row as any other: its tile, the name, the state.
-    expect(within(region).getByRole('button', { name: 'north Acme Connected' })).toHaveAttribute(
-      'data-home-part',
-      'connection',
-    );
-  });
-
-  it('is not drawn when there is no recent connection: no heading stands over nothing', () => {
-    mount({ recent: [], groups: [group('acme', 'Acme', named('staging'))] });
-
-    expect(screen.queryByRole('region', { name: 'Recent' })).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'Recent' })).toBeNull();
-  });
-
-  it('is the only section when every connection is recent: no heading stands over a list with no row', () => {
-    mount({ recent: [north], groups: [] });
-
-    expect(rowsOf(recent())).toHaveLength(1);
-    expect(screen.queryByRole('region', { name: 'Connections' })).toBeNull();
-  });
-
-  it('is one list and one Tab stop, named by what it holds, that the arrows, Home and End move in', async () => {
-    const { user } = mount({ entries: [], recent: [north, orchard, connection('p1', 'pasture')] });
-    const rows = within(recent()).getByRole('group', { name: 'Recent connections' });
-    const items = within(rows).getAllByRole('button');
-    expect(tabindexes(items)).toEqual(['0', '-1', '-1']);
-
-    // The page's scroll region is its first stop (a pane scrolls inside it); the content follows.
-    await user.tab();
-    await user.tab();
-    expect(items[0]).toHaveFocus();
-    await user.keyboard('{ArrowDown}');
-    expect(items[1]).toHaveFocus();
-    await user.keyboard('{End}');
-    expect(items[2]).toHaveFocus();
-    await user.keyboard('{Home}');
-    expect(items[0]).toHaveFocus();
-  });
-
-  it('opens a recent connection as any other: by its plugin, its key and the event that chose it', async () => {
-    const { onOpenConnection, user } = mount({ recent: [north, orchard] });
-
-    await user.click(within(recent()).getByRole('button', { name: 'orchard Beta Connected' }));
-
-    expect(onOpenConnection).toHaveBeenCalledTimes(1);
-    expect(onOpenConnection).toHaveBeenCalledWith(
-      'beta',
-      'o1',
-      expect.objectContaining({ type: 'click' }),
-    );
-  });
-});
-
-describe('the keyboard on a connection', () => {
-  const rows = [connection('a1', 'staging'), connection('a2', 'production')];
-
-  it('opens the row the focus is on with Enter and with Space, and the modifiers held choose the disposition', async () => {
-    const { onOpenConnection, user } = mount({ groups: [group('acme', 'Acme', rows)] });
-    focus(rowsOf(connections())[0]);
-
-    await user.keyboard('{Enter}');
-    expect(onOpenConnection).toHaveBeenLastCalledWith(
-      'acme',
-      'a1',
-      expect.objectContaining({ type: 'click', metaKey: false, shiftKey: false }),
-    );
-    await user.keyboard(' ');
-    expect(onOpenConnection).toHaveBeenLastCalledWith(
-      'acme',
-      'a1',
-      expect.objectContaining({ type: 'click', metaKey: false, shiftKey: false }),
-    );
-    await user.keyboard('{Meta>}{Enter}{/Meta}');
-    expect(onOpenConnection).toHaveBeenLastCalledWith(
-      'acme',
-      'a1',
-      expect.objectContaining({ type: 'click', metaKey: true }),
-    );
-    await user.keyboard('{Shift>}{Enter}{/Shift}');
-    expect(onOpenConnection).toHaveBeenLastCalledWith(
-      'acme',
-      'a1',
-      expect.objectContaining({ type: 'click', shiftKey: true }),
-    );
-    expect(onOpenConnection).toHaveBeenCalledTimes(4);
-  });
-});
-
-describe('the menu of a row', () => {
-  it('makes each connection row a context trigger of the menu it is given, keyed by the record it is of: its plugin and its key, and no element', () => {
-    mount({
-      menu: 'row-menu',
-      recent: [connection('same', 'north', { plugin: 'beta' })],
-      groups: [group('acme', 'Acme', [connection('same', 'north'), connection('other', 'south')])],
-    });
-
-    const rows = rowsOf(document.body);
-    expect(rows).toHaveLength(3);
-    for (const row of rows) {
-      expect(row).toHaveAttribute('data-ov-menu', 'row-menu');
-      expect(row).toHaveAttribute('data-ov-menu-mode', 'context');
-    }
-
-    // Two records that share a key are two records: the key is the id the model made of the plugin and the key.
-    expect(rows.map((row) => row.getAttribute('data-ov-menu-key'))).toEqual([
-      'beta/same',
-      'acme/same',
-      'acme/other',
-    ]);
-  });
-
-  it("keeps a record's key when its row moves from one list to another: it names the record and not where the row stands", () => {
-    const north = connection('n1', 'north');
-    const { again } = mount({
-      menu: 'row-menu',
-      recent: [],
-      groups: [group('acme', 'Acme', [north])],
-    });
-    const before = rowsOf(document.body)[0]?.getAttribute('data-ov-menu-key');
-
-    again({ recent: [north], groups: [] });
-
-    expect(rowsOf(recent())[0]?.getAttribute('data-ov-menu-key')).toBe(before);
-    expect(before).toBe('acme/n1');
-  });
-
-  it('names the menu after the connection it is of', () => {
-    mount({ menu: 'row-menu', groups: [group('acme', 'Acme', named('staging'))] });
-
-    expect(rowsOf(document.body)[0]).toHaveAttribute('data-ov-menu-label', 'staging actions');
-  });
-
-  it("puts no trigger on a row when it is given no menu, and none on a plugin's row", () => {
-    mount({ groups: [group('acme', 'Acme', named('staging'))] });
-    expect(
-      document.querySelectorAll('[data-ov-menu], [data-ov-menu-key], [data-ov-menu-mode]'),
-    ).toHaveLength(0);
-    cleanup();
-
-    mount({ menu: 'row-menu', groups: [group('acme', 'Acme', named('staging'))] });
-    expect(
-      plugins()
-        .getAllByRole('button')
-        .every((button) => !button.hasAttribute('data-ov-menu')),
-    ).toBe(true);
-  });
-});
-
-describe('while the connections are not known', () => {
-  it('says that they are being read, under the title, marks the section busy, and draws no row', () => {
-    mount({ groups: [], connections: 'loading' });
-
-    const region = connections();
-    expect(
-      within(region).getByRole('heading', { level: 2, name: 'Connections' }),
-    ).toBeInTheDocument();
-    const word = within(region).getByText('Reading connections…');
-    // The word is in the page from the start and the stylesheet shows it after the pending delay, so a read that is quick never flashes it.
-    expect(word).toHaveAttribute('data-ov-part', 'pending');
-    expect(word.closest('p')).toHaveAttribute('data-ov-tone', 'muted');
-    expect(region).toHaveAttribute('aria-busy', 'true');
-    expect(within(region).queryByText('Connections could not be read.')).toBeNull();
-    expect(within(region).queryAllByRole('button')).toHaveLength(0);
-  });
-
-  it('says that they could not be read, offers a Retry that asks again, and keeps the rows it has', async () => {
-    const { onRetry, user } = mount({
-      groups: [group('acme', 'Acme', named('staging'))],
-      connections: 'failed',
-    });
-
-    const region = connections();
-    expect(within(region).getByText('Connections could not be read.')).toHaveAttribute(
-      'data-ov-tone',
-      'muted',
-    );
-    expect(within(region).queryByText('Reading connections…')).toBeNull();
-    expect(region).not.toHaveAttribute('aria-busy');
-    expect(within(region).getByRole('button', { name: 'staging Connected' })).toBeInTheDocument();
-
-    await user.click(within(region).getByRole('button', { name: 'Retry' }));
-    expect(onRetry).toHaveBeenCalledTimes(1);
-  });
-
-  it('says that they could not be read when there is no row to keep, with the Retry the keyboard reaches', async () => {
-    const { onRetry, user } = mount({ entries: [], groups: [], connections: 'failed' });
-
-    expect(within(connections()).getByText('Connections could not be read.')).toBeInTheDocument();
-    // The page's scroll region is its first stop (a pane scrolls inside it); the content follows.
-    await user.tab();
-    await user.tab();
-    expect(screen.getByRole('button', { name: 'Retry' })).toHaveFocus();
-    await user.keyboard('{Enter}');
-    expect(onRetry).toHaveBeenCalledTimes(1);
-  });
-
-  it('draws no Retry for connections that were read', () => {
-    mount({ groups: [group('acme', 'Acme', named('staging'))], connections: 'ready' });
-
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
-  });
-
-  it('draws no section for connections that are read and that there are none of: no heading stands over nothing', () => {
-    mount({ groups: [], connections: 'ready' });
-
-    expect(screen.queryByRole('region', { name: 'Connections' })).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'Connections' })).toBeNull();
-    expect(screen.queryByRole('searchbox')).toBeNull();
-    expect(screen.queryByText('Reading connections…')).toBeNull();
-  });
-});
-
-describe('the field that narrows the connections by name', () => {
-  const eight = [
-    group('acme', 'Acme', named('harbour', 'meadow', 'summit', 'valley'), true),
-    group('beta', 'Beta', named('harvest', 'north', 'orchard', 'river'), true),
-  ];
-
-  it('is not there for six connections, whatever Recent holds, and is there for seven, named by what it searches', () => {
-    const six = [
-      group('acme', 'Acme', named('north', 'south', 'east', 'orchard')),
-      group('beta', 'Beta', named('west', 'harbour')),
-    ];
-    const { again } = mount({ recent: [connection('orchard', 'orchard')], groups: six });
-    expect(screen.queryByRole('searchbox')).toBeNull();
-
-    again({ groups: [...six, group('gamma', 'Gamma', named('river'))] });
-    expect(search()).toBeInTheDocument();
-    expect(part('side')).toContainElement(search());
-  });
-
-  it("narrows the list of every connection, keeps the plugin's name over what is left, and leaves the blocks beside it as they are", async () => {
-    const { user } = mount({
-      recent: [connection('harvest', 'harvest', { plugin: 'beta' })],
-      groups: eight,
-    });
-
-    await user.type(search(), 'har');
-    // `har` is a prefix of two names and inside a third: the prefixes lead, in the order the host gave them.
-    expect(rowsOf(connections()).map(nameOf)).toEqual(['harbour', 'harvest', 'orchard']);
-
-    await user.clear(search());
-    await user.type(search(), 'val');
-    expect(rowsOf(connections()).map(nameOf)).toEqual(['valley']);
-    // Whether the lists are named is the host's list of plugins, not what is left of it: a name that came and went with each key would move the rows.
-    expect(
-      within(connections())
-        .getAllByRole('heading', { level: 3 })
-        .map((heading) => heading.textContent),
-    ).toEqual(['Acme']);
-    expect(within(connections()).queryByRole('group', { name: 'Beta connections' })).toBeNull();
-    expect(rowsOf(recent()).map(nameOf)).toEqual(['harvest']);
-  });
-
-  it('ranks what it finds as the palette does, a whole name above one that starts with the query above one that has it inside, and keeps the order of rows that match alike', async () => {
-    const { user } = mount({
-      groups: [
-        group(
-          'acme',
-          'Acme',
-          named('main-staging', 'staging-b', 'staging', 'staging-a', 'north', 'south', 'east'),
-        ),
-      ],
-    });
-
-    await user.type(search(), 'staging');
-
-    expect(rowsOf(connections()).map(nameOf)).toEqual([
-      'staging',
-      'staging-b',
-      'staging-a',
-      'main-staging',
-    ]);
-  });
-
-  it("matches the name first and the plugin's secondary text after it, so a region finds the connections of that region and a name that says it ranks above one that only has it under it", async () => {
-    const rows = [
-      connection('d1', 'north', { detail: 'managed · eu-west-1' }),
-      connection('d2', 'eu-west-staging'),
-      connection('d3', 'south', { detail: 'managed · us-east-1' }),
-      ...named('east', 'west', 'harbour', 'meadow', 'summit'),
-    ];
-    const { user } = mount({ groups: [group('acme', 'Acme', rows)] });
-
-    await user.type(search(), 'eu-west');
-
-    expect(rowsOf(connections()).map(nameOf)).toEqual(['eu-west-staging', 'north']);
-  });
-
-  it('matches the name and the secondary text alone: not the state, nor the reason', async () => {
-    const failed = connection('a1', 'prod', {
-      role: 'error',
-      word: 'Not reachable',
-      reason: 'The server did not answer',
-    });
-    const { user } = mount({
-      groups: [
-        group('acme', 'Acme', [
-          failed,
-          ...named('north', 'south', 'east', 'west', 'harbour', 'meadow'),
-        ]),
-      ],
-    });
-
-    await user.type(search(), 'reachable');
-    expect(rowsOf(document.body)).toHaveLength(0);
-
-    await user.clear(search());
-    await user.type(search(), 'answer');
-    expect(rowsOf(document.body)).toHaveLength(0);
-
-    await user.clear(search());
-    await user.type(search(), 'connected');
-    expect(rowsOf(document.body)).toHaveLength(0);
-  });
-
-  it('says Nothing matches "<query>" when nothing does, in a status that is there while the field is, and gives the rows back when the text is cleared', async () => {
-    const { user } = mount({ groups: eight });
-    const status = screen.getByRole('status');
-    expect(status).toBeEmptyDOMElement();
-    expect(part('side')).toContainElement(status);
-
-    await user.type(search(), ' zzz ');
-    expect(screen.getByRole('status')).toBe(status);
-    expect(status).toHaveTextContent('Nothing matches "zzz"');
-    expect(
-      rowsOf(document.body).filter((row) => row.getAttribute('data-home-plugin') !== null),
-    ).toHaveLength(0);
-    expect(screen.queryByRole('group', { name: /connections$/ })).toBeNull();
-    expect(search()).toHaveValue(' zzz ');
-
-    await user.keyboard('{Escape}');
-    expect(search()).toHaveValue('');
-    expect(status).toBeEmptyDOMElement();
-    expect(rowsOf(connections())).toHaveLength(8);
-  });
-
-  it('narrows nothing for a query of white space', async () => {
-    const { user } = mount({ groups: eight });
-
-    await user.type(search(), '   ');
-
-    expect(rowsOf(connections())).toHaveLength(8);
-    expect(screen.getByRole('status')).toBeEmptyDOMElement();
-  });
-
-  it('is gone with its rows when the list falls to six, and the query it held narrows nothing', async () => {
-    const { user, again } = mount({ groups: eight });
-    await user.type(search(), 'zzz');
-    expect(rowsOf(document.body)).toHaveLength(0);
-
-    again({
-      groups: [
-        group('acme', 'Acme', named('harbour', 'meadow', 'summit', 'valley', 'north', 'south')),
-      ],
-    });
-
-    expect(screen.queryByRole('searchbox')).toBeNull();
-    expect(rowsOf(connections())).toHaveLength(6);
-  });
-});
-
-describe('typing on a connection', () => {
-  const eight = [
-    group('acme', 'Acme', named('harbour', 'meadow', 'summit', 'valley'), true),
-    group('beta', 'Beta', named('harvest', 'north', 'orchard', 'river'), true),
-  ];
-
-  it('moves the focus to the field and enters the character there, and the rows narrow to it', async () => {
-    const { user } = mount({ groups: eight });
-    focus(within(connections()).getByRole('button', { name: 'summit Connected' }));
-
-    await user.keyboard('v');
-
-    expect(search()).toHaveFocus();
-    expect(search()).toHaveValue('v');
-    expect(rowsOf(connections()).map(nameOf)).toEqual(['valley', 'harvest', 'river']);
-  });
-
-  it('adds the character to what the field holds already', async () => {
-    const { user } = mount({ groups: eight });
-    await user.type(search(), 'ha');
-    expect(rowsOf(connections()).map(nameOf)).toEqual(['harbour', 'harvest', 'orchard']);
-    focus(rowsOf(connections())[0]);
-
-    await user.keyboard('r');
-
-    expect(search()).toHaveFocus();
-    expect(search()).toHaveValue('har');
-  });
-
-  it('works from a row of Recent as from one of Connections', async () => {
-    const { user } = mount({
-      recent: [connection('r1', 'orchard', { plugin: 'beta' })],
-      groups: eight,
-    });
-    focus(rowsOf(recent())[0]);
-
-    await user.keyboard('o');
-
-    expect(search()).toHaveFocus();
-    expect(search()).toHaveValue('o');
-  });
-
-  it('is for a printable character alone: Space opens the row, and a chord, an arrow and Enter leave the focus where it is', async () => {
-    const { onOpenConnection, user } = mount({ groups: eight });
-    const row = within(connections()).getByRole('button', { name: 'meadow Connected' });
-    focus(row);
-
-    await user.keyboard('{Meta>}k{/Meta}');
-    await user.keyboard('{Control>}k{/Control}');
-    await user.keyboard('{Alt>}k{/Alt}');
-    expect(row).toHaveFocus();
-    expect(search()).toHaveValue('');
-
-    await user.keyboard(' ');
-    expect(onOpenConnection).toHaveBeenCalledTimes(1);
-    expect(row).toHaveFocus();
-    expect(search()).toHaveValue('');
-
-    await user.keyboard('{Enter}');
-    expect(onOpenConnection).toHaveBeenCalledTimes(2);
-    await user.keyboard('{ArrowDown}');
-    expect(row).not.toHaveFocus();
-    expect(search()).not.toHaveFocus();
-  });
-
-  it('does nothing when there is no field to take the character: six rows or fewer', async () => {
-    const { user } = mount({
-      groups: [
-        group('acme', 'Acme', named('harbour', 'meadow', 'summit', 'valley', 'north', 'south')),
-      ],
-    });
-    const row = within(connections()).getByRole('button', { name: 'summit Connected' });
-    focus(row);
-
-    await user.keyboard('v');
-
-    expect(row).toHaveFocus();
-    expect(screen.queryByRole('searchbox')).toBeNull();
-  });
-
-  it("is for the connections: a character typed on a plugin's row leaves the focus on it", async () => {
-    const { user } = mount({ groups: eight });
-    const row = plugins().getByRole('button', { name: 'Acme' });
-    focus(row);
-
-    await user.keyboard('v');
-
-    expect(row).toHaveFocus();
-    expect(search()).toHaveValue('');
-  });
-
-  it('is for the connections: a character typed on the Retry leaves the focus on it, though it stands in the same column', async () => {
-    const { user } = mount({ groups: eight, connections: 'failed' });
-    const retry = screen.getByRole('button', { name: 'Retry' });
-    focus(retry);
-
-    await user.keyboard('v');
-
-    expect(retry).toHaveFocus();
-    expect(search()).toHaveValue('');
-  });
-});
-
 describe('what the page tells a person who cannot see it', () => {
   const region = (): HTMLElement => part('announcement');
 
-  it('has one polite live region from the first, empty, with no role of its own: a page that has a status of its own is found by that role', () => {
+  it('has one polite live region from the first, empty, with no role of its own', () => {
     mount({ groups: [group('acme', 'Acme', named('staging'))] });
 
     expect(region()).toHaveAttribute('aria-live', 'polite');
     expect(region()).toHaveAttribute('aria-atomic', 'true');
     expect(region()).not.toHaveAttribute('role');
     expect(region()).toHaveTextContent('');
-    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('says what it is told, and says a sentence told twice in a row twice: the node is replaced, not rewritten', () => {
@@ -1312,55 +895,35 @@ describe('what the page costs', () => {
     unlisted: 0,
   });
 
-  it('is one commit to put 200 connections of one plugin on the page', () => {
-    const { onRender } = profiled(propsOf({ groups: [plain(many(200))] }));
+  it('draws the rows that are to be seen of a long list, and not the others', () => {
+    profiled(propsOf({ groups: [plain(many(300))] }));
 
-    expect(rowsOf(document.body)).toHaveLength(200);
-    expect(onRender).toHaveBeenCalledTimes(1);
-    expect(onRender.mock.calls[0]?.[1]).toBe('mount');
+    expect(rowsOf(document.body).length).toBeGreaterThan(5);
+    expect(rowsOf(document.body).length).toBeLessThan(60);
   });
 
-  it('is at most two commits for a character typed in the field, and at least one: the count sees the keystroke', async () => {
-    const user = userEvent.setup();
-    const { onRender } = profiled(propsOf({ groups: [plain(many(200))] }));
-    await user.click(search());
-    onRender.mockClear();
-
-    await user.keyboard('7');
-
-    expect(search()).toHaveValue('7');
-    expect(rowsOf(connections()).length).toBeLessThan(200);
-    expect(onRender.mock.calls.length).toBeGreaterThanOrEqual(1);
-    expect(onRender.mock.calls.length).toBeLessThanOrEqual(2);
-  });
-
-  it('draws the row of the connection that changed, and no other row of the 200', () => {
+  it('draws the row of the connection that changed, and no other row', () => {
     const reads = new Map<string, number>();
-    const rows = many(200).map((row) => watched(row, reads));
+    const rows = many(12).map((row) => watched(row, reads));
     const props = propsOf({ groups: [plain(rows)] });
-    const { onRender, again } = profiled(props);
-    expect(reads.size).toBe(200);
+    const { again } = profiled(props);
+    expect(reads.size).toBe(12);
     reads.clear();
-    onRender.mockClear();
 
-    // The store says one connection is not reachable now: that row is a new object, and the other 199 are the ones the page has.
-    const changed = watched({ ...rows[42], role: 'error', word: 'Not reachable' }, reads);
+    // The store says one connection is not reachable now: that row is a new object, and the others are the ones the page has.
+    const changed = watched({ ...rows[4], role: 'error', word: 'Not reachable' }, reads);
     again({
       ...props,
-      model: {
-        ...props.model,
-        groups: [plain(rows.map((row, at) => (at === 42 ? changed : row)))],
-      },
+      model: { ...props.model, groups: [plain(rows.map((row, at) => (at === 4 ? changed : row)))] },
     });
 
-    expect(rowsOf(document.body)[42]).toHaveTextContent('connection 042 Not reachable');
-    expect([...reads.keys()]).toEqual(['k42']);
-    expect(onRender).toHaveBeenCalledTimes(1);
+    expect(rowsOf(document.body)[4]).toHaveTextContent(/connection 004.*Not reachable/);
+    expect([...reads.keys()]).toEqual(['k4']);
   });
 
   it('draws no row again for a render that changes none: the same rows and the same handlers', () => {
     const reads = new Map<string, number>();
-    const props = propsOf({ groups: [plain(many(50).map((row) => watched(row, reads)))] });
+    const props = propsOf({ groups: [plain(many(12).map((row) => watched(row, reads)))] });
     const { again } = profiled(props);
     reads.clear();
 
@@ -1372,23 +935,23 @@ describe('what the page costs', () => {
   // The control of the two above: the counter does see a row being drawn. Hand every row over as a new object, as a store that rebuilt its whole list would, and every row is drawn again.
   it('draws every row again when every row is a new object: the counter counts renders', () => {
     const reads = new Map<string, number>();
-    const props = propsOf({ groups: [plain(many(50).map((row) => watched(row, reads)))] });
+    const props = propsOf({ groups: [plain(many(12).map((row) => watched(row, reads)))] });
     const { again } = profiled(props);
     reads.clear();
 
     again({
       ...props,
-      model: { ...props.model, groups: [plain(many(50).map((row) => watched(row, reads)))] },
+      model: { ...props.model, groups: [plain(many(12).map((row) => watched(row, reads)))] },
     });
 
-    expect(reads.size).toBe(50);
+    expect(reads.size).toBe(12);
   });
 
   // The glyph of a row follows the window's visual store (`conn:` key), and is the one thing in a row that listens. A change of one connection's visual draws its glyph: no row's render function runs, and no other glyph is touched.
   it('draws the glyph of the connection whose visual the store changed, and no row and no other glyph', () => {
     const reads = new Map<string, number>();
     const store = fakeVisuals();
-    const props = propsOf({ groups: [plain(many(50).map((row) => watched(row, reads)))] });
+    const props = propsOf({ groups: [plain(many(12).map((row) => watched(row, reads)))] });
     const onRender = vi.fn();
     render(
       <Profiler id="home" onRender={onRender}>
@@ -1398,7 +961,7 @@ describe('what the page costs', () => {
       </Profiler>,
     );
     expect(store.subscribed.mock.calls.map(([key]) => key)).toEqual(
-      many(50).map((row) => `conn:acme/${row.key}`),
+      many(12).map((row) => `conn:acme/${row.key}`),
     );
     reads.clear();
     onRender.mockClear();
@@ -1450,40 +1013,6 @@ describe('what the connections are drawn as', () => {
     expect(
       rowsOf(document.body)[0]?.querySelector('[data-ov-letters]')?.getAttribute('data-ov-letters'),
     ).toBe('A');
-  });
-});
-
-describe("the page's stylesheet", () => {
-  it("is one column, and two from 760 px of the page's own width: what the person made and the plugins three parts, the connections two and 280 px at the least", () => {
-    expect(block('.home')).toContain('container-type: inline-size;');
-    expect(block('.home')).not.toContain('max-inline-size');
-    expect(block('.grid')).toContain('grid-template-columns: minmax(0, 1fr);');
-
-    const query = css.indexOf('@container (min-width: 760px)');
-    expect(query, "the query is on the page's own width").toBeGreaterThanOrEqual(0);
-    expect(block('.grid', query)).toContain(
-      'grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);',
-    );
-  });
-
-  it('cuts the name of a connection and never the word of its environment', () => {
-    expect(block(".name > [data-home-part='mark']")).toContain('flex: none;');
-    expect(block('.line')).toContain('text-overflow: ellipsis;');
-  });
-
-  it("is the mock's row: the row height at the least, the row padding above and 12 px beside, 8 px between its parts, the control radius", () => {
-    const row = block('.row');
-    expect(row).toContain('min-block-size: var(--ov-row-height);');
-    expect(row).toContain('padding: var(--ov-row-pad) var(--ov-spacing-12);');
-    expect(row).toContain('gap: var(--ov-spacing-8);');
-    expect(row).toContain('border-radius: var(--ov-radius-control);');
-  });
-
-  it('keeps the live region where a screen reader finds it and no eye does', () => {
-    const said = block('.said');
-    expect(said).toContain('position: absolute;');
-    expect(said).toContain('clip-path: inset(50%);');
-    expect(said).toContain('overflow: hidden;');
   });
 });
 

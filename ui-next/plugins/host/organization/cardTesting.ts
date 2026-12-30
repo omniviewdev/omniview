@@ -70,7 +70,15 @@ export function cardHost(first: SaidCard = card()) {
 export function cardCalls() {
   const { followCard, card: one, change, undo } = cardHost();
   const folder = vi.fn<OrganizationStore['folder']>(async (): Promise<SaidFolderCard> =>
-    Promise.resolve({ revision: 5, name: set('Folder'), colour: NOT_SET, icon: NOT_SET }),
+    Promise.resolve({
+      revision: 5,
+      name: set('Folder'),
+      colour: NOT_SET,
+      icon: NOT_SET,
+      note: NOT_SET,
+      owner: NOT_SET,
+      links: [],
+    }),
   );
   const followFolder = vi.fn<OrganizationStore['followFolder']>(() => () => undefined);
   return { followCard, card: one, change, undo, folder, followFolder };

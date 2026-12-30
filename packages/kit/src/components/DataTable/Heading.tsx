@@ -326,6 +326,7 @@ function HeadingImpl<TRow>({
       aria-posinset={position}
       aria-expanded={expanded}
       {...dataAttributes(menu === undefined ? {} : menuTrigger(menu, menuKey, 'context'))}
+      data-ov-menu-label={menuLabel}
     >
       <td
         role="gridcell"

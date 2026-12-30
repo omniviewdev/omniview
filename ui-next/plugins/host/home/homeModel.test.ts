@@ -69,15 +69,17 @@ describe('the rows', () => {
     const { groups } = modelOf(
       [acme],
       connections,
-      saidOf(connections, { rows: { 'acme/a': { word: 'Production' } } }),
+      saidOf(connections, {
+        rows: { 'acme/a': { word: 'Production', production: true }, 'acme/b': { unread: true } },
+      }),
     );
 
     expect(groups[0]?.rows[0]).toMatchObject({
-      mark: 'Production',
+      environment: { word: 'Production', production: true },
       app: 'Acme',
       identity: { visual: 'conn:acme/a', name: 'a' },
     });
-    expect(groups[0]?.rows[1]).not.toHaveProperty('mark');
+    expect(groups[0]?.rows[1]?.environment).toEqual({ word: 'Not known here', doubt: 'unread' });
   });
 
   it('are drawn before the window holds them, as the host knew them last, and cannot be opened', () => {
@@ -219,8 +221,7 @@ describe('the rows', () => {
     ).groups[0].rows;
 
     expect(row).toMatchObject({
-      mark: 'Production',
-      doubted: true,
+      environment: { word: 'Production', doubt: 'replaced' },
       detail: 'north-1 · Production: set before this connection was replaced',
     });
     const [other] = modelOf(
@@ -229,7 +230,7 @@ describe('the rows', () => {
       saidOf(connections, { rows: { 'acme/a': { word: 'Production', doubt: 'unconfirmed' } } }),
     ).groups[0].rows;
     expect(other).toMatchObject({
-      doubted: true,
+      environment: { doubt: 'unconfirmed' },
       detail: 'north-1 · Production: not confirmed since this connection changed',
     });
   });
@@ -401,7 +402,9 @@ describe('what a change keeps', () => {
     const before = drawn(saidOf(connections));
     const after = drawn(saidOf(connections, { rows: { 'acme/a2': { word: 'Production' } } }));
     expect(after.map((row, at) => row === before[at])).toEqual([true, false, true]);
-    expect(after[1]).toMatchObject({ mark: 'Production' });
+    expect(after[1]).toMatchObject({ environment: { word: 'Production' } });
+    const again = drawn(saidOf(connections, { rows: { 'acme/a2': { word: 'Production' } } }));
+    expect(again[1], 'the same is said again').toBe(after[1]);
     // And back: what is no longer said is no longer drawn.
     expect(drawn(saidOf(connections))[1]).not.toHaveProperty('mark');
   });

@@ -44,6 +44,9 @@ export const NO_DRAFT: CardDraft = { fields: {}, added: [], dropped: [], links: 
 
 /** What a step is of, where another window can have written the same: a field, or a link by its id. */
 export type StepOf = CardField | `link:${string}`;
+/** What a card has of links: that of a folder has them as that of a connection does. */
+type Linked = Pick<SaidCard, 'links'>;
+
 export const linkUnder = (id: string): StepOf => `link:${id}`;
 
 const folded = (text: string): string => text.trim().normalize('NFC').toLowerCase();
@@ -110,7 +113,7 @@ export function withoutTag(card: SaidCard, draft: CardDraft, text: string): Card
   };
 }
 
-export function linksIn(card: SaidCard, draft: CardDraft): readonly LinkFields[] {
+export function linksIn(card: Linked, draft: CardDraft): readonly LinkFields[] {
   const written = new Map(draft.links.map((link) => [link.id, link]));
   const kept = card.links.filter(({ id }) => !isUnlinked(draft, id));
   return [
@@ -120,7 +123,7 @@ export function linksIn(card: SaidCard, draft: CardDraft): readonly LinkFields[]
 }
 
 export function withLink(
-  card: SaidCard,
+  card: Linked,
   draft: CardDraft,
   { id, title, address }: LinkFields,
 ): CardDraft {
@@ -141,7 +144,7 @@ export function withLink(
   };
 }
 
-export const withoutLink = (card: SaidCard, draft: CardDraft, id: string): CardDraft => ({
+export const withoutLink = (card: Linked, draft: CardDraft, id: string): CardDraft => ({
   ...draft,
   links: draft.links.filter((one) => one.id !== id),
   unlinked: [
@@ -171,9 +174,49 @@ export function problemOf(card: SaidCard, draft: CardDraft): string | undefined 
     }
   }
 
-  return linksIn(card, draft).some((link) => link.address.trim() === '' && !isBlank(link))
+  return linkProblemOf(card, draft);
+}
+
+/** The same of its links alone. */
+export const linkProblemOf = (card: Linked, draft: CardDraft): string | undefined =>
+  linksIn(card, draft).some((link) => link.address.trim() === '' && !isBlank(link))
     ? 'A link needs an address'
     : undefined;
+
+/** The steps of the links alone, of a connection or a folder. */
+export function linkStepsOf(
+  card: Linked,
+  draft: CardDraft,
+  where: Pick<CardStep, 'at' | 'group'>,
+): ReadonlyArray<{ readonly step: CardStep; readonly of: StepOf }> {
+  const steps: Array<{ readonly step: CardStep; readonly of: StepOf }> = [];
+  // A link whose words were all taken out is taken off.
+  const emptied = draft.links.flatMap(({ was, ...link }) =>
+    was !== undefined && isBlank(link) ? [{ id: link.id, was }] : [],
+  );
+  for (const { id, was } of [...draft.unlinked, ...emptied]) {
+    if (card.links.some((one) => one.id === id)) {
+      steps.push({ of: linkUnder(id), step: { do: 'dropLink', ...where, field: id, was } });
+    }
+  }
+
+  for (const link of draft.links) {
+    const stored = card.links.find((one) => one.id === link.id);
+    if (isBlank(link) || (stored !== undefined && link.again !== true && sameLink(link, stored))) {
+      continue;
+    }
+
+    const value = { title: link.title.trim(), address: link.address.trim() };
+    steps.push({
+      of: linkUnder(link.id),
+      step:
+        link.was === undefined
+          ? { do: 'putLink', ...where, value }
+          : { do: 'putLink', ...where, field: link.id, value, was: link.was },
+    });
+  }
+
+  return steps;
 }
 
 /** What the change is made of, each step with what it is of. */
@@ -223,33 +266,7 @@ export function stepsOf(
     steps.push({ step: { do: 'addTag', at, value: text } });
   }
 
-  // A link whose words were all taken out is taken off.
-  const emptied = draft.links.flatMap(({ was, ...link }) =>
-    was !== undefined && isBlank(link) ? [{ id: link.id, was }] : [],
-  );
-  for (const { id, was } of [...draft.unlinked, ...emptied]) {
-    if (card.links.some((one) => one.id === id)) {
-      steps.push({ of: linkUnder(id), step: { do: 'dropLink', at, field: id, was } });
-    }
-  }
-
-  for (const link of draft.links) {
-    const stored = card.links.find((one) => one.id === link.id);
-    if (isBlank(link) || (stored !== undefined && link.again !== true && sameLink(link, stored))) {
-      continue;
-    }
-
-    const value = { title: link.title.trim(), address: link.address.trim() };
-    steps.push({
-      of: linkUnder(link.id),
-      step:
-        link.was === undefined
-          ? { do: 'putLink', at, value }
-          : { do: 'putLink', at, field: link.id, value, was: link.was },
-    });
-  }
-
-  return steps;
+  return [...steps, ...linkStepsOf(card, draft, { at })];
 }
 
 /** What the person answers where another window wrote: theirs stands, or mine is written over what `revision` is. */

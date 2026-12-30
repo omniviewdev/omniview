@@ -7,10 +7,10 @@
 
 export const PLUGIN = Object.freeze({ id: 'fixture-source', name: 'Fixture Source' });
 export const COUNT = 200;
-/** The connection a single event goes to: in the middle of the list, connected. */
-export const TARGET_INDEX = 100;
+/** The connection a single event goes to: among those in view, connected. */
+export const TARGET_INDEX = 10;
 /** The connection the control `second-row` tells of together with the first. */
-export const SECOND_INDEX = 101;
+export const SECOND_INDEX = 11;
 /** The character typed in the field: it keeps the connections whose name or text holds it and sends the others away. */
 export const QUERY = 'j';
 

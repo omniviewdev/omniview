@@ -384,6 +384,7 @@ import {
 } from './window/useViewNavigation';
 import { sayNewTabs } from './window/tabsSaid';
 import { homePage } from './home/homePage';
+import { showApp } from './home/showApp';
 import { type HomeProblems } from '../../shell/panel/problems/hostProblems';
 import { sourceGapOf } from './pages/sourceGap';
 import {
@@ -2361,8 +2362,21 @@ function EmptyWindow({
   noPages,
   none,
 }: EmptyInputs): ReactNode {
+  // Home that was shown stays while the plugins are asked for again, as after a host that ended: what a person has open on it would be gone.
+  const [isShown, setShown] = useState(false);
+  const isWaiting =
+    entries.length > 0
+      ? coming
+      : inventory === 'loading' || (inventory === 'ready' && kept === undefined);
+  const isHome =
+    (isShown && isWaiting) ||
+    (entries.length > 0 ? !coming : inventory === 'ready' && kept === true);
+  if (isHome !== isShown) {
+    setShown(isHome);
+  }
+
   // A state that is not loading is the window's first meaningful state when no tab is open (`useReportSettled`): no tab waits for it, but the window's startup marks do.
-  if (entries.length === 0 && (inventory !== 'ready' || kept !== true)) {
+  if (!isHome && entries.length === 0) {
     if (inventory === 'failed') {
       return (
         <>
@@ -2397,7 +2411,7 @@ function EmptyWindow({
   }
 
   const loading = entries.find((entry) => entry.phase === 'loading');
-  if (coming) {
+  if (!isHome) {
     // A fragment as every other state is, so that the page in it keeps its place in the tree between them.
     return (
       <>
@@ -2423,6 +2437,7 @@ function EmptyWindow({
         connections={connections}
         onOpen={onOpen}
         onAddPlugin={addPlugin}
+        onBrowsePlugins={onBrowse}
         problems={findings}
       />
       <Settled />
@@ -4052,6 +4067,7 @@ type HostPageProps = {
   readonly openPlugin: (plugin: string, event: ModifierEvent | undefined) => void;
   /** Opens the Plugins page at the registry, from a Home with no plugin installed. Absent: one is, or it is not known yet. */
   readonly addPlugin: (() => void) | undefined;
+  readonly browsePlugins: () => void;
   readonly canOpenPlugin: (id: string) => boolean;
   /** The window's slot overlay switch, for the Extensions page. */
   readonly slots: SlotSwitch;
@@ -4635,6 +4651,7 @@ function HostPage({
   connections,
   openPlugin,
   addPlugin,
+  browsePlugins,
   canOpenPlugin,
   slots,
   settings,
@@ -4715,6 +4732,7 @@ function HostPage({
             connections={connections}
             openPlugin={openPlugin}
             addPlugin={addPlugin}
+            browsePlugins={browsePlugins}
             canOpenPlugin={canOpenPlugin}
             slots={slots}
             runs={operations}
@@ -6659,18 +6677,7 @@ export function PluginHost({
           if (listed?.failed === true && listed.connections.length === 0) {
             host.notices.announcer.polite.announce(`The connections of ${name} could not be read.`);
           } else {
-            // The rows of a Home that is kept but not on screen are drawn too, under a page that is not displayed: the first row of the page that is.
-            [
-              ...document.querySelectorAll<HTMLElement>(
-                '[data-home-part="side"] [data-home-part="connection"]',
-              ),
-            ]
-              .find(
-                (row) =>
-                  row.dataset.homePlugin === plugin &&
-                  row.closest<HTMLElement>('[data-page-slot]')?.style.display !== 'none',
-              )
-              ?.focus();
+            showApp(plugin);
             host.notices.announcer.polite.announce(`Choose one of the connections of ${name}.`);
           }
 
@@ -7264,6 +7271,7 @@ export function PluginHost({
                                 connections={hostConnections}
                                 openPlugin={openPlugin}
                                 addPlugin={noPlugin ? browsePlugins : undefined}
+                                browsePlugins={browsePlugins}
                                 canOpenPlugin={(id) => host.contributions.home?.(id) !== undefined}
                                 source={plugins}
                                 slots={host.slots}

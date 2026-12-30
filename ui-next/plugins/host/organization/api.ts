@@ -86,5 +86,7 @@ export const organizationHost: OrganizationApi = {
     (await Organization.Undo(operation, revision)) as unknown as CardResult,
   opened: async (plugin, key) => Organization.Opened(plugin, key),
   putAway: async (plugin, key, away) => Organization.PutAway(plugin, key, away),
+  setLook: async (look) =>
+    Organization.SetLook(look as unknown as Parameters<typeof Organization.SetLook>[0]),
   confirm: async (noted) => Organization.Confirm(noted),
 };

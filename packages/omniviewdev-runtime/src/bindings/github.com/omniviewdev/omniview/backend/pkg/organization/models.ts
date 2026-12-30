@@ -36,6 +36,11 @@ export class App {
     "rows": number[];
     "waiting"?: number;
     "unlisted"?: number;
+
+    /**
+     * Closed says that the heading of it is closed.
+     */
+    "closed"?: boolean;
     "plugin": string;
     "name": string;
 
@@ -100,6 +105,24 @@ export class Ask {
         return new Ask($$parsedSource as Partial<Ask>);
     }
 }
+
+/**
+ * By is what the connections of Home are grouped by.
+ */
+export enum By {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    ByFolder = "folder",
+    ByApp = "app",
+
+    /**
+     * ByNone: one list without headings.
+     */
+    ByNone = "none",
+};
 
 /**
  * Card is everything that the person said of a connection, with who said each of it and when. A connection of which nothing is said has an empty one.
@@ -493,23 +516,57 @@ export enum Doubt {
 };
 
 /**
+ * Fold is a heading that a person closed, or opened.
+ */
+export class Fold {
+    "heading": string;
+    "closed": boolean;
+
+    /** Creates a new Fold instance. */
+    constructor($$source: Partial<Fold> = {}) {
+        if (!("heading" in $$source)) {
+            this["heading"] = "";
+        }
+        if (!("closed" in $$source)) {
+            this["closed"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Fold instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Fold {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Fold($$parsedSource as Partial<Fold>);
+    }
+}
+
+/**
  * Folder is a folder and its connections: those that were put into it by hand, and those that the rule of a folder adds that a plugin keeps.
  */
 export class Folder {
     "rows": number[];
     "waiting"?: number;
     "unlisted"?: number;
+
+    /**
+     * Closed says that the heading of it is closed.
+     */
+    "closed"?: boolean;
     "key": string;
     "name": string;
     "colour"?: string;
     "icon"?: string;
 
     /**
-     * Keeper is the plugin that keeps the folder itself. Count is how many connections its own page shows in it, nil where that is not known, and Rule says why the rule of the folder does
+     * Keeper is the plugin that keeps the folder itself. Count is how many connections its own page shows in it, nil where that is not known, Ruled says that a rule adds connections to it, and Rule why the rule of the folder does
      * not say all.
      */
     "keeper"?: string;
     "count"?: number | null;
+    "ruled"?: boolean;
     "rule"?: RuleState;
 
     /**
@@ -723,6 +780,32 @@ export class Last {
 }
 
 /**
+ * Look is what a person chose of how Home is shown: what it is grouped by, and which headings are closed or open. What it does not name stays.
+ */
+export class Look {
+    "by"?: By;
+    "folds"?: Fold[];
+
+    /** Creates a new Look instance. */
+    constructor($$source: Partial<Look> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Look instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Look {
+        const $$createField1_0 = $$createType13;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("folds" in $$parsedSource) {
+            $$parsedSource["folds"] = $$createField1_0($$parsedSource["folds"]);
+        }
+        return new Look($$parsedSource as Partial<Look>);
+    }
+}
+
+/**
  * Place says where a connection stands with its plugin.
  */
 export enum Place {
@@ -820,8 +903,8 @@ export class Result {
      * Creates a new Result instance from a string or object.
      */
     static createFrom($$source: any = {}): Result {
-        const $$createField1_0 = $$createType13;
-        const $$createField3_0 = $$createType14;
+        const $$createField1_0 = $$createType15;
+        const $$createField3_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("conflicts" in $$parsedSource) {
             $$parsedSource["conflicts"] = $$createField1_0($$parsedSource["conflicts"]);
@@ -856,6 +939,11 @@ export class Row {
     "production"?: boolean | null;
 
     /**
+     * Unread says that the plugin that keeps the word cannot say it now: it is the one that was read last, or there is none.
+     */
+    "unread"?: boolean;
+
+    /**
      * Doubt says that the word may not be of the system that the connection reaches now.
      */
     "doubt"?: Doubt;
@@ -865,6 +953,11 @@ export class Row {
      * AsOf is when it was listed last, when it is not now.
      */
     "asOf"?: string;
+
+    /**
+     * Opened is when a person opened it last, zero for never and for longer ago than anybody noted.
+     */
+    "opened"?: string;
 
     /** Creates a new Row instance. */
     constructor($$source: Partial<Row> = {}) {
@@ -920,6 +1013,11 @@ export class Shelf {
     "rows": number[];
     "waiting"?: number;
     "unlisted"?: number;
+
+    /**
+     * Closed says that the heading of it is closed.
+     */
+    "closed"?: boolean;
 
     /** Creates a new Shelf instance. */
     constructor($$source: Partial<Shelf> = {}) {
@@ -1198,6 +1296,8 @@ const $$createType8 = CardWord.createFrom;
 const $$createType9 = $Create.Array($$createType8);
 const $$createType10 = Step.createFrom;
 const $$createType11 = $Create.Array($$createType10);
-const $$createType12 = Conflict.createFrom;
+const $$createType12 = Fold.createFrom;
 const $$createType13 = $Create.Array($$createType12);
-const $$createType14 = $Create.Array($Create.Any);
+const $$createType14 = Conflict.createFrom;
+const $$createType15 = $Create.Array($$createType14);
+const $$createType16 = $Create.Array($Create.Any);

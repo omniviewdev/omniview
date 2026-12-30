@@ -62,6 +62,15 @@ func (s *Service) PutAway(ctx context.Context, plugin, connection string, away b
 	return err
 }
 
+// SetLook keeps what the person chose of how Home is shown. It changes nothing that they organized.
+func (s *Service) SetLook(ctx context.Context, look organization.Look) error {
+	ctx, err := s.admit(ctx)
+	if err != nil {
+		return err
+	}
+	return told(s.service.SetLook(ctx, look))
+}
+
 // Confirm takes the word of the person that what is there after a loss is right, up to the loss that Home names by a number.
 func (s *Service) Confirm(ctx context.Context, noted uint64) error {
 	ctx, err := s.admit(ctx)

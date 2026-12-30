@@ -4,7 +4,6 @@ import {
   Chip,
   Field,
   FormActions,
-  IconButton,
   Notice,
   Pending,
   RovingGroup,
@@ -33,7 +32,6 @@ import {
   answered,
   doubtOf,
   earlierOf,
-  linksIn,
   NO_DRAFT,
   problemOf,
   sayAgain,
@@ -42,8 +40,6 @@ import {
   tagsIn,
   valueIn,
   withField,
-  withLink,
-  withoutLink,
   withoutTag,
   withTag,
   withWord,
@@ -63,6 +59,7 @@ import {
   saidBy,
 } from './cardWords';
 import { CloseQuestion } from './CloseQuestion';
+import { Links } from './Links';
 import { refusalOf } from './refusal';
 import type { OrganizationStore } from '../../../shell/organization/contracts';
 import type {
@@ -777,86 +774,5 @@ function Tags({
         </RovingGroup>
       )}
     </Field>
-  );
-}
-
-function Links({
-  card,
-  draft,
-  fixed,
-  held,
-  now,
-  onDraft,
-  linkId,
-}: PartProps & Pick<FieldsProps, 'now' | 'linkId'>) {
-  const links = linksIn(card, draft);
-  const add = useRef<HTMLDivElement>(null);
-  return (
-    <SectionCard title="Links" level={3} pad>
-      <Stack gap={8}>
-        {links.map((link, index) => {
-          const stored = card.links.find(({ id }) => id === link.id);
-          return (
-            <div
-              key={link.id}
-              role="group"
-              aria-label={`Link ${String(index + 1)}`}
-              {...(stored === undefined ? {} : tip(saidBy({ ...stored, set: true }, now)))}
-            >
-              <Stack direction="row" gap={8} align="center">
-                <TextInput
-                  label="Title"
-                  placeholder="Title"
-                  width="normal"
-                  value={link.title}
-                  readOnly={held}
-                  autoFocus={stored === undefined}
-                  onValueChange={(title) => {
-                    onDraft(withLink(card, draft, { ...link, title }));
-                  }}
-                />
-                <TextInput
-                  label="Address"
-                  placeholder="https://"
-                  width="fill"
-                  value={link.address}
-                  readOnly={held}
-                  onValueChange={(address) => {
-                    onDraft(withLink(card, draft, { ...link, address }));
-                  }}
-                />
-                {fixed ? null : (
-                  <IconButton
-                    icon="close"
-                    label={`Remove link ${String(index + 1)}`}
-                    onClick={() => {
-                      onDraft(withoutLink(card, draft, link.id));
-                      add.current?.querySelector('button')?.focus();
-                    }}
-                  />
-                )}
-              </Stack>
-            </div>
-          );
-        })}
-        {fixed ? (
-          links.length === 0 ? (
-            <Text tone="muted">None</Text>
-          ) : null
-        ) : (
-          <div ref={add}>
-            <Button
-              size="compact"
-              icon="plus"
-              onClick={() => {
-                onDraft(withLink(card, draft, { id: linkId(), title: '', address: '' }));
-              }}
-            >
-              Add link
-            </Button>
-          </div>
-        )}
-      </Stack>
-    </SectionCard>
   );
 }

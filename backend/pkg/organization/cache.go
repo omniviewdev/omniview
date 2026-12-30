@@ -24,6 +24,11 @@ type cache struct {
 	Format int                  `json:"format"`
 	Apps   map[string]cachedApp `json:"apps"`
 	Opened []cachedOpened       `json:"opened"`
+	By     By                   `json:"by,omitzero"`
+	Folds  []Fold               `json:"folds,omitempty"`
+	// Worked is how Home looked by itself.
+	WorkedBy By     `json:"workedBy,omitzero"`
+	Worked   []Fold `json:"worked,omitempty"`
 }
 
 type cachedApp struct {
@@ -49,7 +54,7 @@ type cachedOpened struct {
 var errNewerCache = errors.New("a newer build wrote the cache of the organization")
 
 func (f files) readCache() (*known, error) {
-	k := &known{apps: map[string]app{}, opened: nil, laid: map[string]laid{}, standing: nil, settled: false}
+	k := &known{apps: map[string]app{}, opened: nil, laid: map[string]laid{}, standing: nil, settled: false, look: look{by: "", folds: nil, worked: worked{by: "", folds: nil}}}
 	raw, err := os.ReadFile(f.path(CacheName))
 	if errors.Is(err, fs.ErrNotExist) {
 		return k, nil
@@ -70,6 +75,7 @@ func (f files) readCache() (*known, error) {
 	for _, one := range held.Opened[:min(len(held.Opened), maxOpened)] {
 		k.opened = append(k.opened, opened{key: AddressKey{Plugin: one.Plugin, Connection: one.Connection}, at: one.At})
 	}
+	k.look = look{by: held.By, folds: held.Folds[:min(len(held.Folds), maxFolds)], worked: worked{by: held.WorkedBy, folds: held.Worked}}
 	return k, nil
 }
 
@@ -91,7 +97,7 @@ func cachedOf(all []called) []cachedCalled {
 
 // writeCache keeps what is known for the next start. Nothing is flushed: it may be lost.
 func (f files) writeCache(k *known, at time.Time) error {
-	held := cache{Format: cacheFormat, Apps: make(map[string]cachedApp, len(k.apps)), Opened: make([]cachedOpened, len(k.opened))}
+	held := cache{Format: cacheFormat, Apps: make(map[string]cachedApp, len(k.apps)), Opened: make([]cachedOpened, len(k.opened)), By: k.look.by, Folds: k.look.folds, WorkedBy: k.look.worked.by, Worked: k.look.worked.folds}
 	for plugin, one := range k.apps {
 		if k.stands(plugin) == PlaceListed {
 			one.at = at
@@ -130,7 +136,14 @@ func (s *Service) tidyCache(ending bool) time.Duration {
 	}
 	s.fresh, s.urgent, s.cachedAt = false, false, s.now()
 	s.mu.Unlock()
-	if err := s.files.writeCache(s.named(k), s.now()); err != nil {
+	k = s.named(k)
+	s.Home()
+	s.deriving.Lock()
+	if s.worked.by != "" {
+		k.look.worked = s.worked
+	}
+	s.deriving.Unlock()
+	if err := s.files.writeCache(k, s.now()); err != nil {
 		s.warn("what Home shows before a plugin runs could not be saved", err)
 		s.mu.Lock()
 		s.fresh = true

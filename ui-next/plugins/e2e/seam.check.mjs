@@ -7364,24 +7364,27 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
         : (document.activeElement?.tagName ?? ''),
     );
   /**
-   * Every connection as Home lists it (the section Connections has them all; Recent and the other blocks name some of them again), as a person reads it, in the order of the NAMES: the name, the word of the state at the end, the second line, and whether a start is under way. A row's second line is the plugin's description of the connection, or, when a start failed, the host's reason, which takes
+   * Every connection as Home lists it (the section Connections has them all; Recent and the other blocks name some of them again), as a person reads it, in the order of the NAMES: the name, the word of its state, its details, and whether a start is under way. Its details are the plugin's description of the connection, or, when a start failed, the host's reason, which takes
    * its place: the state word says which.
    */
   const homeLines = async (target) =>
     target
-      .locator('section[aria-label="Connections"] [data-home-part="connection"]')
+      .locator('[role="region"][aria-label="Connections"] [data-home-part="connection"]')
       .filter({ visible: true })
-      .evaluateAll((rows) =>
-        rows
-          .map((row) => {
-            const [name = '', second = ''] = [...row.querySelectorAll('[data-ov-clip]')].map(
-              (line) => line.textContent ?? '',
-            );
+      .evaluateAll((names) =>
+        names
+          .map((named) => {
+            const row = named.closest('tr');
+            const state = row.querySelector('[data-home-part="state"]');
             return {
-              name,
-              state: row.querySelector('[data-ov-role]')?.textContent?.trim() ?? '',
-              second,
-              busy: row.getAttribute('aria-busy') === 'true',
+              name: named.querySelector('[data-home-part="name"]')?.textContent ?? '',
+              // The usual state is a mark alone, which says its word.
+              state:
+                state?.querySelector('[role="img"]')?.getAttribute('aria-label') ??
+                state?.querySelector('[data-ov-role]')?.textContent?.trim() ??
+                '',
+              second: row.querySelector('[data-home-part="details"]')?.textContent ?? '',
+              busy: named.getAttribute('aria-busy') === 'true',
             };
           })
           .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
@@ -7407,14 +7410,14 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
   /** The names of the rows of one of Home's sections, in the order Home draws them: `Recent` (the connections opened last, most recent first) or `Connections` (all of them). Empty when the section is not drawn. */
   const sectionNames = async (target, section) =>
     target
-      .locator(`section[aria-label="${section}"] [data-home-part="connection"]`)
+      .locator(`[aria-label="${section}"] [data-home-part="connection"]`)
       .filter({ visible: true })
       .evaluateAll((rows) =>
-        rows.map((row) => row.querySelector('[data-ov-clip]')?.textContent ?? ''),
+        rows.map((row) => row.querySelector('[data-home-part="name"]')?.textContent ?? ''),
       );
   const homeRow = (target, name) =>
     target
-      .locator('section[aria-label="Connections"] [data-home-part="connection"]', {
+      .locator('[role="region"][aria-label="Connections"] tbody tr', {
         has: target.getByText(name, { exact: true }),
       })
       .filter({ visible: true });
@@ -7577,9 +7580,12 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       document.querySelectorAll('[data-decoy]').forEach((element) => element.remove()),
     );
   const DECOY_ROW =
-    '<button type="button" data-home-part="connection" data-decoy><span data-ov-clip>decoy</span><span data-ov-role="healthy">Connected</span></button>';
-  /** The first list of connection rows in Home's side column: where a control plants a row of its own. */
-  const HOME_LIST = '[data-home-part="side"] [role="group"]';
+    '<button type="button" data-home-part="connection" data-decoy><span data-home-part="name">decoy</span></button>';
+  /** The same in the table of every connection. */
+  const DECOY_LINE =
+    '<tr data-decoy><td><span data-home-part="connection"><span data-home-part="name">decoy</span></span></td><td data-home-part="state"><span data-ov-role="healthy">Connected</span></td></tr>';
+  /** The table of every connection on Home: where a control plants a row of its own. */
+  const HOME_LIST = '[role="region"][aria-label="Connections"] tbody';
   const DECOY_OPTION =
     '<div role="option" aria-selected="false" data-decoy><span></span><span data-ov-clip>decoy</span><span data-ov-scope-picker="state">Connected</span></div>';
   /** A tab of its own, planted in the strip that is there. */
@@ -7641,7 +7647,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       // While the window has not read the list, Home has what the host knows of it, and says so on each row.
       await asserting(
         'unread-reading',
-        async () => plant(unread, HOME_LIST, DECOY_ROW),
+        async () => plant(unread, HOME_LIST, DECOY_LINE),
         async () => unplant(unread),
         async () => {
           assert.deepEqual(
@@ -7803,14 +7809,14 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     assert.equal(
       await page
         .getByRole('region', { name: 'Connections', exact: true })
-        .getByRole('heading', { level: 3 })
+        .locator('tr[aria-expanded]')
         .count(),
       0,
-      `${engine}: the plugin is the only one that has connections, so its group has no label of its own`,
+      `${engine}: a few connections of one plugin have no heading over them`,
     );
     await asserting(
       'home-disconnected',
-      async () => plant(page, HOME_LIST, DECOY_ROW),
+      async () => plant(page, HOME_LIST, DECOY_LINE),
       async () => unplant(page),
       async () => {
         assert.deepEqual(
@@ -7830,7 +7836,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     );
     await asserting(
       'detail-home',
-      async () => plant(page, HOME_LIST, DECOY_ROW),
+      async () => plant(page, HOME_LIST, DECOY_LINE),
       async () => unplant(page),
       async () => {
         assert.deepEqual(
@@ -7906,15 +7912,15 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       async () =>
         page.evaluate(
           () =>
-            document.activeElement?.matches(
-              '[data-home-part="connection"][data-home-plugin="fixture-f-conn"]',
-            ) === true,
+            document.activeElement?.matches('tr:has([data-home-plugin="fixture-f-conn"])') === true,
         ),
       10_000,
     );
     assert.equal(
-      await page.evaluate(() => document.activeElement?.textContent?.startsWith('north') ?? false),
-      true,
+      await page.evaluate(
+        () => document.activeElement?.querySelector('[data-home-part="name"]')?.textContent,
+      ),
+      'north',
       `${engine}: the plugin's entry on Home gives the focus to the first connection of the plugin`,
     );
     assert.deepEqual(
@@ -7929,7 +7935,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     await waitUntil('the window to ask the host to start north', startingNorth.held, 15_000);
     await asserting(
       'home-connecting',
-      async () => plant(page, HOME_LIST, DECOY_ROW),
+      async () => plant(page, HOME_LIST, DECOY_LINE),
       async () => unplant(page),
       async () => {
         assert.deepEqual(
@@ -8351,10 +8357,10 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     assert.equal(
       await page.evaluate(
         () =>
-          document.activeElement?.getAttribute('data-home-part') === 'connection' &&
-          (document.activeElement?.textContent ?? '').startsWith('north'),
+          document.activeElement?.closest('tr')?.querySelector('[data-home-part="name"]')
+            ?.textContent,
       ),
-      true,
+      'north',
       `${engine}: and the focus is back on the row it was opened from`,
     );
     const tabsThen = await tabsOf(page);
@@ -9260,7 +9266,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     );
     await asserting(
       'fail-other',
-      async () => plant(watcher, HOME_LIST, DECOY_ROW),
+      async () => plant(watcher, HOME_LIST, DECOY_LINE),
       async () => unplant(watcher),
       async () => {
         assert.deepEqual(
@@ -9302,7 +9308,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     );
     await asserting(
       'fail-late',
-      async () => plant(late, HOME_LIST, DECOY_ROW),
+      async () => plant(late, HOME_LIST, DECOY_LINE),
       async () => unplant(late),
       async () => {
         assert.deepEqual(
@@ -9363,7 +9369,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     );
     await asserting(
       'fail-home',
-      async () => plant(fourth, HOME_LIST, DECOY_ROW),
+      async () => plant(fourth, HOME_LIST, DECOY_LINE),
       async () => unplant(fourth),
       async () => {
         assert.deepEqual(
@@ -9534,7 +9540,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     );
     await asserting(
       'fail-other-gone',
-      async () => plant(watcher, HOME_LIST, DECOY_ROW),
+      async () => plant(watcher, HOME_LIST, DECOY_LINE),
       async () => unplant(watcher),
       async () => {
         assert.deepEqual(
@@ -10105,7 +10111,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
   };
   const homeRow = (name) =>
     page
-      .locator('section[aria-label="Connections"] [data-home-part="connection"]', {
+      .locator('[role="region"][aria-label="Connections"] tbody tr', {
         has: page.getByText(name, { exact: true }),
       })
       .filter({ visible: true });
@@ -29733,12 +29739,14 @@ async function checkRename(browser, engine, binary, work) {
   /** The rows Home draws: the name and the line under it, in the order of the names. */
   const homeOf = async (target) =>
     target
-      .locator('section[aria-label="Connections"] [data-home-part="connection"]')
+      .locator('[role="region"][aria-label="Connections"] tr:has([data-home-part="connection"])')
       .filter({ visible: true })
       .evaluateAll((rows) =>
         rows
           .map((row) =>
-            [...row.querySelectorAll('[data-ov-clip]')].map((line) => line.textContent ?? ''),
+            ['name', 'details'].map(
+              (part) => row.querySelector(`[data-home-part="${part}"]`)?.textContent ?? '',
+            ),
           )
           .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
       );
@@ -30087,7 +30095,7 @@ async function checkRename(browser, engine, binary, work) {
     assert.equal(
       await third
         .locator(
-          'section[aria-label="Connections"] [data-home-part="connection"]:not([aria-disabled="true"])',
+          '[role="region"][aria-label="Connections"] [data-home-part="connection"]:not([data-home-closed])',
         )
         .count(),
       0,

@@ -34,18 +34,13 @@ function Item({ row: { entry, offReason, run }, look, dismiss, onOpen }: ItemPro
   );
 }
 
-/** Puts the keys on the heading of the page the node stands in: something that stays when the card goes. */
-function toHeading(from: Element | null): void {
-  let around = from;
-  while (around && !around.querySelector('h1')) {
-    around = around.parentElement;
-  }
-
-  const heading = around?.querySelector('h1');
-  if (heading) {
-    heading.tabIndex = -1;
-    heading.focus();
-  }
+/** Puts the keys in the field of Home: something that stays when the card goes. */
+function toField(from: Element | null | undefined): void {
+  const page = from?.closest('[data-home-part="page"]');
+  // A window without connections has no field.
+  (
+    page?.querySelector<HTMLElement>('[data-page-entry]') ?? page?.querySelector<HTMLElement>('h1')
+  )?.focus();
 }
 
 export default function HomeLeftOpen({
@@ -93,18 +88,19 @@ export default function HomeLeftOpen({
     if (target) {
       target.focus();
     } else {
-      toHeading(section.current);
+      toField(section.current);
     }
   }, [oldest]);
   // The card goes with its last row.
   useLayoutEffect(() => {
     const card = section.current;
+    const around = card?.closest('[data-home-part="page"]');
     return () => {
       const had =
         card?.contains(document.activeElement) === true ||
         (held.current !== undefined && document.activeElement === document.body);
       if (had && list.getSnapshot().length === 0) {
-        toHeading(card?.parentElement ?? null);
+        toField(around);
       }
     };
   }, [list]);
