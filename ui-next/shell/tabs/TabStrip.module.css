@@ -518,6 +518,7 @@
     /* The room beside every tab, whichever is on screen: a foot of that one stands in it, and nothing else. What a tab draws it draws inside its own box. */
     --_room: var(--ov-radius-group);
     --_inset: var(--ov-spacing-2);
+    --_face: 29px;
     /* The line between two tabs that rest, in the middle of their room. */
     --_line: calc(-0.5 * (var(--_room) + 1px));
     gap: 0;
@@ -525,7 +526,9 @@
 
   /* The same room at both ends, inside what scrolls. */
   .strip[data-joined] > .scroller {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- as wide as the foot is, whatever the theme's shape */
     gap: var(--_room);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the same room at both ends */
     padding-inline: var(--_room);
     scroll-padding-inline: var(--_room);
   }
@@ -535,7 +538,7 @@
     inline-size: var(--_tab, var(--_most));
     min-inline-size: 116px;
     max-inline-size: var(--_tab, var(--_most));
-    block-size: 29px;
+    block-size: var(--_face);
     align-self: end;
     isolation: isolate;
   }
@@ -583,7 +586,8 @@
   }
 
   /* A tab rides from its place in the row, not from the edge that holds it in sight. */
-  :global([data-tab-dragging]) .strip[data-joined] .item[data-active] {
+  :global([data-tab-dragging]) .strip[data-joined] .item[data-active],
+  :global([data-tab-dragging]) .strip[data-joined] .item[data-active]:hover {
     position: relative;
     inset: auto;
   }
@@ -595,8 +599,9 @@
   /* The new-tab control has the face of a tab under the pointer: its height, on the same line. */
   .strip[data-joined] > .new {
     align-self: end;
-    block-size: calc(29px - 2 * var(--_inset));
+    block-size: calc(var(--_face) - 2 * var(--_inset));
     min-block-size: 0;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- a step of the scale, by the name that the faces share */
     margin-block-end: var(--_inset);
   }
 

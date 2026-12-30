@@ -34,8 +34,13 @@ const served = process.env.BASE
 const record = (ms) => {
   const frames = [];
   const start = performance.now();
+  // Read once the frame is through: what is laid out again at its end is painted with it.
+  const painted = new MessageChannel();
   window.motion = new Promise((done) => {
-    const note = () => {
+    const after = () => {
+      painted.port2.postMessage(0);
+    };
+    painted.port1.onmessage = () => {
       const now = performance.now();
       const at = {};
       for (const tab of document.querySelectorAll('[data-shell-part="tab"]')) {
@@ -53,10 +58,10 @@ const record = (ms) => {
 
       at.new = document.querySelector('[data-slide="new"]').getBoundingClientRect().left;
       frames.push({ time: now - start, at });
-      if (now - start < ms) requestAnimationFrame(note);
+      if (now - start < ms) requestAnimationFrame(after);
       else done(frames);
     };
-    requestAnimationFrame(note);
+    requestAnimationFrame(after);
   });
 };
 
@@ -126,7 +131,9 @@ for (const engine of engines) {
       if (control) await page.addStyleTag({ content: CONTROLS[control] });
       return page;
     };
-    const say = (check, where, text) => problems.push(`${check}: ${engine} ${where}: ${text}`);
+    const say = (check, where, text) => {
+      problems.push(`${check}: ${engine} ${where}: ${text}`);
+    };
     const boxes = async (page, selector) =>
       page.evaluate(
         (which) =>
