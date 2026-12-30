@@ -2301,8 +2301,6 @@ type EmptyInputs = Pick<FrameInputs, 'entries' | 'coming'> &
     readonly onBrowse: () => void;
     /** What the connection shows whose last page was closed. Absent: the window is in none. */
     readonly noPages: NoPagesInputs | undefined;
-    /** Whether the window has no tab at all: it may have some and show none of them. */
-    readonly none: boolean;
     /** The same for Home, where it is drawn with no plugin installed. Absent: one is, or it is not known yet. */
     readonly addPlugin: (() => void) | undefined;
   };
@@ -2364,7 +2362,6 @@ function EmptyWindow({
   connections,
   findings,
   noPages,
-  none,
 }: EmptyInputs): ReactNode {
   // Home that was shown stays while the plugins are asked for again, as after a host that ended: what a person has open on it would be gone.
   const [isShown, setShown] = useState(false);
@@ -2436,7 +2433,6 @@ function EmptyWindow({
   return (
     <>
       <NoTabs
-        none={none}
         plugins={plugins}
         connections={connections}
         onOpen={onOpen}
@@ -7409,7 +7405,6 @@ export function PluginHost({
                   kept={kept}
                   onRetryInventory={onRetryInventory}
                   noPages={noPages}
-                  none={tabs.getSnapshot().order.length === 0}
                   onOpen={open}
                   onBrowse={browsePlugins}
                   addPlugin={noPlugin ? browsePlugins : undefined}

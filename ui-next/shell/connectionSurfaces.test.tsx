@@ -229,7 +229,6 @@ const homeWith = (part: 'groups' | 'favourites' | 'folders' | 'recent'): ReactEl
         notes: [],
       }}
       connections="ready"
-      empty={false}
       onOpenPlugin={quiet}
       onOpenConnection={quiet}
       onRetry={quiet}

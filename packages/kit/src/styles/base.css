@@ -38,10 +38,13 @@
     --_ov-link-underline: none;
   }
 
-  /* In high contrast an area has an edge. It lies outside, so that nothing in it moves. */
-  [data-ov-area='content'],
-  [data-ov-area='group'] {
+  /* In high contrast an area has an edge. It takes no room, so that nothing in it moves. That of a page lies outside, and that of a group inside: what scrolls its groups would cut it. */
+  [data-ov-area='content'] {
     box-shadow: 0 0 0 1px var(--ov-edge);
+  }
+
+  [data-ov-area='group'] {
+    box-shadow: inset 0 0 0 1px var(--ov-edge);
   }
 
   /*

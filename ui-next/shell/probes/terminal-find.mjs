@@ -1430,7 +1430,7 @@ export function createFindSections({ check, note, report, runAxe }) {
         'Open link',
         'Rename session…',
         'Split terminal',
-        'Show a log beside',
+        'Show log beside',
         'New terminal here',
       ];
       const problems = [];
@@ -1456,11 +1456,11 @@ export function createFindSections({ check, note, report, runAxe }) {
         again?.items,
       );
       expect(
-        'the others are available, Open link is not while no link is in view, and Show a log beside is not while no log is open',
+        'the others are available, Open link is not while no link is in view, and Show log beside is not while no log is open',
         again?.items
-          ?.filter((item) => !['Copy', 'Open link', 'Show a log beside'].includes(item.label))
+          ?.filter((item) => !['Copy', 'Open link', 'Show log beside'].includes(item.label))
           .every((item) => !item.disabled) === true &&
-          ['Open link', 'Show a log beside'].every(
+          ['Open link', 'Show log beside'].every(
             (label) => again?.items?.find((item) => item.label === label)?.disabled === true,
           ),
         again?.items,

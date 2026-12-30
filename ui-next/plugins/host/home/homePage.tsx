@@ -88,8 +88,6 @@ type HomeContentProps = {
   readonly plugins: PluginSource;
   /** What the window knows of the connections and what choosing one does. Absent: the window has none, and Home lists none. */
   readonly connections: HostConnections | undefined;
-  /** The window has no tab: Home says so under its title. */
-  readonly empty: boolean;
   /** A plugin was chosen: its id, and the click or key that chose it. */
   readonly onOpenPlugin: HomeProps['onOpenPlugin'];
   /** Opens the registry: no plugin is installed. Absent: one is, or it is not known yet (the host's one rule, `PluginHost.tsx`). */
@@ -112,7 +110,6 @@ type HomeContentProps = {
 export function HomeContent({
   plugins,
   connections,
-  empty,
   onOpenPlugin,
   onAddPlugin,
   onBrowsePlugins,
@@ -603,7 +600,6 @@ export function HomeContent({
       reading={state.reading
         ?.map((id) => entries.find((entry) => entry.id === id)?.name ?? id)
         .join(', ')}
-      empty={empty}
       menu={menu}
       pageMenu={asked || pageItems.length === 0 ? undefined : pageMenu}
       onLook={chooseLook}
@@ -671,7 +667,6 @@ function HomePage({
     <HomeContent
       plugins={plugins}
       connections={connections}
-      empty={false}
       onOpenPlugin={openPlugin}
       onAddPlugin={addPlugin}
       onBrowsePlugins={browsePlugins}

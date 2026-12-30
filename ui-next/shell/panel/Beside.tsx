@@ -14,18 +14,18 @@ type Kind = typeof LOGS | typeof TERMINAL;
 
 const WORDS = {
   [LOGS]: {
-    show: 'Show its log',
-    beside: 'Show a log beside',
-    none: 'No log is open',
-    ofIt: 'No log of it is open',
-    several: 'Several logs of it are open',
+    show: 'Show log',
+    beside: 'Show log beside',
+    none: 'No log open',
+    ofIt: 'No log open',
+    several: 'Several logs open',
   },
   [TERMINAL]: {
-    show: 'Show its shell',
-    beside: 'Show a shell beside',
-    none: 'No shell is open',
-    ofIt: 'No shell of it is open',
-    several: 'Several shells of it are open',
+    show: 'Show shell',
+    beside: 'Show shell beside',
+    none: 'No shell open',
+    ofIt: 'No shell open',
+    several: 'Several shells open',
   },
 } as const;
 

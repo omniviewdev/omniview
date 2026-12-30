@@ -32,7 +32,7 @@ export function tryFocus(root: Element, selector: string): boolean {
   return false;
 }
 
-/** On what has the focus by a press elsewhere: it draws no ring (`styles/base.css`) until the next key. */
+/** On what code gave the focus where no key asked for it: it draws no ring (`styles/base.css`) until the next key. */
 const QUIET = 'data-ov-entered';
 
 function keyed(element: Element | null): boolean {
@@ -43,16 +43,42 @@ function keyed(element: Element | null): boolean {
   }
 }
 
+/** The documents in which what has the focus is quiet, with what ends that. */
+const quietIn = new WeakMap<Document, () => void>();
+const MODIFIERS = new Set(['Alt', 'CapsLock', 'Control', 'Fn', 'Meta', 'Shift']);
+
+/** Until a person uses a key or presses something, the focus stays quiet wherever code hands it on: to a field that is drawn again, or back to this one as the window comes to the front. */
 function enterQuietly(element: Element): void {
-  const end = () => {
-    element.removeAttribute(QUIET);
-    element.removeEventListener('keydown', end, true);
-    element.removeEventListener('blur', end, true);
+  const doc = element.ownerDocument;
+  quietIn.get(doc)?.();
+  let quiet = element;
+  const follow = ({ target }: FocusEvent) => {
+    if (target instanceof Element && target !== quiet) {
+      quiet.removeAttribute(QUIET);
+      quiet = target;
+      quiet.setAttribute(QUIET, '');
+    }
   };
 
+  const end = () => {
+    quiet.removeAttribute(QUIET);
+    doc.removeEventListener('focusin', follow, true);
+    doc.removeEventListener('pointerdown', end, true);
+    doc.removeEventListener('keydown', key, true);
+    quietIn.delete(doc);
+  };
+
+  const key = (event: KeyboardEvent) => {
+    if (!MODIFIERS.has(event.key)) {
+      end();
+    }
+  };
+
+  quietIn.set(doc, end);
   element.setAttribute(QUIET, '');
-  element.addEventListener('keydown', end, true);
-  element.addEventListener('blur', end, true);
+  doc.addEventListener('focusin', follow, true);
+  doc.addEventListener('pointerdown', end, true);
+  doc.addEventListener('keydown', key, true);
 }
 
 /** Enter a page now or when its content appears. Return the cleanup for the owning layout effect. Any user interaction cancels pending entry. */

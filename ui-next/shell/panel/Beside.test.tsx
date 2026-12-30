@@ -99,13 +99,13 @@ describe('the way between the log and the shell of a container', () => {
     act(() => {
       store.activateSession(id('logs', 'orders'));
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Show its shell' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show shell' }));
     expect(bodies()).toEqual(['terminal orders']);
     expect(screen.getByRole('tab', { name: 'orders · north' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Show its log' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show log' }));
     expect(bodies()).toEqual(['logs orders']);
   });
 
@@ -114,11 +114,11 @@ describe('the way between the log and the shell of a container', () => {
     act(() => {
       store.activateSession(id('logs', 'orders'));
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Show its shell' }), { altKey: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Show shell' }), { altKey: true });
     expect(bodies().sort()).toEqual(['logs orders', 'terminal orders']);
     expect(chosenTool()).toBe('true');
     expect(store.getSnapshot().pair).toMatchObject({ tools: ['logs', 'terminal'], active: 'logs' });
-    expect(screen.queryByRole('button', { name: /^Show its/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Show (log|shell)$/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Close this pane' }));
     expect(bodies()).toEqual(['logs orders']);
   });
@@ -128,10 +128,10 @@ describe('the way between the log and the shell of a container', () => {
     act(() => {
       store.activateSession(id('logs', 'orders'));
     });
-    expect(screen.getByRole('button', { name: 'Show its shell' })).toHaveAccessibleDescription(
-      /No shell of it is open/,
+    expect(screen.getByRole('button', { name: 'Show shell' })).toHaveAccessibleDescription(
+      /No shell open/,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Show a shell beside' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show shell beside' }));
     expect(bodies().sort()).toEqual(['logs orders', 'terminal zsh']);
     fireEvent.click(screen.getAllByRole('button', { name: 'Show alone' })[0]);
     expect(bodies()).toHaveLength(1);
@@ -143,7 +143,7 @@ describe('the way between the log and the shell of a container', () => {
       store.activateSession(id('logs', 'orders'));
     });
     expect(
-      screen.getByRole('button', { name: 'Show a shell beside (No shell is open)' }),
+      screen.getByRole('button', { name: 'Show shell beside (No shell open)' }),
     ).toBeDisabled();
   });
 
@@ -194,9 +194,9 @@ describe('the way between the log and the shell of a container', () => {
     act(() => {
       store.activateSession(id('logs', THING));
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Show its shell' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show shell' }));
     expect(store.selectors.activeSession(store.getSnapshot(), 'terminal')).toBe(mine);
-    fireEvent.click(screen.getByRole('button', { name: 'Show its log' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show log' }));
     expect(bodies()).toEqual([`logs ${THING}`]);
   });
 
@@ -208,7 +208,7 @@ describe('the way between the log and the shell of a container', () => {
     act(() => {
       store.activateSession(id('logs', `${THING}/app`));
     });
-    expect(screen.getByRole('button', { name: 'Show its shell' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Show shell' })).toHaveAttribute(
       'aria-disabled',
       'true',
     );
@@ -242,7 +242,7 @@ describe('the way between the log and the shell of a container', () => {
     act(() => {
       store.activateSession(id('logs', 'orders'));
     });
-    const way = screen.getByRole('button', { name: 'Show its shell' });
+    const way = screen.getByRole('button', { name: 'Show shell' });
     way.focus();
     fireEvent.click(way, { altKey: true });
     expect(document.activeElement?.closest('[data-session-id]')).not.toBeNull();
@@ -261,10 +261,10 @@ describe('the way between the log and the shell of a container', () => {
       store.activateSession(id('logs', 'orders'));
     });
     expect(
-      screen.getByRole('button', { name: 'Show a shell beside (The terminal is split)' }),
+      screen.getByRole('button', { name: 'Show shell beside (The terminal is split)' }),
     ).toBeDisabled();
     const before = store.getSnapshot().panes;
-    fireEvent.click(screen.getByRole('button', { name: 'Show its shell' }), { altKey: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Show shell' }), { altKey: true });
     expect(store.getSnapshot().panes).toEqual(before);
   });
 
@@ -279,13 +279,13 @@ describe('the way between the log and the shell of a container', () => {
       store.renameSession(sidecar, 'mine');
       store.activateSession(id('logs', `${THING}/app`));
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Show its shell' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show shell' }));
     expect(store.selectors.activeSession(store.getSnapshot(), 'terminal')).toBe(app);
     act(() => {
       store.renameSession(app, 'yours');
       store.activateSession(id('logs', `${THING}/app`));
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Show its shell' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show shell' }));
     expect(store.selectors.activeSession(store.getSnapshot(), 'terminal')).toBe(app);
   });
 
@@ -298,8 +298,8 @@ describe('the way between the log and the shell of a container', () => {
     act(() => {
       store.activateSession(id('logs', THING));
     });
-    const way = screen.getByRole('button', { name: 'Show its shell' });
-    expect(way).toHaveAccessibleDescription(/Several shells of it are open/);
+    const way = screen.getByRole('button', { name: 'Show shell' });
+    expect(way).toHaveAccessibleDescription(/Several shells open/);
     fireEvent.click(way);
     expect(bodies()).toEqual([`logs ${THING}`]);
   });
@@ -314,7 +314,7 @@ describe('the way between the log and the shell of a container', () => {
       store.renameSession(log, 'mine');
       store.activateSession(log);
     });
-    expect(screen.getByRole('button', { name: 'Show its shell' })).toHaveAccessibleDescription(
+    expect(screen.getByRole('button', { name: 'Show shell' })).toHaveAccessibleDescription(
       /renamed/,
     );
   });

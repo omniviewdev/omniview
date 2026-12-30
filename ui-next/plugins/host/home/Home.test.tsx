@@ -93,7 +93,6 @@ const propsOf = ({
   entries: [entry('acme', 'Acme'), entry('beta', 'Beta')],
   model: { by, asks, favourites, folders, loose, recent, groups, notes },
   connections: 'ready',
-  empty: false,
   onOpenPlugin: vi.fn(),
   onOpenConnection: vi.fn(),
   onRetry: vi.fn(),
@@ -181,14 +180,23 @@ const folder = (
 ): HomeFolder => ({ ...shelf(...rows), key, name, icon: 'folder', count: rows.length, ...over });
 
 describe('the page', () => {
-  it('is a region of its name, with its title for assistive technology alone, and says that no tab is open only where that is so', () => {
+  it('is a region of its name, with its title for assistive technology alone', () => {
     const { again } = mount();
     const page = screen.getByRole('region', { name: 'Home' });
 
     expect(within(page).getAllByRole('heading', { level: 1, name: 'Home' })).toHaveLength(1);
-    expect(screen.queryByText('No tabs are open.')).toBeNull();
-    again({ empty: true });
-    expect(screen.getByText('No tabs are open.')).toBeInTheDocument();
+  });
+
+  it('is the way to the first plugin alone while there is nothing to list, and has its title', () => {
+    const onAddPlugin = vi.fn();
+    const { again } = mount({ entries: [], onAddPlugin });
+
+    expect(screen.getByRole('button', { name: 'Browse plugins' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+
+    again({ entries: [], onAddPlugin: undefined });
+    expect(screen.getByRole('searchbox')).toBeInTheDocument();
   });
 
   it('has the list, and beside it what waits for an answer, what was opened last, the plugins and what comes late, in this order', () => {

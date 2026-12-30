@@ -4,13 +4,11 @@ import { HomeContent } from '../home/homePage';
 import { type HomeProblems } from '../../../shell/panel/problems/hostProblems';
 import styles from './NoTabs.module.css';
 
-// What the island shows when no tab is open and the plugins have settled: the Home page (`homePage.tsx`, the same content the Home tab draws) with the line that says so (ch16 S8, amended by decision A17: the window is empty,
+// What the island shows when no tab is open and the plugins have settled: the Home page (`homePage.tsx`, the same content the Home tab draws) (ch16 S8, amended by decision A17: the window is empty,
 // not refilled, when the last tab closes, and it says where to go from here). What that page has and lacks against the mock's Home is written in `Home.tsx`; this file adds what is the empty window's own: the
 // part the shell's probes read.
 
 type NoTabsProps = {
-  /** Whether the window has no tab, which the page then says. */
-  readonly none: boolean;
   /** The window's plugin store: Home lists the plugins that can be opened and the connections of the ones that contribute. */
   readonly plugins: PluginSource;
   /** What the window knows of the connections and what choosing one does. Absent: the window has none, and no section is drawn for them. */
@@ -26,11 +24,10 @@ type NoTabsProps = {
 };
 
 /**
- * The empty window: the Home page with a muted line that says no tab is open. Each plugin is a button that opens the plugin's home page in a tab, each connection a row that opens the connection.
+ * The empty window: the Home page. Each plugin is a button that opens the plugin's home page in a tab, each connection a row that opens the connection.
  * Command W does nothing here: the app menu's Close Window closes the window.
  */
 export function NoTabs({
-  none,
   plugins,
   connections,
   onOpen,
@@ -41,7 +38,6 @@ export function NoTabs({
   return (
     <div className={styles.window} data-shell-part="home">
       <HomeContent
-        empty={none}
         plugins={plugins}
         connections={connections}
         problems={problems}

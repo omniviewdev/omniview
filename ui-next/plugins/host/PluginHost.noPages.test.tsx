@@ -215,8 +215,6 @@ describe('a connection that goes while its empty page is shown', () => {
       expect(empty()).toBeNull();
     });
     expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
-    // The tab of the other connection is there.
-    expect(screen.queryByText('No tabs are open.')).toBeNull();
     expect(screen.queryByRole('navigation', { name: 'Acme navigation' })).toBeNull();
   });
 

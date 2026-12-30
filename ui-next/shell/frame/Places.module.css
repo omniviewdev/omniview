@@ -192,17 +192,6 @@
     padding-inline: var(--ov-spacing-2);
   }
 
-  .count {
-    box-sizing: border-box;
-    min-inline-size: 18px;
-    padding-inline: var(--ov-spacing-4);
-    border-radius: var(--ov-radius-pill);
-    background-color: var(--ov-fill-quiet);
-    font-size: var(--ov-fs-12);
-    font-variant-numeric: tabular-nums;
-    text-align: center;
-  }
-
   .tiles {
     display: flex;
     flex: none;

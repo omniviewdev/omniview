@@ -100,7 +100,6 @@ const home = (host: ReturnType<typeof world>['host']) => (
     <HomeContent
       plugins={PLUGINS}
       connections={undefined}
-      empty={false}
       onOpenPlugin={vi.fn()}
       problems={{ host, open: vi.fn(), showProblems: vi.fn() }}
     />

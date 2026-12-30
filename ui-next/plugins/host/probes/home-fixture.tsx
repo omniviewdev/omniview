@@ -147,7 +147,6 @@ function Page(): ReactNode {
         <HomeContent
           plugins={plugins}
           connections={connections}
-          empty={false}
           problems={problems}
           onOpenPlugin={(id) => {
             calls.openPlugin.push(id);
