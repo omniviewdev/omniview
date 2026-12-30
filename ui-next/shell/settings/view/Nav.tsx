@@ -476,6 +476,7 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
                   type="button"
                   tabIndex={0}
                   className={styles.notice}
+                  data-ov-chosen="focus"
                   onClick={() => {
                     if (nav.current) {
                       focusEntry(nav.current);
@@ -494,7 +495,7 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
             )}
           </div>
         ) : (
-          <div className={styles.results}>
+          <div className={styles.results} data-ov-chooser="">
             <p role="status" className={results.length === 0 ? styles.empty : styles.live}>
               {results.length === 0
                 ? invalid
@@ -511,7 +512,7 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
                     key={keyOf(hit)}
                     type="button"
                     className={styles.result}
-                    data-ov-selected={hit === marked ? 'true' : undefined}
+                    data-ov-chosen={hit === marked ? '' : undefined}
                     onFocus={() => {
                       setCurrent(keyOf(hit));
                     }}

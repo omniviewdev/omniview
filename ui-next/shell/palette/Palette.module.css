@@ -103,7 +103,6 @@
     margin: 0;
     padding: 0 var(--ov-spacing-12) 0 0;
     border: 0;
-    border-radius: 0;
     background-color: transparent;
     color: var(--ov-fg);
     caret-color: var(--ov-fg-editor);
@@ -125,7 +124,7 @@
     box-sizing: border-box;
     min-inline-size: 0;
     max-inline-size: 100%;
-    block-size: 28px;
+    block-size: var(--ov-height-28);
     padding: 0 0 0 var(--ov-spacing-8);
     overflow: clip;
     border: 1px solid var(--ov-edge);
@@ -155,7 +154,6 @@
     padding: 0;
     overflow: hidden;
     border: 0;
-    border-radius: 0;
     background-color: transparent;
     color: inherit;
     font: inherit;
@@ -170,8 +168,7 @@
 
   .chipLabel:focus-visible,
   .chipRemove:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .chipRemove {
@@ -185,7 +182,7 @@
     margin: 0;
     padding: 0;
     border: 0;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
     background-color: transparent;
     color: var(--ov-icon);
     cursor: default;
@@ -200,7 +197,7 @@
     grid-area: 2 / 1 / 3 / -1;
     align-self: stretch;
     box-sizing: border-box;
-    min-block-size: 40px;
+    min-block-size: var(--ov-height-40);
     padding-inline: var(--ov-spacing-12);
     overflow: hidden;
     box-shadow: inset 0 1px 0 var(--ov-border-popup);
@@ -240,7 +237,7 @@
     align-items: center;
     gap: var(--ov-spacing-8);
     min-inline-size: 0;
-    block-size: 24px;
+    block-size: var(--ov-height-24);
     padding-inline: var(--ov-spacing-8);
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
@@ -382,12 +379,12 @@
     align-items: center;
     box-sizing: border-box;
     inline-size: 100%;
-    block-size: 24px;
-    min-block-size: 24px;
+    block-size: var(--ov-height-24);
+    min-block-size: var(--ov-height-24);
     margin: 0;
     padding: var(--ov-spacing-4) 0;
     border: 0;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
     background-color: transparent;
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
@@ -401,10 +398,8 @@
   }
 
   /* The visible selection stays with the published frame while the input has no active descendant. */
-  .row[data-active] {
-    --_sub: var(--ov-fg-editor);
-
-    background-color: var(--ov-selection);
+  .row[data-ov-chosen] {
+    background-color: var(--ov-chosen-fill);
     background-image: var(--_ov-selection-indicator, none);
   }
 
@@ -418,11 +413,11 @@
     color: var(--ov-fg-disabled);
   }
 
-  .row[data-state='unavailable'][data-active] {
+  .row[data-state='unavailable'][data-ov-chosen] {
     --_sub: var(--ov-fg-muted);
     --_glyph: var(--ov-fg-faint);
 
-    background-color: var(--ov-selection-quiet);
+    background-color: var(--ov-chosen-fill);
     color: var(--ov-fg-muted);
   }
 
@@ -599,11 +594,6 @@
     position: absolute;
     inset-block: -4px;
     inset-inline: 0;
-  }
-
-  .linkButton:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 2px;
   }
 
   /* ---- the footer (S70, A5): one muted line of the real keys of the active row ---- */

@@ -24,6 +24,8 @@
     min-inline-size: 0;
     padding: var(--ov-spacing-8);
     overflow-wrap: anywhere;
-    border: 1px solid var(--ov-border-subtle);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-fill-quiet);
   }
 }

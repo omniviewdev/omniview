@@ -8,7 +8,7 @@
     gap: var(--ov-spacing-12);
     box-sizing: border-box;
     min-inline-size: 0;
-    block-size: 32px;
+    block-size: var(--ov-height-32);
     padding-inline: var(--ov-spacing-12);
     color: var(--ov-fg-muted);
     font-family: var(--ov-font-ui);
@@ -84,8 +84,7 @@
   }
 
   .crumbLink:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .activity {
@@ -101,7 +100,7 @@
     justify-content: flex-end;
     gap: 0 var(--ov-spacing-12);
     max-inline-size: min(640px, 50vw);
-    block-size: 24px;
+    block-size: var(--ov-height-24);
     padding-block: 0;
     overflow: clip;
     font: inherit;
@@ -113,7 +112,7 @@
     align-items: center;
     gap: var(--ov-spacing-4);
     max-inline-size: min(360px, 100%);
-    block-size: 24px;
+    block-size: var(--ov-height-24);
   }
 
   .activitySegment > svg {
@@ -176,7 +175,7 @@
     grid-template-columns: minmax(0, 1fr) var(--ov-spacing-24);
     align-items: center;
     gap: var(--ov-spacing-4);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
   }
 
   .activityRow:has(> button:first-child:hover) {
@@ -196,7 +195,7 @@
     margin: 0;
     padding: var(--ov-spacing-6) var(--ov-spacing-4);
     border: 0;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
     background: none;
     color: inherit;
     font: inherit;
@@ -206,8 +205,7 @@
   }
 
   .activityFace:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .activityName,
@@ -257,8 +255,7 @@
   }
 
   .activityRow:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* What was dealt with stays where it was. */
@@ -272,7 +269,7 @@
     grid-template-columns: 1fr;
     grid-auto-columns: auto;
     align-items: center;
-    min-block-size: 28px;
+    min-block-size: var(--ov-height-28);
     gap: var(--ov-spacing-8);
     padding-block-start: var(--ov-spacing-4);
   }
@@ -295,8 +292,8 @@
     align-items: center;
     box-sizing: border-box;
     min-inline-size: 0;
-    block-size: 24px;
-    min-block-size: 24px;
+    block-size: var(--ov-height-24);
+    min-block-size: var(--ov-height-24);
     margin: 0;
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
     border: 0;
@@ -331,7 +328,6 @@
   }
 
   .toggle:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 }

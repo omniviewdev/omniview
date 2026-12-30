@@ -36,7 +36,8 @@
     min-inline-size: 0;
     padding: var(--ov-spacing-8);
     border: 1px solid var(--ov-edge);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-group);
+    background-color: var(--ov-fill-quiet);
     color: var(--ov-fg);
   }
 
@@ -44,25 +45,22 @@
     grid-template-columns: 48px minmax(0, 1fr) var(--ov-spacing-16);
     align-items: center;
     max-inline-size: 100%;
-    border-radius: var(--ov-radius-group);
     padding-block: var(--ov-spacing-4);
   }
 
   .choice:has(.radio:hover:not(:disabled, :checked)) {
-    background-color: var(--ov-hover);
+    background-image: linear-gradient(var(--ov-hover) 0 0);
   }
 
   .choice:has(.radio:checked) {
-    border-color: var(--ov-tab-border);
-    background-color: var(--ov-selection);
+    background-color: var(--ov-selection-quiet);
     background-image: var(--_ov-selection-indicator, none);
   }
 
   /* WebKit does not always mark native arrow-key radio focus as focus-visible. */
   .choice:focus-within,
   .picker:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 1px;
+    outline: var(--ov-focus-ring-width) solid var(--ov-focus-ring);
   }
 
   .radio {
@@ -98,7 +96,7 @@
     block-size: var(--ov-spacing-16);
     overflow: hidden;
     border: 1px solid var(--ov-border-popup);
-    border-radius: var(--ov-radius-mark);
+    border-radius: var(--ov-radius-small);
     /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a specimen of the theme's window plane, shown as the theme defines it */
     background-color: var(--ov-bg-window);
     pointer-events: none;

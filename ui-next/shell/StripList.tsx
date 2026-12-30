@@ -288,6 +288,7 @@ export function StripRows({
                     aria-description={note}
                     {...tip(note)}
                     aria-current={id === current ? 'page' : undefined}
+                    data-ov-chosen={id === current ? '' : undefined}
                     onClick={() => {
                       go(id);
                     }}

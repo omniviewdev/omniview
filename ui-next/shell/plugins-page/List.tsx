@@ -166,6 +166,7 @@ const RegistryRow = memo(function RegistryRow({
       data-pl-id={plugin.id}
       data-pl-selected={selected ? 'true' : 'false'}
       aria-current={selected ? 'true' : undefined}
+      data-ov-chosen={selected ? '' : undefined}
       {...(unverified === undefined || releaseBusy ? {} : tip(unverified))}
       onClick={() => {
         choose(plugin.id);
@@ -598,7 +599,13 @@ export function List({
   ] as const;
 
   return (
-    <section className={styles.list} data-ov-area="content" aria-label={label} data-pl-part="list">
+    <section
+      className={styles.list}
+      data-ov-chooser=""
+      data-ov-area="content"
+      aria-label={label}
+      data-pl-part="list"
+    >
       <div className={styles.head} data-pl-part="list-head">
         <SegmentedControl
           label="Plugin source"

@@ -8,14 +8,13 @@
     justify-content: center;
     width: 32px;
     height: 32px;
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-tile);
     background-color: var(--ov-fill-quiet);
   }
 
   .root[data-ov-size='24'] {
     width: 24px;
     height: 24px;
-    border-radius: var(--ov-radius-control);
   }
 }

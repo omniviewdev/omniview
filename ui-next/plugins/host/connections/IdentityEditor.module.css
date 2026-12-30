@@ -16,8 +16,9 @@
   .preview {
     align-self: start;
     overflow: hidden;
-    border: 1px solid var(--ov-border-subtle);
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-group);
+    background-color: var(--ov-fill-quiet);
   }
 
   .half {
@@ -49,10 +50,10 @@
     display: flex;
     align-items: center;
     gap: var(--ov-spacing-4);
-    height: 24px;
+    height: var(--ov-height-24);
     margin-block-start: var(--ov-spacing-12);
     padding-inline: var(--ov-spacing-4);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
     background-color: var(--ov-selection-quiet);
   }
 
@@ -88,7 +89,7 @@
     place-items: center;
     height: 192px;
     border: 1px dashed var(--ov-border-control);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-group);
   }
 
   .picture {
@@ -102,7 +103,7 @@
     width: 192px;
     height: 192px;
     overflow: hidden;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-group);
     padding: 0;
     border: 0;
     cursor: move;
@@ -111,11 +112,6 @@
 
   .crop[data-ov-fit='fit'] {
     cursor: default;
-  }
-
-  .crop:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 1px;
   }
 
   .crop > img {
@@ -132,7 +128,7 @@
     pointer-events: none;
   }
 
-  /* The square the tile shows, at the tile's own proportion of radius (`tile` is a share), and the rest of the picture dimmed round it. */
+  /* The square the tile shows, with the corners of a tile, and the rest of the picture dimmed round it. */
   .square {
     position: absolute;
     inset: 16px;

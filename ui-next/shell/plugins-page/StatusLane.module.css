@@ -4,7 +4,6 @@
 @layer ov.shell {
   .lane {
     --_bg: var(--ov-info-bg);
-    --_border: var(--ov-info-border);
     --_icon: var(--ov-link);
 
     display: flex;
@@ -16,8 +15,8 @@
     min-block-size: 80px;
     margin-block: var(--ov-spacing-12);
     padding: var(--ov-spacing-12);
-    border: 1px solid var(--_border);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
     background-color: var(--_bg);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
@@ -50,13 +49,11 @@
 
   .lane[data-pl-tone='error'] {
     --_bg: var(--ov-error-bg);
-    --_border: var(--ov-error-border);
     --_icon: var(--ov-error-fg);
   }
 
   .lane[data-pl-tone='warning'] {
     --_bg: var(--ov-warning-bg);
-    --_border: var(--ov-warning-border);
     --_icon: var(--ov-warning-fg);
   }
 
@@ -67,7 +64,6 @@
     flex-direction: column;
     align-items: stretch;
     gap: var(--ov-spacing-4);
-    border-width: 0;
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
   }

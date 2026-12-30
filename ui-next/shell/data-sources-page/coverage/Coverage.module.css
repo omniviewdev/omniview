@@ -45,7 +45,8 @@
   /* No scroll region of its own: the heads of the columns stay at the top of the page's. */
   .frame {
     min-width: 480px;
-    border: 1px solid var(--ov-border-popup);
+    overflow: clip;
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-group);
   }
 
@@ -71,14 +72,6 @@
     box-shadow: 0 1px 0 var(--ov-border-subtle);
     background: var(--ov-fill-quiet);
     font-weight: 600;
-  }
-
-  .map thead th:first-child {
-    border-start-start-radius: var(--ov-radius-group);
-  }
-
-  .map thead th:last-child {
-    border-start-end-radius: var(--ov-radius-group);
   }
 
   .map thead th:first-child {
@@ -139,7 +132,7 @@
     gap: var(--ov-spacing-8);
     margin: 0;
     padding: 0 var(--ov-spacing-8);
-    border: 1px solid transparent;
+    border: 0;
     border-radius: var(--ov-radius-control);
     background: none;
     color: var(--ov-fg);
@@ -166,23 +159,19 @@
   }
 
   .cell[data-status='error'] {
-    border-color: var(--ov-error-border);
     background: var(--ov-error-bg);
   }
 
   .cell[data-status='attention'] {
-    border-color: var(--ov-warning-border);
     background: var(--ov-warning-bg);
   }
 
   .cell[aria-pressed='true'] {
-    border-color: var(--ov-accent);
-    box-shadow: inset 0 0 0 1px var(--ov-accent);
+    background: var(--ov-selection-quiet);
   }
 
   .cell:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .name {
@@ -209,7 +198,7 @@
 
   .offer {
     display: flex;
-    min-height: 32px;
+    min-height: var(--ov-height-32);
     align-items: center;
     gap: var(--ov-spacing-8);
   }

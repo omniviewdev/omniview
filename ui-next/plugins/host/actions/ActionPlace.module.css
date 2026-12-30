@@ -23,9 +23,4 @@
     font: inherit;
     cursor: default;
   }
-
-  .count:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 1px;
-  }
 }

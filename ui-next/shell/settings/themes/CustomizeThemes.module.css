@@ -81,7 +81,7 @@
     min-block-size: var(--ov-row-target);
     padding: var(--ov-spacing-4) var(--ov-spacing-6);
     border: 0;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
     background: transparent;
     color: var(--ov-fg);
     font: inherit;
@@ -100,8 +100,7 @@
 
   .role:focus-visible,
   .nativeColor:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .roleName {
@@ -152,7 +151,7 @@
     block-size: var(--ov-spacing-16);
     overflow: hidden;
     border: 1px solid var(--ov-border-popup);
-    border-radius: var(--ov-radius-mark);
+    border-radius: var(--ov-radius-small);
     /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a specimen of the theme's window plane, shown as the theme defines it */
     background-color: var(--ov-bg-window);
     forced-color-adjust: none;
@@ -176,7 +175,7 @@
     inline-size: var(--ov-control-height);
     block-size: var(--ov-row-target);
     padding: var(--ov-spacing-2);
-    border: 1px solid var(--ov-border-control);
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-fill-quiet);
   }

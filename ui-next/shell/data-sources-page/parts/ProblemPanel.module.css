@@ -1,6 +1,5 @@
 @layer ov.shell {
   .root {
-    --_border: var(--ov-error-border);
     --_bg: var(--ov-error-bg);
 
     display: flex;
@@ -10,7 +9,7 @@
     gap: var(--ov-spacing-8);
     min-width: 0;
     padding: var(--ov-spacing-12);
-    border: 1px solid var(--_border);
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-group);
     background-color: var(--_bg);
     color: var(--ov-fg);
@@ -19,7 +18,6 @@
   }
 
   .root[data-ov-tone='warning'] {
-    --_border: var(--ov-warning-border);
     --_bg: var(--ov-warning-bg);
   }
 

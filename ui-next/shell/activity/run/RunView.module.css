@@ -32,7 +32,7 @@
     display: flex;
     align-items: center;
     gap: var(--ov-spacing-4);
-    min-block-size: 24px;
+    min-block-size: var(--ov-height-24);
   }
 
   /* What is not there any more keeps its place. */
@@ -201,7 +201,7 @@
     grid-template-columns: 16px fit-content(45%) auto minmax(0, 1fr);
     align-items: center;
     gap: var(--ov-spacing-8);
-    min-block-size: 24px;
+    min-block-size: var(--ov-height-24);
     white-space: nowrap;
   }
 
@@ -210,7 +210,7 @@
     grid-template-columns: 24px 16px minmax(0, 1fr) 120px 72px minmax(0, 0.8fr);
     align-items: center;
     gap: var(--ov-spacing-8);
-    min-block-size: 24px;
+    min-block-size: var(--ov-height-24);
     white-space: nowrap;
   }
 
@@ -222,7 +222,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    block-size: 24px;
+    block-size: var(--ov-height-24);
     margin: 0;
     padding: 0;
     border: 0;
@@ -236,8 +236,7 @@
   }
 
   .toggle:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .groupName {
@@ -295,8 +294,7 @@
   }
 
   .link:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   [data-state='failed'] > .reason,
@@ -322,8 +320,9 @@
   .log {
     min-inline-size: 0;
     overflow: hidden;
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
+    background-color: var(--ov-fill-quiet);
   }
 
   /* Room for the log beside what runs. */

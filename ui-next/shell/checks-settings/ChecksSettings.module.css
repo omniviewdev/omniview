@@ -25,7 +25,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--ov-spacing-8);
-    min-block-size: 24px;
+    min-block-size: var(--ov-height-24);
   }
 
   /* A plugin's text has no bound on one word: it breaks rather than widen the page. */

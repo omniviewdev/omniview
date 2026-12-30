@@ -21,9 +21,10 @@
     display: grid;
     flex: 0 0 24px;
     place-items: center;
-    block-size: 24px;
-    border: 1px solid var(--ov-border-subtle);
+    block-size: var(--ov-height-24);
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-control);
+    background-color: var(--ov-fill-quiet);
     box-sizing: border-box;
     color: var(--ov-icon);
   }

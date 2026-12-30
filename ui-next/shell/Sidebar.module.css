@@ -64,14 +64,12 @@
     justify-content: space-between;
     gap: var(--ov-spacing-8);
     padding: var(--ov-spacing-4) var(--ov-spacing-8) var(--ov-spacing-4) var(--ov-spacing-24);
-    outline: 0;
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
   }
 
   .words:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* Between the main tree's items and the panes'. */

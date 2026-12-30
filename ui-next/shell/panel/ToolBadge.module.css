@@ -22,7 +22,7 @@
 
   /* On the fill of the chosen tab the roles are under 4.5:1 in most themes: there the number stands on the ground of the panel. The outline is its edge, and moves nothing. */
   [aria-selected='true'] > .count {
-    border-radius: var(--ov-radius-mark);
+    border-radius: var(--ov-radius-small);
     outline: 2px solid var(--ov-fill);
     background-color: var(--ov-fill);
   }

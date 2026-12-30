@@ -20,7 +20,7 @@
     /* Keep an ellipsis lane even when the controls need to scroll. */
     grid-template-columns: minmax(1em, 1fr) minmax(0, max-content);
     padding: var(--ov-spacing-4);
-    border: 1px solid var(--ov-border-subtle);
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-fill-quiet);
   }
@@ -64,7 +64,7 @@
   }
 
   .operators > button:focus-visible {
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .options {
@@ -76,7 +76,6 @@
     box-sizing: border-box;
     min-block-size: var(--ov-row-target);
     border: 1px solid transparent;
-    border-radius: var(--ov-radius-control);
     color: var(--ov-fg);
     background: transparent;
     font: inherit;
@@ -191,8 +190,8 @@
 
   .option:focus-visible,
   .option:has(> input:focus-visible) {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline: var(--ov-focus-ring-width) solid var(--ov-focus-ring);
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .option:has(> input:checked:focus-visible) {

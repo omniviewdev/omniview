@@ -46,8 +46,9 @@
     display: grid;
     place-items: center;
     flex: 1 1 auto;
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
+    background-color: var(--ov-fill-quiet);
   }
 
   .trailing {
@@ -61,8 +62,8 @@
     align-items: flex-start;
     gap: var(--ov-spacing-8);
     padding: var(--ov-spacing-8);
-    border: 1px solid var(--ov-warning-border);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
     background: var(--ov-warning-bg);
   }
 
@@ -87,11 +88,6 @@
 
   .link:hover {
     text-decoration: underline;
-  }
-
-  .link:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 1px;
   }
 
   .dialogBody {

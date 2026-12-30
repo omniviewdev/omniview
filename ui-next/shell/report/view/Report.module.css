@@ -46,8 +46,9 @@
     margin: 0;
     padding: 0;
     list-style: none;
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
+    background-color: var(--ov-fill-quiet);
   }
 
   .row {
@@ -132,7 +133,7 @@
   /* The replacement markers of a preview: what the scrubber put where the text was. */
   .marker {
     padding: 0 var(--ov-spacing-4);
-    border-radius: var(--ov-radius-mark);
+    border-radius: var(--ov-radius-small);
     background-color: var(--ov-warning-bg);
     color: var(--ov-fg);
   }
@@ -149,8 +150,9 @@
   }
 
   .rows {
-    border: 1px solid var(--ov-border-subtle);
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-control);
+    background-color: var(--ov-fill-quiet);
   }
 
   /* A value in its row, and the way to the whole of it: it reads as the text of the cell. */
@@ -169,15 +171,15 @@
   }
 
   .open:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .whole {
     margin: 0;
     padding: var(--ov-spacing-8);
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
+    background-color: var(--ov-fill-quiet);
     font-family: var(--ov-font-code);
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-16);
@@ -200,8 +202,9 @@
     gap: var(--ov-spacing-12);
     align-items: start;
     padding: var(--ov-spacing-8);
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
+    background-color: var(--ov-fill-quiet);
   }
 
   .pictureBody {
@@ -214,7 +217,7 @@
   .thumb {
     display: block;
     padding: 0;
-    border: 1px solid var(--ov-border-subtle);
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-control);
     cursor: zoom-in;
     overflow: hidden;
@@ -252,8 +255,8 @@
   .stage {
     max-block-size: 50dvh;
     overflow: auto;
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
   }
 
   .canvas {

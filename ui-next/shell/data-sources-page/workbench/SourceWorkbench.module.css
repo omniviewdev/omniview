@@ -37,10 +37,10 @@
     align-items: center;
     gap: var(--ov-spacing-12);
     min-width: 0;
-    min-height: 40px;
+    min-height: var(--ov-height-40);
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
     border: 0;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
     background: none;
     color: var(--ov-fg);
     font: inherit;
@@ -51,13 +51,12 @@
     background: var(--ov-hover);
   }
 
-  .row[aria-current] {
-    background: var(--ov-selection-quiet);
+  .row[data-ov-chosen] {
+    background: var(--ov-chosen-fill);
   }
 
   .row:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .words {
@@ -147,8 +146,9 @@
     flex: 0 0 22px;
     place-items: center;
     block-size: 22px;
-    border: 1px solid var(--ov-border-control);
+    border: 1px solid var(--ov-edge);
     border-radius: 50%;
+    background-color: var(--ov-fill-quiet);
     font-size: var(--ov-fs-12);
   }
 

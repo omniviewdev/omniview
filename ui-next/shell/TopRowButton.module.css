@@ -11,7 +11,7 @@
     justify-content: center;
     box-sizing: border-box;
     inline-size: 30px;
-    block-size: 30px;
+    block-size: var(--ov-height-28);
     margin: 0;
     padding: 0;
     border: 0;
@@ -31,8 +31,7 @@
   }
 
   .button:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* Something that the button opens needs the person: a dot on the glyph's corner. The button's name says how many. It stays a moment after the last is well again, so that a source that flaps does not blink it. */

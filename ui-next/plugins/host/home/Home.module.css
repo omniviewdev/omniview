@@ -156,7 +156,7 @@
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the row padding is the density token (4 px, 3 px compact), as the mock's `padding: var(--int-row-pad) 12px` has it, not a step of the spacing scale */
     padding: var(--ov-row-pad) var(--ov-spacing-12);
     border: 0;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
     background-color: transparent;
     color: var(--ov-fg);
     font: inherit;
@@ -186,8 +186,7 @@
   }
 
   .row:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* A connection's text: its name, and under it, when there is one, the plugin's text or why the last start failed. The state stays whole at the end, so the text is what gives way. */

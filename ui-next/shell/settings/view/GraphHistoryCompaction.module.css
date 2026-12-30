@@ -15,8 +15,9 @@
     gap: var(--ov-spacing-8);
     min-inline-size: 0;
     padding: var(--ov-spacing-6) var(--ov-spacing-8);
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
+    background-color: var(--ov-fill-quiet);
   }
 
   .glyph {

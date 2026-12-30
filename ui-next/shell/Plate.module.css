@@ -8,7 +8,7 @@
     max-inline-size: 120px;
     padding-inline: var(--ov-spacing-4);
     border: 1px solid var(--ov-fg-muted);
-    border-radius: var(--ov-radius-mark);
+    border-radius: var(--ov-radius-small);
     overflow: hidden;
     color: var(--ov-fg);
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- a word in capitals beside a name of 12 px: at the scale's 12 it reads louder than the name */

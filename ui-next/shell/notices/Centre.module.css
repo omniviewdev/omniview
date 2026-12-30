@@ -30,13 +30,8 @@
     box-shadow: var(--ov-shadow-popup);
   }
 
-  .centre:focus {
-    outline: 0;
-  }
-
   .centre:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .header {
@@ -150,7 +145,7 @@
     align-items: center;
     box-sizing: border-box;
     min-inline-size: 0;
-    block-size: 24px;
+    block-size: var(--ov-height-24);
     margin: 0;
     padding: 0 var(--ov-spacing-8);
     color: var(--ov-fg-muted);
@@ -189,7 +184,7 @@
     display: block;
     box-sizing: border-box;
     min-inline-size: 0;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
     color: var(--ov-fg);
     font-size: var(--ov-fs-13);
     font-weight: 400;
@@ -206,7 +201,7 @@
     justify-content: stretch;
     box-sizing: border-box;
     inline-size: 100%;
-    min-block-size: 40px;
+    min-block-size: var(--ov-height-40);
     margin: 0;
     padding-block: var(--ov-spacing-4);
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the row reserves the 44 px on its inline end that the dismiss control takes when it shows (24 px, an 8 px gap, the 12 px inset), so the time and the mark are never covered and never move (the mock's `padding-inline: 12px 44px`) */
@@ -227,8 +222,7 @@
   }
 
   .toggle:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .glyph {
@@ -272,7 +266,7 @@
     display: block;
     min-inline-size: 0;
     color: var(--ov-fg-muted);
-    font-size: var(--ov-fs-12);
+    font-size: var(--ov-fs-13);
     line-height: var(--ov-lh-16);
   }
 

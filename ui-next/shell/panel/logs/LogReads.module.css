@@ -30,7 +30,6 @@
   }
 
   .reads[data-previous] > button {
-    border-color: var(--ov-warning-border);
     background-color: var(--ov-warning-bg);
   }
 }

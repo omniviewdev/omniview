@@ -47,6 +47,7 @@ export const Row = memo(function Row({ model, id, selected, catalog, releaseBusy
         type="button"
         className={styles.row}
         aria-current={selected ? 'true' : undefined}
+        data-ov-chosen={selected ? '' : undefined}
         aria-busy={isBusy ? 'true' : undefined}
         data-pl-part="row"
         data-pl-id={id}

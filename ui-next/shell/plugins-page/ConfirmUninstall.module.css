@@ -25,11 +25,6 @@
     color: inherit;
   }
 
-  /* The scrim has no tint: the tokens have no translucent scrim colour (the palette's is clear too), and a colour function is not allowed here. */
-  .scrim::backdrop {
-    background-color: transparent;
-  }
-
   .box {
     display: flex;
     flex-direction: column;

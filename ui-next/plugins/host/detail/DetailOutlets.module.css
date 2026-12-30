@@ -18,7 +18,7 @@
     align-items: center;
     gap: var(--ov-spacing-8);
     min-inline-size: 0;
-    block-size: 28px;
+    block-size: var(--ov-height-28);
     overflow: hidden;
     padding: var(--ov-spacing-8) var(--ov-spacing-12);
     white-space: nowrap;
@@ -56,7 +56,7 @@
     min-inline-size: 0;
     overflow: hidden;
     color: var(--ov-fg-muted);
-    font-size: var(--ov-fs-12);
+    font-size: var(--ov-fs-13);
     text-overflow: ellipsis;
   }
 
