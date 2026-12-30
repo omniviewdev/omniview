@@ -61,8 +61,8 @@ func (p *replay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.mu.Unlock()
 		w.Header().Set("Content-Type", "text/xml")
 		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte(`<ErrorResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><Error><Type>Sender</Type><Code>InvalidClientTokenId</Code>` +
-			`<Message>The security token included in the request is invalid.</Message></Error><RequestId>replay</RequestId></ErrorResponse>`))
+		_, _ = w.Write([]byte(`<ErrorResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><Error><Type>Sender</Type><Code>AccessDenied</Code>` +
+			`<Message>The identity may not perform sts:GetCallerIdentity.</Message></Error><RequestId>replay</RequestId></ErrorResponse>`))
 		return
 	}
 	exact, loose := requestKeys(service, region, r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Get("Content-Type"), r.Header.Get("X-Amz-Target"), body)
