@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { MarkdownOutline } from '../Markdown';
 import { Outline } from '../Outline';
+import { PanelStop } from '../Tabs/panelStop';
 import styles from './DocumentLayout.module.css';
 
 export type DocumentLayoutProps = {
@@ -30,7 +31,7 @@ type Pane = {
   readonly isShown: boolean;
 };
 
-function usePane(): readonly [(element: HTMLElement | null) => void, Pane] {
+function usePane(): readonly [(element: HTMLElement | null) => void, Pane, HTMLElement | null] {
   const [element, setElement] = useState<HTMLElement | null>(null);
   const [isWide, setWide] = useState(true);
   const [isShown, setShown] = useState(false);
@@ -57,7 +58,7 @@ function usePane(): readonly [(element: HTMLElement | null) => void, Pane] {
       observer.disconnect();
     };
   }, [element]);
-  return [setElement, { isWide, isShown }];
+  return [setElement, { isWide, isShown }, element];
 }
 
 /**
@@ -67,7 +68,15 @@ function usePane(): readonly [(element: HTMLElement | null) => void, Pane] {
  * @icon panel-right-open
  */
 export function DocumentLayout({ label, outline, facts, children, ...rest }: DocumentLayoutProps) {
-  const [root, { isWide, isShown }] = usePane();
+  const [root, { isWide, isShown }, element] = usePane();
+  const takeStop = useContext(PanelStop);
+  // Only where it is all of the panel. Beside other things it is not what the page scrolls, and WebKit has no key then that scrolls the page from inside of it.
+  useLayoutEffect(() => {
+    const panel = element?.parentElement;
+    return panel?.dataset.ovPart === 'tab-panel' && panel.childElementCount === 1
+      ? takeStop?.()
+      : undefined;
+  });
   const side = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const [isRoomy, decide] = useState<boolean>();

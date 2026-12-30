@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useMarkdownOutline } from '../Markdown';
+import { TabPanel } from '../Tabs';
 import { DocumentLayout } from './DocumentLayout';
 
 afterEach(() => {
@@ -61,4 +62,37 @@ it('asks for the room of the outline when a pane that was hidden is shown', () =
     shown();
   });
   expect(screen.getByText('Tight')).toBeDefined();
+});
+
+it('is the one stop of a tab panel that it fills, and gives the stop back when it goes', () => {
+  const page = (isShown: boolean) => (
+    <TabPanel id="page" selected="readme">
+      {isShown ? <Page /> : 'Reading'}
+    </TabPanel>
+  );
+  const { rerender } = render(page(false));
+  const panel = screen.getByRole('tabpanel');
+  expect(panel.tabIndex).toBe(0);
+  panel.focus();
+  rerender(page(true));
+  expect(panel.tabIndex).toBe(-1);
+  expect(document.activeElement).toBe(panel);
+  expect(screen.getByRole('region', { name: 'Manual' }).tabIndex).toBe(0);
+  rerender(page(false));
+  expect(panel.tabIndex).toBe(0);
+});
+
+it('leaves a tab panel its stop where it is only a part of what the panel holds', () => {
+  const page = (more: string | undefined) => (
+    <TabPanel id="page" selected="readme">
+      <Page />
+      {more === undefined ? null : <p>{more}</p>}
+    </TabPanel>
+  );
+  const { rerender } = render(page('More'));
+  expect(screen.getByRole('tabpanel').tabIndex).toBe(0);
+  rerender(page(undefined));
+  expect(screen.getByRole('tabpanel').tabIndex).toBe(-1);
+  rerender(page('More'));
+  expect(screen.getByRole('tabpanel').tabIndex).toBe(0);
 });
