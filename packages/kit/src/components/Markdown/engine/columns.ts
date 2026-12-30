@@ -8,6 +8,8 @@ const BETWEEN = /(?<!\\)\|/;
 const NO_WORDS = /^[\s|:>-]*$/;
 /** The address of a link, and a tag. */
 const UNSEEN = /\]\([^\s()\]]*(?:\s+"[^"\n]*")?\)|<[a-z/][^<>]*>/gi;
+/** The tags of what is drawn as code. */
+const CODE_TAGS = /<\/?(?:code|kbd|samp)>/gi;
 /** The marks that a word is written with. */
 const MARKS = /[*`[\]\\]/g;
 
@@ -16,7 +18,7 @@ const CODE = 1.21;
 const EDGES = 1.3;
 /** How much wider bold words are. */
 const BOLD = 1.05;
-/** The characters of ordinary words by their width, as measured in both engines. The others are as wide as a digit at the most. */
+/** The characters of ordinary words and a few signs by their width, as measured in both engines. */
 const WIDTHS = new Map(
   (
     [
@@ -25,24 +27,49 @@ const WIDTHS = new Map(
       [0.8, '"()[]{}/^_-\\frt'],
       [0.6, "!',.:;|Iijl"],
       [1.2, 'aceghknopqsuvxyz1?*'],
+      [2, '—→©'],
+      // It makes an emoji of the sign before it.
+      [1.4, '\uFE0F'],
     ] as const
   ).flatMap(([width, characters]) => [...characters].map((character) => [character, width])),
 );
+/** The others: of ASCII as wide as a digit at the most, beyond it as most letters of other alphabets. */
 const DIGIT = 1.35;
+const LETTER = 1.55;
+/** Those that a line can end after anywhere, and that are wider in code as well. */
+const EMOJI = /\p{Emoji_Presentation}/u;
+const EAST_ASIAN =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303F\uFF01-\uFF60]/u;
+const BREAKS = new RegExp(`${EMOJI.source}|${EAST_ASIAN.source}`, 'u');
+/** What stands on the character before it, or is not drawn. */
+const NO_WIDTH = /[\p{M}\p{Cf}]/u;
 
 /** What a column of text has at the least: a line of a few words. */
 const LEAST_TEXT = 24;
-function sizeOf(text: string): number {
+function widthOf(character: string): number {
+  const known = WIDTHS.get(character);
+  if (known !== undefined || character < '\u0080') {
+    return known ?? DIGIT;
+  }
+
+  if (EMOJI.test(character)) {
+    return 2.95;
+  }
+
+  return EAST_ASIAN.test(character) ? 2.05 : NO_WIDTH.test(character) ? 0 : LETTER;
+}
+
+function sizeOf(text: string, inCode: boolean): number {
   let size = 0;
   for (const character of text) {
-    size += WIDTHS.get(character) ?? DIGIT;
+    size += inCode && character < '\u0080' ? CODE : widthOf(character);
   }
 
   return size;
 }
 
 type Room = {
-  /** The characters of the longest text. */
+  /** The characters of the longest text, where one that a line can end after is two. */
   length: number;
   /** What it takes, and what the longest word takes, in small letters. */
   text: number;
@@ -96,7 +123,11 @@ export class Columns {
     let length = -1;
     let text = -1;
     let word = 0;
-    for (const written of cell.replaceAll(UNSEEN, '').trim().split(/\s+/)) {
+    for (const written of cell
+      .replaceAll(CODE_TAGS, '`')
+      .replaceAll(UNSEEN, '')
+      .trim()
+      .split(/\s+/)) {
       // A mark can begin in one word and end in another one.
       const ticks = written.split('`').length - 1;
       const stars = written.split('**').length - 1;
@@ -106,14 +137,15 @@ export class Columns {
       isCode = isCode !== (ticks % 2 === 1);
       isBold = this.#isHead || isBold !== (stars % 2 === 1);
       // One that breaks anyway asks for as much as a line of text.
-      const size =
-        drawn.length > LONGEST_WHOLE
-          ? LEAST_TEXT
-          : inCode
-            ? drawn.length * CODE + EDGES
-            : sizeOf(drawn) * wide;
-      word = Math.max(word, size);
-      length += drawn.length + 1;
+      const sizeIn = (piece: string) =>
+        inCode ? sizeOf(piece, true) + EDGES * Math.max(1, ticks / 2) : sizeOf(piece, false) * wide;
+      const size = drawn.length > LONGEST_WHOLE ? LEAST_TEXT : sizeIn(drawn);
+      const pieces = drawn.split(BREAKS);
+      word = Math.max(
+        word,
+        pieces.length > 1 ? Math.min(size, Math.max(...pieces.map(sizeIn))) : size,
+      );
+      length += drawn.length + pieces.length;
       text += size + 1;
     }
 

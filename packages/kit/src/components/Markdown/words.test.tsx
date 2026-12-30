@@ -386,6 +386,17 @@ it('counts each kind of character as wide as it is', () => {
   // A digit is 1 / 0.8.
   expect(widthOf('1234567890123456789012345678')).toBeGreaterThanOrEqual(35);
   expect(widthOf('fill.list.trill')).toBeLessThan(plain);
+  expect(widthOf('<code>server.replicas</code>')).toBe(widthOf('`server.replicas`'));
+  expect(widthOf('<kbd>Ctrl</kbd>+<kbd>C</kbd>')).toBeGreaterThan(widthOf('<kbd>Ctrl+C</kbd>'));
+  // Ten of 1.98 to 2.04, and of 2.92.
+  expect(widthOf('漢字漢字漢字漢字漢字')).toBeGreaterThanOrEqual(21);
+  expect(widthOf('🚀'.repeat(10))).toBeGreaterThanOrEqual(30);
+});
+
+it('asks for no more than a line of text where a line can end between the characters', () => {
+  const columns = new Columns(1);
+  columns.add(`| a |\n|--|\n| ${'漢字'.repeat(15)} |`);
+  expect(columns.widths()).toEqual([24]);
 });
 
 it('says of a cell whether its long word stands in one piece', async () => {
