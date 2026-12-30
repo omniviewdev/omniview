@@ -92,6 +92,10 @@ func (g *GraphIngest) newConnection(key ingestConnectionKey) *ingestConnection {
 // access to what it leaves out.
 const graphKeysUnsureBound = 10 * time.Minute
 
+// graphKeysUnsureLook is how often a wait looks at the time of day: the timers of the runtime stand still while the machine sleeps, and what was seen the evening before is not to be shown for the
+// rest of the wait in the morning.
+const graphKeysUnsureLook = 10 * time.Second
+
 // keysUnsure says that what the feed of keys holds of a type is not known to be there any more. Unless a whole listing comes before the bound is over, the feed then lets go of what was not seen
 // again. The bound runs from the first time this is said: neither another listing that is not whole nor another source of the type starts it anew. The wait is the connection's and not the
 // source's, so that it ends also when no source comes back. It is called by a source or by the planner, whose work the ingest counts.
@@ -103,12 +107,20 @@ func (c *ingestConnection) keysUnsure(typ string) {
 	}
 	sure := make(chan struct{})
 	c.unsure[typ] = sure
-	bound := c.ingest.clock.After(graphKeysUnsureBound)
+	since := c.ingest.clock.Now()
 	c.ingest.work.Go(func() {
-		select {
-		case <-sure:
-		case <-c.ctx.Done():
-		case <-bound:
+		for {
+			select {
+			case <-sure:
+				return
+			case <-c.ctx.Done():
+				return
+			case <-c.ingest.clock.After(graphKeysUnsureLook):
+			}
+			// By the time of day, which goes on in a sleep, and by the runtime's own clock, which nobody sets back.
+			if now := c.ingest.clock.Now(); now.Round(0).Sub(since.Round(0)) < graphKeysUnsureBound && now.Sub(since) < graphKeysUnsureBound {
+				continue
+			}
 			// Held while the feed settles, which waits for nothing: a whole listing that ends now ends this wait or finds it over, so that what is seen last after it is given a wait of its own.
 			c.unsureMu.Lock()
 			defer c.unsureMu.Unlock()
@@ -119,6 +131,7 @@ func (c *ingestConnection) keysUnsure(typ string) {
 			if feed := c.ingest.keyFeed(); feed != nil {
 				feed.Settle(c.key.pluginID, c.key.connection, typ)
 			}
+			return
 		}
 	})
 }
@@ -529,7 +542,8 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 			continue
 		}
 		source.stop(graphhistory.ResetBindingChanged)
-		if keep && next.keys.declared() {
+		// Of the same cluster or account alone: what the connection reached before is none of what it reaches now.
+		if keep && next.keys.declared() && source.env == environments[typ] && reflect.DeepEqual(source.typ.environment, next.environment) {
 			left[typ] = source
 		} else {
 			source.forgetKeys()

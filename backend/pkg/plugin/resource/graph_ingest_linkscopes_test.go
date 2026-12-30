@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -92,16 +93,28 @@ type zonesRig struct {
 	index    *links.Index
 	recorded bool
 	pods     scriptedSourceOpen
+	// slept is how long the machine slept, in nanoseconds.
+	slept *atomic.Int64
 }
+
+// sleepingClock is the clock of a machine that sleeps: the time of day goes on, and what waits does not.
+type sleepingClock struct {
+	ingestSystemClock
+
+	slept *atomic.Int64
+}
+
+func (c sleepingClock) Now() time.Time { return time.Now().Round(0).Add(time.Duration(c.slept.Load())) }
 
 func newZonesRig(t *testing.T, recorded bool) *zonesRig {
 	t.Helper()
 	rig, index := newLinksRig(t)
-	rig.ingest.clock = ingestSystemClock{}
+	slept := new(atomic.Int64)
+	rig.ingest.clock = sleepingClock{slept: slept}
 	regionsAndZones(rig, "east")
 	rig.settings.enabled.Store(recorded)
 	rig.ingest.connectionReady("p1", "conn-1")
-	return &zonesRig{ingestRig: rig, t: t, index: index, recorded: recorded, pods: rig.open(t, "pods")}
+	return &zonesRig{ingestRig: rig, t: t, index: index, recorded: recorded, pods: rig.open(t, "pods"), slept: slept}
 }
 
 func (z *zonesRig) pod(name, zone string) resourcev2.SourceObservation {
@@ -533,5 +546,111 @@ func TestAWaitThatIsOverSettlesBeforeAnotherBegins(t *testing.T) {
 		z.lists(listedPart, z.pod("one", "a"))
 		z.pass(graphKeysUnsureBound)
 		assert.Equal(t, 1, settled)
+	})
+}
+
+// The same connection answers as another cluster or account: nothing of the one before is a resource of it, and a wait that ran for that one is none of the new one's.
+func TestAnotherEnvironmentKeepsNothingOfTheOneBefore(t *testing.T) {
+	bothWays(t, func(t *testing.T, recorded bool) {
+		z := newZonesRig(t, recorded)
+		z.lists(listedPart, z.pod("old", "a"))
+		z.pass(graphKeysUnsureBound - time.Minute)
+		catalog := z.provider.currentCatalog()
+		z.provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			result, err := catalog(ctx, req)
+			for i := range result.Types {
+				result.Types[i].Environment = ingestTestEnvironment("uid-2")
+			}
+			return result, err
+		})
+		z.provider.mu.Lock()
+		z.provider.revision = "r2"
+		z.provider.mu.Unlock()
+		z.ctrl.Registry().Invalidate("p1", "conn-1")
+		z.ingest.catalogObserved("p1", resourcev2.AccessRoute{Connection: "conn-1"}, "r2")
+		z.opened()
+		synctest.Wait()
+		assert.Empty(t, groupHits(z.index, groupA))
+
+		z.lists(listedPart, z.pod("one", "a"), z.pod("two", "b"))
+		z.loses()
+		z.opened()
+		z.lists(listedPart, z.pod("one", "a"))
+		z.pass(graphKeysUnsureBound - time.Minute)
+		z.finds(false, "one", "two")
+		z.pass(time.Minute)
+		z.finds(false, "one")
+	})
+}
+
+// Who opens the machine in the morning does not find what was there the evening before.
+func TestTheTenMinutesGoOnWhileTheMachineSleeps(t *testing.T) {
+	bothWays(t, func(t *testing.T, recorded bool) {
+		z := newZonesRig(t, recorded)
+		z.lists(listedWhole, z.pod("one", "a"))
+		z.provider.refusing(func(resourcev2.SourceOpenRequest) error { return errors.New("the server does not answer") })
+		z.loses()
+		z.pass(time.Minute)
+		z.finds(false, "one")
+		z.slept.Store(int64(8 * time.Hour))
+		z.pass(graphKeysUnsureLook)
+		z.finds(false)
+	})
+}
+
+// A session that goes on, and says that it lists only part from now on, does not name what it cannot read any more. What it said since says which scopes it still reads.
+func TestAScopeThatARunningSessionSaysNothingOfAnyMoreGoesAfterTenMinutes(t *testing.T) {
+	part := func(limitation string) *resourcev2.SourceCoverage {
+		return &resourcev2.SourceCoverage{Enumeration: listedPart, Consistency: resourcev2.ConsistencyBestEffort, Limitations: []string{limitation}}
+	}
+	says := func(z *zonesRig, coverage *resourcev2.SourceCoverage, pod resourcev2.SourceObservation) {
+		sourceSend(z.pods.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{
+			Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &pod}}, Coverage: coverage,
+		}})
+		z.pass(time.Second)
+	}
+	for name, tc := range map[string]struct {
+		run  func(z *zonesRig)
+		all  bool
+		want []string
+	}{
+		"one that it named stays, with all that it holds of it": {func(z *zonesRig) {}, false, []string{"one", "quiet"}},
+		"one that it names later too": {func(z *zonesRig) {
+			z.changes("", nil, z.pod("lost", "b"))
+		}, false, []string{"lost", "lost-too", "one", "quiet"}},
+		"a listing for a zone that was never seen names no other": {func(z *zonesRig) {
+			z.changes("", nil, z.pod("new", "z"))
+		}, false, []string{"new", "one", "quiet"}},
+		"and then it says less again": {func(z *zonesRig) {
+			z.changes("", nil, z.pod("lost", "b"))
+			says(z, part("another reason"), z.pod("lost", "b"))
+		}, false, []string{"lost", "lost-too"}},
+		"and then everything": {func(z *zonesRig) {
+			z.changes(listedWhole, nil)
+		}, true, []string{"lost", "lost-too", "one", "quiet"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bothWays(t, func(t *testing.T, recorded bool) {
+				z := newZonesRig(t, recorded)
+				z.lists(listedWhole, z.pod("one", "a"), z.pod("quiet", "a"), z.pod("lost", "b"), z.pod("lost-too", "b"))
+				says(z, part("a reason"), z.pod("one", "a"))
+				z.finds(false, "lost", "lost-too", "one", "quiet")
+				tc.run(z)
+				z.pass(graphKeysUnsureBound + time.Minute)
+				z.finds(tc.all, tc.want...)
+				z.pass(30 * 24 * time.Hour)
+				z.finds(tc.all, tc.want...)
+				z.requireHistoryClosesNothing()
+			})
+		})
+	}
+	bothWays(t, func(t *testing.T, recorded bool) {
+		z := newZonesRig(t, recorded)
+		z.lists(listedWhole, z.pod("one", "a"), z.pod("lost", "b"), z.pod("lost-too", "b"))
+		says(z, part("a reason"), z.pod("one", "a"))
+		z.pass(graphKeysUnsureBound + time.Minute)
+		z.finds(false, "one")
+		z.changes("", nil, z.pod("lost", "b"))
+		z.finds(false, "lost", "lost-too", "one")
 	})
 }

@@ -810,13 +810,17 @@ and holds names for the palette, and no key.
   of nothing. The changes of a pass, removals first, are told before the type is listed again. The history is not closed by this rule: a type written by the scopes its members name still closes nothing there.
 - **What was seen last stays readable and is marked.** Once a list of a type ended, its keys are read while it is listed again, after a list that failed or was partial, while its session is lost and while another source takes it over
   (`TypeState.Shown`). The answer then names the type in `Coverage.Indexing` and its counts are lower bounds; "nothing is linked" and an exact count need `TypeState.Complete`. A first list still shows nothing.
-- **It stays for ten minutes at most** (`graphKeysUnsureBound`), from the first list that was not whole, or the loss of the session, without a whole list in between. Then what nothing named again goes. The connection holds that wait,
-  so that it ends also when no source comes back.
-- **What the host knows a person may not read goes at once:** a type the plugin refuses, a connection that is stopped, removed or configured anew, and a scope that a new source of the type does not ask for. A partial listing does not say
+- **It stays for ten minutes at most** (`graphKeysUnsureBound`), from the first list that was not whole, or the loss of the session, without a whole list in between. Then what the last list or an update after it did not name goes. The
+  connection holds that wait, so that it ends also when no source comes back, and measures it by the time of day, which goes on while the machine sleeps. The bound comes first: a row that the session confirmed shortly before the end
+  goes too when the session is lost by then, and so does one that only the last but one of two partial lists named.
+- **A session that goes on and says that it lists only part from now on** still holds what it listed before, and does not say which scope it cannot read any more. It vouches for the scopes that it names a member of after it said so, with
+  all that it holds of them; the others go after the same ten minutes. So a scope that it can read and that is quiet for that long goes too, until something in it changes or the session lists everything again. That is the safe side.
+- **What the host knows a person may not read goes at once:** a type the plugin refuses, a connection that is stopped, removed or configured anew, all of a connection that answers as another cluster or
+  account, and a scope that a new source of the type does not ask for. A partial listing does not say
   whether a scope is missing because access was lost or because a read failed, and which it is: those rows stay for the ten minutes. `SourceCoverage` of the SDK would need a field that names the scope and the reason; that is a proposal
   and no contract yet.
 - **A source is told from the one it replaced.** `KeySource` carries a `Session`, numbered as sources begin: a source that replaces another of the same type of the same connection takes the type over, what the older one fed is let go but for
-  the scopes the new one lists too (when both are of one connection's life), and the end of the older one, which comes late when a connection is stopped and connected again at once, forgets nothing of the newer.
+  the scopes the new one lists too (when both are of one connection's life and of one environment), and the end of the older one, which comes late when a connection is stopped and connected again at once, forgets nothing of the newer.
 - **Bounded, and what is left out is counted.** At most 250,000 resources and 32 MiB for a connection, and 300,000 and 48 MiB in all (the budget at the Large estate). The bound is read before a resource is added, so connections that are
   fed at once may pass the total by one resource each. What does not fit is left out and counted in the state of its type (`Dropped`) until the type is listed again.
 - **Three ways to fill it, and one function.** A polled source lists its type when its connection connects. A person's refresh (`GraphQueryService.RefreshLinks`, a window only, audited as an allowed call) and a person's read that finds a

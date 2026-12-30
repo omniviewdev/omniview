@@ -286,7 +286,7 @@ func (c *call) tell(coverage *Coverage, atNow bool, key access.Key, state *links
 	return true
 }
 
-// indexStateOf is how the state of a type is told. A list that ended and was not whole is told as one that failed: it did, for a part of the type that the plugin does not name.
+// indexStateOf is how the state of a type is told. A list that ended and was not whole is told as one that failed, which the window words as a list that failed or left some out.
 func indexStateOf(state *links.TypeState) IndexState {
 	switch state.Phase {
 	case links.Cold:

@@ -101,8 +101,12 @@ type ingestSource struct {
 	units   map[string]bool
 	// ended is the reason that the units were reset for when the source last ended or began again (see [ingestSource.leaveKeys]).
 	ended graphhistory.ResetReason
-	// keysExhaustive says that the session enumerated everything when the feed of keys was last given a listing.
+	// keysExhaustive says that the session enumerated everything when the feed of keys was last given a listing, and keysSaid is what the session had said by then of how much it lists.
 	keysExhaustive bool
+	keysSaid       *sourceMemberProvenance
+	// vouched are the scopes that a session which lists only part of the type has named a member of since it said so, and none while it lists everything. A session that goes on holds what it
+	// listed before, also of a scope that it cannot read any more, and does not say which that is: the feed of keys is given the members of these scopes alone.
+	vouched map[string]bool
 	// succeeds says that the source takes the place of another of its type in the same connection, whose keys it takes over.
 	succeeds bool
 	failures int
@@ -153,7 +157,7 @@ func newIngestSource(conn *ingestConnection, t ingestType, environment graphhist
 	source := &ingestSource{
 		conn: conn, typ: t, env: environment, revision: revision, origins: origins, claimed: claimed, ctx: ctx, cancel: cancel,
 		done: make(chan struct{}), relist: make(chan struct{}, 1), revisited: make(chan struct{}, 1), revisiting: sync.Mutex{}, revisits: nil, mu: sync.Mutex{}, stopReason: "",
-		baseline: false, watermark: sourceReadWatermark{epoch: "", revision: 0}, attempt: "", members: make(map[string]ingestMember), units: make(map[string]bool), ended: "", keysExhaustive: false, succeeds: false, failures: 0,
+		baseline: false, watermark: sourceReadWatermark{epoch: "", revision: 0}, attempt: "", members: make(map[string]ingestMember), units: make(map[string]bool), ended: "", keysExhaustive: false, keysSaid: nil, vouched: nil, succeeds: false, failures: 0,
 		retrying: atomic.Bool{}, watching: sync.Mutex{}, observed: ingestObserved{asked: 0, following: false, units: nil, writing: nil, whole: false, action: graphActionSource{interest: nil, binding: "", identity: nil}}, leftOut: 0,
 		refused: atomic.Bool{}, cut: ingestCut{edges: 0, facts: 0}, keys: nil, hasher: nil, keyReady: false, doc: graphextract.Doc{}, passMarks: nil, keyMu: sync.Mutex{}, keyMarks: nil,
 		session: conn.sourceSession(), listing: atomic.Bool{}, listed: atomic.Bool{}, pollRetry: time.Time{}, pollDelay: 0,
@@ -698,12 +702,20 @@ func (s *ingestSource) pass(ctx context.Context, snapshot *sourceReadSnapshot) (
 	}
 	if s.baseline {
 		exhaustive := coverage.state == readCoverageComplete
-		if s.keysExhaustive && !exhaustive {
-			s.suspendKeys()
+		// The session said something else of how much of the type it lists. One that lists everything as before says nothing new by it.
+		moved := snapshot.coverageRef != s.keysSaid && !(exhaustive && s.keysExhaustive)
+		var err error
+		if moved {
+			if !exhaustive {
+				s.suspendKeys()
+			}
+			err = s.vouch(ctx, snapshot, exhaustive)
 		}
-		err := s.changes(ctx, snapshot)
-		if err == nil && s.keysExhaustive != exhaustive {
-			// The session lists more or less of the type than it did, and the changes are told: the feed of keys is given what it holds now, and the history nothing.
+		if err == nil {
+			err = s.changes(ctx, snapshot)
+		}
+		if err == nil && moved {
+			// The changes are told: the feed of keys is given what the session vouches for now, and the history nothing.
 			err = s.listKeys(ctx, snapshot, exhaustive)
 		}
 		switch {
@@ -764,7 +776,7 @@ func (l *ingestListing) add(unit string, upsert graphhistory.Upsert) error {
 	if err := l.begin(unit); err != nil {
 		return err
 	}
-	if l.feed != nil {
+	if l.feed != nil && l.source.vouches(upsert.Scope) {
 		l.keyed[unit] = append(l.keyed[unit], keyMemberOf(&upsert))
 	}
 	l.pending[unit] = append(l.pending[unit], upsert)
@@ -811,13 +823,13 @@ func (l *ingestListing) end(whole bool) error {
 
 // endKeys ends a listing in the feed of keys, at the time it was made by the clock of the host. One that was not whole leaves what it did not name as the last that was seen, and the connection
 // sees that it does not stay so (see [ingestConnection.keysUnsure]).
-func (s *ingestSource) endKeys(exhaustive, whole bool) {
+func (s *ingestSource) endKeys(snapshot *sourceReadSnapshot, exhaustive, whole bool) {
 	feed := s.keyFeed()
 	if feed == nil {
 		return
 	}
 	feed.End(s.keySource(), whole, s.conn.ingest.clock.Now())
-	s.keysExhaustive = exhaustive
+	s.keysExhaustive, s.keysSaid = exhaustive, snapshot.coverageRef
 	if whole {
 		s.conn.keysSure(s.typ.typ)
 	} else {
@@ -836,7 +848,7 @@ func wholeListing(exhaustive, uncertain bool, ended error) bool {
 func (s *ingestSource) listKeys(ctx context.Context, snapshot *sourceReadSnapshot, exhaustive bool) error {
 	feed := s.keyFeed()
 	if feed == nil {
-		s.keysExhaustive = exhaustive
+		s.keysExhaustive, s.keysSaid = exhaustive, snapshot.coverageRef
 		return nil
 	}
 	s.keyMu.Lock()
@@ -854,23 +866,18 @@ func (s *ingestSource) listKeys(ctx context.Context, snapshot *sourceReadSnapsho
 			uncertain = true
 			return nil
 		}
-		upsert, _, _, ok := s.typ.upsertOf(row.member)
-		if !ok {
-			return nil
+		member, err := s.keyMember(row.member)
+		if err != nil || member.Name == "" {
+			return err
 		}
-		unit, listed := s.unitOf(upsert.Scope)
+		unit, listed := s.unitOf(member.Scope)
 		if !listed {
 			return nil
-		}
-		var body ingestBodyOnce
-		defer s.doc.Clear()
-		if err := s.withKeys(&upsert, row.member, &body); err != nil {
-			return err
 		}
 		if _, begun := members[unit]; !begun {
 			feed.Begin(s.keySource(), unit)
 		}
-		members[unit] = append(members[unit], keyMemberOf(&upsert))
+		members[unit] = append(members[unit], member)
 		if len(members[unit]) == graphIngestBatch {
 			feed.Part(s.keySource(), unit, members[unit])
 			members[unit] = nil
@@ -883,8 +890,80 @@ func (s *ingestSource) listKeys(ctx context.Context, snapshot *sourceReadSnapsho
 	for unit, rest := range members {
 		feed.Part(s.keySource(), unit, rest)
 	}
-	s.endKeys(exhaustive, wholeListing(exhaustive, uncertain, snapshot.err()))
+	s.endKeys(snapshot, exhaustive, wholeListing(exhaustive, uncertain, snapshot.err()))
 	return nil
+}
+
+// saidNow says that the session named the member since it last said how much of the type it lists.
+func (x *sourceReadSnapshot) saidNow(row sourceReadMember) bool {
+	return !row.stale && row.member.ref != nil && row.member.ref.provenance == x.coverageRef
+}
+
+// vouch finds the scopes that the session vouches for: every one while it lists everything, and else those that it named a member of since it said how much it lists.
+func (s *ingestSource) vouch(ctx context.Context, snapshot *sourceReadSnapshot, exhaustive bool) error {
+	s.vouched = nil
+	if exhaustive || s.keyFeed() == nil {
+		return nil
+	}
+	s.vouched = make(map[string]bool)
+	return snapshot.rangeMembers(ctx, func(row sourceReadMember) error {
+		if snapshot.saidNow(row) {
+			if upsert, _, _, ok := s.typ.upsertOf(row.member); ok {
+				s.vouched[upsert.Scope] = true
+			}
+		}
+		return nil
+	})
+}
+
+func (s *ingestSource) vouches(scope string) bool { return s.vouched == nil || s.vouched[scope] }
+
+// vouchAgain gives the feed of keys all that the session holds of a scope that it did not vouch for and has named a member of now.
+func (s *ingestSource) vouchAgain(snapshot *sourceReadSnapshot, scope string) error {
+	s.vouched[scope] = true
+	unit, listed := s.unitOf(scope)
+	if !listed {
+		return nil
+	}
+	var members []graphextract.KeyMember
+	for key, held := range s.members {
+		if held.scope != scope {
+			continue
+		}
+		row, err := snapshot.getMember(key)
+		if err != nil {
+			return err
+		}
+		if row.member.header != nil && !row.stale {
+			var member graphextract.KeyMember
+			if member, err = s.keyMember(row.member); err == nil && member.Name != "" {
+				members = append(members, member)
+			}
+		}
+		row.member.release()
+		if err != nil {
+			return err
+		}
+	}
+	for part := range slices.Chunk(members, graphIngestBatch) {
+		s.keyFeed().Update(s.keySource(), unit, part, nil)
+	}
+	return nil
+}
+
+// keyMember is a member of the session as the feed of keys is told of it, and one of no name when the history could not name it or the session does not vouch for its scope.
+func (s *ingestSource) keyMember(member sourceMember) (graphextract.KeyMember, error) {
+	var none graphextract.KeyMember
+	upsert, _, _, ok := s.typ.upsertOf(member)
+	if !ok || !s.vouches(upsert.Scope) {
+		return none, nil
+	}
+	var body ingestBodyOnce
+	defer s.doc.Clear()
+	if err := s.withKeys(&upsert, member, &body); err != nil {
+		return none, err
+	}
+	return keyMemberOf(&upsert), nil
 }
 
 // keyMemberOf is a member as the feed of keys is told of it, with a copy of the keys it carries.
@@ -897,6 +976,9 @@ func keyMemberOf(upsert *graphhistory.Upsert) graphextract.KeyMember {
 // uncertain: a row the session kept as stale is not part of what it listed.
 func (s *ingestSource) list(ctx context.Context, snapshot *sourceReadSnapshot, exhaustive bool) error {
 	asked := s.requested()
+	if err := s.vouch(ctx, snapshot, exhaustive); err != nil {
+		return err
+	}
 	s.watching.Lock()
 	s.observed.writing = nil
 	s.watching.Unlock()
@@ -953,7 +1035,7 @@ func (s *ingestSource) list(ctx context.Context, snapshot *sourceReadSnapshot, e
 		return err
 	}
 	// The history closes by what the session held when it was read. What is current is told as such only while the session still stands.
-	s.endKeys(exhaustive, wholeListing(exhaustive, uncertain, snapshot.err()))
+	s.endKeys(snapshot, exhaustive, wholeListing(exhaustive, uncertain, snapshot.err()))
 	if s.typ.indexed() {
 		s.conn.index.End(s.typ.typ)
 		s.conn.index.Cover(s.typ.typ, s.coverage(units))
@@ -1167,7 +1249,7 @@ func (s *ingestSource) changes(ctx context.Context, snapshot *sourceReadSnapshot
 		var gone []graphextract.KeyGone
 		if feed != nil {
 			// The history owns what it is given and may repair it in place, so the feed is given copies made before.
-			upserted, gone = keyMembersOf(update.upserts), keyGoneOf(update.removes)
+			upserted, gone = s.keyMembersOf(update.upserts), keyGoneOf(update.removes)
 		}
 		if len(update.upserts) > 0 {
 			s.observeAgain(unit)
@@ -1184,11 +1266,13 @@ func (s *ingestSource) changes(ctx context.Context, snapshot *sourceReadSnapshot
 	return unlisted
 }
 
-// keyMembersOf lists the members of a frame as the feed of keys is told of them.
-func keyMembersOf(upserts []graphhistory.Upsert) []graphextract.KeyMember {
+// keyMembersOf lists the members of a frame as the feed of keys is told of them: those of the scopes that the session vouches for, since a member may be in the frame only to be recorded again.
+func (s *ingestSource) keyMembersOf(upserts []graphhistory.Upsert) []graphextract.KeyMember {
 	members := make([]graphextract.KeyMember, 0, len(upserts))
 	for i := range upserts {
-		members = append(members, keyMemberOf(&upserts[i]))
+		if s.vouches(upserts[i].Scope) {
+			members = append(members, keyMemberOf(&upserts[i]))
+		}
 	}
 	return members
 }
@@ -1238,6 +1322,7 @@ func (s *ingestSource) collectUpserts(ctx context.Context, snapshot *sourceReadS
 			return err
 		}
 		projected, ok, projectErr := s.projectRow(row)
+		saidNow := snapshot.saidNow(row)
 		row.member.release()
 		switch {
 		case projectErr != nil:
@@ -1255,6 +1340,11 @@ func (s *ingestSource) collectUpserts(ctx context.Context, snapshot *sourceReadS
 				return errIngestNewUnit
 			}
 			s.members[key] = projected.member
+			if saidNow && !s.vouches(projected.member.scope) {
+				if err = s.vouchAgain(snapshot, projected.member.scope); err != nil {
+					return err
+				}
+			}
 			if projected.repeat {
 				continue
 			}
