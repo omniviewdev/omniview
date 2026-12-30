@@ -54,7 +54,7 @@ function table() {
 const focused = () =>
   document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent;
 describe('the controls of the rows', () => {
-  it('are one Tab stop: Tab goes from the region to one of them and then out of the table, and Shift+Tab comes back to it', async () => {
+  it('are one Tab stop: Tab goes from the region to a row and then out of the table, and Shift+Tab comes back to it', async () => {
     table();
     screen.getByRole('region', { name: 'Items' }).focus();
 
@@ -64,7 +64,7 @@ describe('the controls of the rows', () => {
     const after = focused();
     await userEvent.tab({ shift: true });
 
-    expect([first, after, focused()]).toEqual(['Select alpha', 'After', 'Select alpha']);
+    expect([first, after, focused()]).toEqual(['alpha', 'After', 'alpha']);
   });
 
   it('stay one Tab stop when a cell adds a control after its row has mounted', async () => {

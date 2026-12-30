@@ -817,64 +817,14 @@
     --_w: 40%;
   }
 
-  /* A focused row: a ring round its cells, which every engine draws (an outline on a table row is not one of them). */
-  .row[data-ov-nest] {
+  /* A focused row is the chosen one, and its fill says so. Forced colors draw no fill: there the ring is an outline on each cell of the row. */
+  .row {
     outline: none;
     scroll-margin-block-start: var(--ov-table-header-height);
   }
 
-  .row[data-ov-nest]:focus-visible > .cell {
-    box-shadow:
-      inset 0 2px 0 var(--ov-focus-ring),
-      inset 0 -2px 0 var(--ov-focus-ring);
-  }
-
-  .row[data-ov-nest]:focus-visible > .cell:first-child {
-    box-shadow:
-      inset 2px 0 0 var(--ov-focus-ring),
-      inset 0 2px 0 var(--ov-focus-ring),
-      inset 0 -2px 0 var(--ov-focus-ring);
-  }
-
-  .row[data-ov-nest]:focus-visible > .cell:last-child {
-    box-shadow:
-      inset -2px 0 0 var(--ov-focus-ring),
-      inset 0 2px 0 var(--ov-focus-ring),
-      inset 0 -2px 0 var(--ov-focus-ring);
-  }
-
-  .row[data-ov-heading]:focus-visible > .cell {
-    box-shadow: inset 0 0 0 2px var(--ov-focus-ring);
-  }
-
-  /* A pinned edge's line is a shadow too: the ring is drawn with it, not under it. */
-  .region[data-ov-scrolled~='inline'] .row[data-ov-nest]:focus-visible > .cell[data-ov-edge] {
-    box-shadow:
-      inset -1px 0 0 var(--ov-border-subtle),
-      inset 0 2px 0 var(--ov-focus-ring),
-      inset 0 -2px 0 var(--ov-focus-ring);
-  }
-
-  .region[data-ov-scrolled~='inline']
-    .row[data-ov-nest]:focus-visible
-    > .cell[data-ov-edge]:first-child {
-    box-shadow:
-      inset 2px 0 0 var(--ov-focus-ring),
-      inset -1px 0 0 var(--ov-border-subtle),
-      inset 0 2px 0 var(--ov-focus-ring),
-      inset 0 -2px 0 var(--ov-focus-ring);
-  }
-
-  .region[data-ov-scrolled~='inline'] .row[data-ov-nest]:focus-visible > .cell[data-ov-pin='end'] {
-    box-shadow:
-      inset 1px 0 0 var(--ov-border-subtle),
-      inset 0 2px 0 var(--ov-focus-ring),
-      inset 0 -2px 0 var(--ov-focus-ring);
-  }
-
-  /* Forced colours draw no shadow: there the ring is an outline on each cell of the row. */
   @media (forced-colors: active) {
-    .row[data-ov-nest]:focus-visible > .cell {
+    .row:focus-visible > .cell {
       outline: 2px solid var(--ov-focus-ring);
       outline-offset: -2px;
     }
@@ -887,24 +837,9 @@
     border: 0;
   }
 
-  /* Hover is the pointer's, never React's: a row under the pointer paints only when a click on it does something. It takes the place of a band: both together would cost text its contrast. */
-  .table[data-ov-activatable] .row {
-    cursor: default;
-  }
-
-  .table[data-ov-activatable] .row:not([data-ov-chosen]):hover > .cell:not([data-ov-chosen]) {
-    background-image: linear-gradient(var(--ov-hover) 0 0);
-  }
-
-  /* A press on a heading folds it, whatever a press on a row does; one with nothing below it does nothing. */
+  /* A press on a heading folds it; one with nothing below it does nothing. */
   .row[data-ov-heading][aria-expanded]:not([data-ov-chosen]):hover > .cell {
     background-image: linear-gradient(var(--ov-hover) 0 0);
-  }
-
-  .table[data-ov-activatable]
-    .row[data-ov-heading]:not([aria-expanded], [data-ov-chosen]):hover
-    > .cell {
-    background-image: none;
   }
 
   /* Boxes and buttons that are drawn when they are needed. The control stays: only its paint goes, so that it keeps its place, its name and its press. Without a pointer that hovers all are drawn. A property the row
@@ -1058,16 +993,10 @@
   }
 
   /* The fill alone is faint where the focus is elsewhere (in the panel, as a rule), and in a selected row it is the row's: a line with 3:1 on the ground bounds the cell in every theme, and is all that forced colours
-     draw. A nested row that has the focus has its ring alone: in forced colours the ring's outline is the more exact rule, and elsewhere the ring is a shadow, so the line is taken away. */
+     draw. */
   .row > .cell[data-ov-chosen] {
     outline: 1px solid var(--ov-border-control);
     outline-offset: -1px;
-  }
-
-  @media not (forced-colors: active) {
-    .row[data-ov-nest]:focus-visible > .cell[data-ov-chosen] {
-      outline: none;
-    }
   }
 
   /* The edge of a pinned group is a line, where the columns pass under it: the start group's shows only while the region is scrolled sideways, the end group's

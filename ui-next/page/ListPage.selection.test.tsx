@@ -116,7 +116,8 @@ describe('ListPage: selected rows', () => {
     expect(checkbox('beta')).not.toBeChecked();
 
     await user.tab(); // Name, the first sortable column.
-    await user.tab(); // The first row's own checkbox.
+    await user.tab(); // The first row.
+    await user.keyboard('{ArrowRight}'); // Its own checkbox.
     expect(checkbox('alpha')).toHaveFocus();
     await user.keyboard(' ');
     expect(checkbox('alpha')).toBeChecked();

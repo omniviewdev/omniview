@@ -183,7 +183,7 @@ describe('opening and closing', () => {
     const { user, open } = mount();
     await detailsButton();
 
-    await user.click(screen.getByRole('cell', { name: 'w-1' }));
+    await user.dblClick(screen.getByRole('cell', { name: 'w-1' }));
 
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     expect(open).not.toHaveBeenCalled();
@@ -926,7 +926,7 @@ describe('the focus after a pointer', () => {
     const { user } = mount();
     const opener = await detailsButton();
 
-    await user.click(screen.getByRole('cell', { name: 'w-1' }));
+    await user.dblClick(screen.getByRole('cell', { name: 'w-1' }));
     await screen.findByRole('dialog');
     escape();
 

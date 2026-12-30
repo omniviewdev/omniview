@@ -111,10 +111,10 @@ describe('the controls of the rows', () => {
     };
 
     press('link', 'alpha', 'ArrowUp');
-    press('checkbox', 'Select alpha', 'ArrowLeft', 'Home');
+    press('checkbox', 'Select alpha', 'Home');
     press('link', 'gamma', 'ArrowDown');
     press('button', 'Actions for alpha', 'ArrowRight', 'End');
-    expect(heard).toEqual(['ArrowUp', 'ArrowLeft', 'Home', 'ArrowDown', 'ArrowRight', 'End']);
+    expect(heard).toEqual(['ArrowUp', 'Home', 'ArrowDown', 'ArrowRight', 'End']);
 
     heard.length = 0;
     press('button', 'Actions for gamma', 'ArrowDown');

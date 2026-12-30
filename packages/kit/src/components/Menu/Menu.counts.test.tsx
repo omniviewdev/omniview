@@ -434,7 +434,7 @@ describe('delegated row menu work', () => {
     expect(timers.map((timer) => timer.mock.calls.length)).toEqual(before);
   });
 
-  it('does not commit or render any row when a menu opens, navigates, closes or selects', () => {
+  it('renders the row that its menu makes the chosen one, and none when the menu navigates, closes or selects', () => {
     const onCell = vi.fn();
     const onCommit = vi.fn();
     const onSelect = vi.fn();
@@ -451,6 +451,9 @@ describe('delegated row menu work', () => {
     onCell.mockClear();
     onCommit.mockClear();
     openAt(3);
+    expect(onCell).toHaveBeenCalledOnce();
+    onCell.mockClear();
+    onCommit.mockClear();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'End' });
     escape();
     const button = triggerAt(3);
@@ -466,7 +469,7 @@ describe('delegated row menu work', () => {
       throw new Error('No workload cell');
     }
 
-    fireEvent.click(cell);
+    fireEvent.doubleClick(cell);
     expect(onRowActivate).toHaveBeenCalledOnce();
   });
 

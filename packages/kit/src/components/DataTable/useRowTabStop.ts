@@ -1,11 +1,10 @@
 import { useLayoutEffect, type RefObject } from 'react';
 import { applyStop } from '../RovingGroup/roving';
 
-// The controls of a table's rows as one Tab stop. A list of a hundred rows would else be some hundreds of stops, and nothing after it could be reached by Tab. It writes `tabindex` and nothing else, and React is told of none of it; the keys
+// The rows of a table and their controls as one Tab stop. A list of a hundred rows would else be some hundreds of stops, and nothing after it could be reached by Tab. It writes `tabindex` and nothing else, and React is told of none of it; the keys
 // that move between the controls are `useRowArrows`.
 
-// The rows of a nested table take the focus too, and are of the same stop.
-const CONTROLS = 'tbody tr[data-ov-nest], td :is(a[href],button,input,select,textarea,[tabindex])';
+const CONTROLS = 'tbody tr[data-ov-index], td :is(a[href],button,input,select,textarea,[tabindex])';
 
 /**
  * `nested`: the stop is a row and its own controls, so that Tab goes through them and then leaves the table; the arrows move between rows.
@@ -14,7 +13,7 @@ const CONTROLS = 'tbody tr[data-ov-nest], td :is(a[href],button,input,select,tex
 export function useRowTabStop(regionRef: RefObject<HTMLElement | null>, nested: boolean): void {
   useLayoutEffect(() => {
     const region = regionRef.current!;
-    // The one that last had the focus; the first while it is out of the window.
+    // The one that last had the focus; the first row while it is out of the window.
     let stop: EventTarget | null = null;
     const settle = () => {
       const controls = [...region.querySelectorAll<HTMLElement>(CONTROLS)];

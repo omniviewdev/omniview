@@ -63,7 +63,7 @@ describe('which cells clip their text (base.css 1262-1276: only the cells of the
   it('marks the cells of a text column and of the identity column as clipping, and no cell of a fixed column', () => {
     render(<DataTable label="Items" rows={rows} getRowKey={getRowKey} columns={columns} />);
     // The rows after the header row: the cells of the first of them.
-    const cells = within(screen.getByRole('table'))
+    const cells = within(screen.getByRole('grid'))
       .getAllByRole('row')
       .slice(1)
       .flatMap((row) => within(row).getAllByRole('cell'))

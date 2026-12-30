@@ -64,10 +64,10 @@ describe('the current row', () => {
       />,
     );
     expect(rowOf('r1').getAttribute('aria-selected')).toBe('true');
-    expect(rowOf('r0').hasAttribute('aria-selected')).toBe(false);
+    expect(rowOf('r0').getAttribute('aria-selected')).toBe('false');
   });
 
-  it('leaves what is selected to the checkboxes of a tree grid that has them', () => {
+  it('is chosen beside what the checkboxes of a tree grid tick, which stands back', () => {
     render(
       <DataTable
         label="T"
@@ -79,8 +79,9 @@ describe('the current row', () => {
         nest={{ children: () => undefined, open: new Set(), onOpenChange: () => undefined }}
       />,
     );
-    expect(rowOf('r1').getAttribute('aria-selected')).toBe('false');
+    expect(rowOf('r1').getAttribute('data-ov-chosen')).toBe('');
     expect(rowOf('r1').getAttribute('aria-current')).toBe('true');
+    expect(rowOf('r0').getAttribute('data-ov-chosen')).toBe('quiet');
     expect(rowOf('r0').getAttribute('aria-selected')).toBe('true');
   });
 
@@ -129,7 +130,7 @@ describe('the current row and the Tab key', () => {
   };
 
   it.each([
-    ['a control of a flat row', undefined, 'A'],
+    ['a flat row', undefined, 'TR'],
     ['a row of a tree grid', nest, 'TR'],
   ])('enters the table at %s, which is the current one', async (_, tree, tag) => {
     const focused = vi.fn();

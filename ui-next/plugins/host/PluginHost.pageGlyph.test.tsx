@@ -160,7 +160,7 @@ describe("the glyph of a plugin's page header", () => {
         session={startedOn(entries)}
       />,
     );
-    await screen.findByRole('table');
+    await screen.findByRole('grid');
     act(() => {
       entries = [];
       told.forEach((listener) => {
@@ -282,7 +282,7 @@ describe("the glyph of a plugin's page header", () => {
           },
         }),
       ]);
-      await screen.findByRole('table');
+      await screen.findByRole('grid');
       expect(tabGlyphs(/All widgets/)).toEqual(['server']);
       expect(await headerGlyph('Widgets')).toBe(tile?.icon ?? 'server');
     },
@@ -475,7 +475,7 @@ describe("the glyph of a plugin's page header", () => {
           pages: { widgets: listOf('layers') },
         }),
       ]);
-      await screen.findByRole('table');
+      await screen.findByRole('grid');
       expect(
         screen
           .getByRole('heading', { level: 1 })

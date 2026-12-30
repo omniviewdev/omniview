@@ -105,7 +105,7 @@ const page = (
 ) => <ListPage definition={def} source={source(over)} memory={memory} />;
 
 const rowNames = () =>
-  within(screen.getByRole('table'))
+  within(screen.getByRole('grid'))
     .getAllByRole('row')
     .slice(1)
     .map((row) => within(row).getAllByRole('cell')[0]?.textContent);

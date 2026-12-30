@@ -257,7 +257,7 @@ describe('Report a problem window', () => {
     await userEvent.click(within(marked).getByRole('button', { name: 'Close' }));
     await userEvent.click(row().getByRole('button', { name: 'Preview' }));
     const whole = await screen.findByRole('dialog', { name: 'Logs' });
-    await within(whole).findByRole('table');
+    await within(whole).findByRole('grid');
     expect(
       within(whole).queryByRole('img', { name: 'Connection names may be left' }),
     ).not.toBeInTheDocument();

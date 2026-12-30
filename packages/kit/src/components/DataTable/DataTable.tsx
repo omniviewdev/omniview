@@ -35,11 +35,12 @@ import { useNestView } from './useNestView';
 import { useResize } from './useResize';
 import { useRowModel, type SortedRow } from './useRowModel';
 import { useRowRange } from './useRowRange';
-import { useRowArrows } from './useRowArrows';
+import { focusAcross, useRowArrows } from './useRowArrows';
 import { useRowFocusKept } from './useRowFocusKept';
 import { StemDecisions } from '../MiddleEllipsis/stemCuts';
 import { useStemCuts } from './useStemCuts';
 import { useRowTabStop } from './useRowTabStop';
+import { useChoice, useFlatKeys } from './useChoice';
 import { useReveal } from './useReveal';
 import { useVisibleColumns } from './useVisibleColumns';
 
@@ -119,6 +120,13 @@ const TEXT_FIELD =
   'input:not([type="checkbox"]), textarea, [contenteditable]:not([contenteditable="false"])';
 /** The place of a row's box, or of a heading's: all of it is the box where the table says so. */
 const BOX_PLACE = 'td[data-ov-kind="select"], [data-ov-box-place]';
+/** Text that a person selects in a cell. */
+const SELECTABLE = '[data-ov-selectable]:not([data-ov-selectable="none"])';
+/** What opens a row by its name: the first link or button of the name's cell. */
+const nameOf = (row: Element): HTMLElement | null =>
+  row.querySelector<HTMLElement>(
+    'td[data-ov-name] :is(a[href], button:not([aria-haspopup], [aria-expanded]))',
+  );
 /** What `count` row buttons add to the column of the menu button: 24 px and a gap of 4 for each. */
 const buttonsRoom = (count: number) => count * 28;
 
@@ -270,6 +278,8 @@ export function DataTable<TRow>({
   const [scrolled, setScrolled] = useState(0);
   const scrolledRef = useRef(0);
   const pressedRef = useRef(false);
+  // The chosen row as it was before the press: what Shift and Command go on from.
+  const beforeRef = useRef<string | undefined>(undefined);
   // A cell press can leave the region itself focused. Keep the exact row for that fallback and a dialog's focus return.
   const pressedElementRef = useRef<Element | null>(null);
   const pressedRowRef = useRef<SortedRow<TRow> | undefined>(undefined);
@@ -315,17 +325,25 @@ export function DataTable<TRow>({
     anticipate: true,
   });
   const items = small ? undefined : windowed.items;
+  const { choice, choose } = useChoice(current);
+  const flatKeys = useFlatKeys(regionRef, nested === undefined ? sorted : undefined, {
+    rowHeight,
+    choice,
+    choose,
+  });
   const { keysRef, scrollTopRef } = useNestView(regionRef, nested, {
     rowHeight,
     order: `${sort?.column ?? ''} ${sort?.direction ?? ''}`,
     nest,
     activatable: onRowActivate !== undefined,
+    opens: (row) => nameOf(row) !== null,
     ticks: selection?.keys === 'space',
   });
   useReveal(handle, regionRef, probeRef, sorted, rowHeight, keysRef);
-  useRowArrows(regionRef, keysRef);
+  const keysOf = useCallback(() => keysRef.current ?? flatKeys.current, [keysRef, flatKeys]);
+  useRowArrows(regionRef, keysOf);
   // A nested table keeps the place of its focus itself (`useNestView`).
-  useRowFocusKept(regionRef, nested === undefined ? sorted : NO_ROWS);
+  useRowFocusKept(regionRef, nested === undefined ? sorted : NO_ROWS, flatKeys);
   useDrawnRows(onDrawnRows, sorted, items, nested);
   // What a row is called: the identity, or the first column where the table names none. In a nested table it draws the chevron and the indent.
   const name = Math.max(
@@ -527,13 +545,19 @@ export function DataTable<TRow>({
 
   // A press gives its control the focus in the same task as its mousedown, so the flag lasts that long: a table that moves under the pointer loses the click, and `:focus-visible` does not tell a press from a key on a text field.
   const onPress = (event: MouseEvent<HTMLDivElement>) => {
-    // A Shift press takes rows, not the text between the two presses.
+    const target = event.target as Element;
+    beforeRef.current = choice;
+    // A Shift press takes rows, not the text between the two presses. The row takes the focus all the same.
     if (
       event.shiftKey &&
-      (event.target as Element).closest(pressTicks ? 'tbody' : BOX_PLACE) !== null &&
-      (event.target as Element).closest(TEXT_FIELD) === null
+      target.closest(selection === undefined ? BOX_PLACE : 'tbody') !== null &&
+      target.closest(TEXT_FIELD) === null
     ) {
       event.preventDefault();
+      const row = target.closest<HTMLElement>('tr[data-ov-index]');
+      if (row !== null) {
+        focusAcross(event.currentTarget, row);
+      }
     }
 
     pressedRef.current = true;
@@ -589,8 +613,19 @@ export function DataTable<TRow>({
     below,
     keysRef,
   );
-  const pick = range.pick;
+  const { pick, several } = range;
 
+  // Opens a row: what the owner says, else what a press on its name does.
+  const activate = useCallback(
+    (row: TRow, event: MouseEvent<HTMLElement>, element: Element) => {
+      if (onRowActivate === undefined) {
+        nameOf(element)?.click();
+      } else {
+        onRowActivate(row, event);
+      }
+    },
+    [onRowActivate],
+  );
   const boxes = selection?.boxes ?? 'near';
   // Something is selected, and a press on a row then ticks it.
   const pressTicks = selection?.press === 'row' && selection.selected.size > 0;
@@ -657,14 +692,60 @@ export function DataTable<TRow>({
         return;
       }
 
-      if (pressTicks && keysRef.current?.entering !== true) {
+      if (keysOf()?.entering === true) {
+        activate(original, event, element);
+      } else if (pressTicks) {
         pick(index, event.shiftKey);
+      } else if (event.shiftKey || event.metaKey || event.ctrlKey) {
+        several(
+          index,
+          sorted.findIndex((row) => row.id === beforeRef.current),
+          event.shiftKey,
+        );
+      }
+    },
+    [
+      sorted,
+      pick,
+      several,
+      activate,
+      buttons,
+      open,
+      onOpenChange,
+      boxes,
+      pressTicks,
+      below,
+      keysOf,
+    ],
+  );
+  // The first press of the two chose the row. A word that can be selected is what a double click selects.
+  const onBodyDoubleClick = useCallback(
+    (event: MouseEvent<HTMLTableSectionElement>) => {
+      const target = event.target as Element;
+      const element = target.closest('tr[data-ov-index]');
+      const original =
+        element === null
+          ? undefined
+          : sorted[Number(element.getAttribute('data-ov-index'))]?.original;
+      const control = target.closest(INTERACTIVE);
+      if (
+        event.defaultPrevented ||
+        event.shiftKey ||
+        event.metaKey ||
+        event.ctrlKey ||
+        pressTicks ||
+        element === null ||
+        original === undefined ||
+        (control !== null && control !== element && element.contains(control)) ||
+        target.closest(`${BOX_PLACE}, [data-ov-toggle], ${SELECTABLE}`) !== null ||
+        below?.heading(original) !== undefined
+      ) {
         return;
       }
 
-      onRowActivate?.(original, event);
+      activate(original, event, element);
     },
-    [sorted, pick, onRowActivate, buttons, open, onOpenChange, boxes, pressTicks, below, keysRef],
+    [sorted, activate, pressTicks, below],
   );
 
   const { totalSize } = windowed;
@@ -703,6 +784,7 @@ export function DataTable<TRow>({
         placeholder={placeholder}
         placeholderRows={pendingRows}
         current={current}
+        choice={choice}
         nest={nested}
         name={name}
         identity={identity}
@@ -711,6 +793,7 @@ export function DataTable<TRow>({
         editing={editing}
         onEditing={setEditing}
         onClick={onBodyClick}
+        onDoubleClick={onBodyDoubleClick}
       />
     ),
     [
@@ -737,11 +820,13 @@ export function DataTable<TRow>({
       placeholder,
       pendingRows,
       current,
+      choice,
       below,
       places,
       editing,
       setEditing,
       onBodyClick,
+      onBodyDoubleClick,
     ],
   );
 
@@ -822,18 +907,24 @@ export function DataTable<TRow>({
           setScrolled(next);
         }
       }}
-      onFocusCapture={
-        onRowFocus === undefined
-          ? undefined
-          : (event) => {
-              // The table's own move to the region is no one leaving a row.
-              if (keysRef.current?.parking === true) {
-                return;
-              }
+      onFocusCapture={(event) => {
+        // The table's own move to the region is no one leaving a row.
+        if (keysOf()?.parking === true) {
+          return;
+        }
 
-              reportRowFocus(event.currentTarget, event.target, event.relatedTarget);
-            }
-      }
+        const region = event.currentTarget;
+        const row = event.target.closest('tr[data-ov-index]');
+        const line =
+          row?.parentElement?.parentElement?.parentElement === region
+            ? sorted[Number(row.getAttribute('data-ov-index'))]
+            : undefined;
+        if (line !== undefined) {
+          choose(line.id);
+        }
+
+        reportRowFocus(region, event.target, event.relatedTarget);
+      }}
       onBlurCapture={onRowFocus === undefined ? undefined : onRegionBlur}
       onFocus={onFocus}
       onKeyDown={range.onKeyDown}
@@ -888,12 +979,11 @@ export function DataTable<TRow>({
           '--_pin-3': offset(3),
           '--_pin-4': offset(4),
         }}
-        role={nest === undefined ? undefined : 'treegrid'}
+        role={nest === undefined ? 'grid' : 'treegrid'}
         aria-label={nest === undefined ? undefined : label}
-        aria-multiselectable={nest !== undefined && hasSelection ? true : undefined}
+        aria-multiselectable={hasSelection ? true : undefined}
         aria-rowcount={sorted.length + 1}
         data-ov-fits={(scrolled & 1) === 0 && width > 0 && plan.total <= width ? '' : undefined}
-        data-ov-activatable={onRowActivate === undefined ? undefined : ''}
         data-ov-loading={placeholder ? '' : undefined}
         data-ov-stem-group={visible.some((column) => column.stem !== undefined) ? '' : undefined}
       >

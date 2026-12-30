@@ -1017,6 +1017,17 @@ export function OperationsBody({
                       : undefined,
                   lines: 1,
                   rowsAreImmutable: true,
+                  onRowFocus: (row) => {
+                    // What is shown beside the list follows the choice; a choice alone opens nothing.
+                    if (
+                      row !== undefined &&
+                      shown !== undefined &&
+                      !isSection(row) &&
+                      row.id !== shown.id
+                    ) {
+                      context.choose(row.id);
+                    }
+                  },
                   onRowActivate: (row) => {
                     if (!isSection(row)) {
                       context.choose(row.id);

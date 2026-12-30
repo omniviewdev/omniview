@@ -120,7 +120,7 @@ export type DataTableSelection<TRow> = {
   /** A row's checkbox was used. */
   readonly onToggle: (row: TRow) => void;
   /**
-   * Shift took a range of the rows as they are shown: all of them are now `selected`, or none. With the pointer it runs from the last box used to the one now used, and takes what that box would
+   * Shift took a range of the rows as they are shown, or Command the chosen row and the one pressed: all of them are now `selected`, or none. With the pointer it runs from the last box used to the one now used, and takes what that box would
    * take; with the keys (Shift and an arrow) it grows and shrinks from the row where Shift began. Without it, Shift changes nothing.
    * The box of a heading (`DataTableNest.heading`) tells the rows below it here, each once: a heading has no box without it. A heading is never one of the rows.
    */
@@ -300,13 +300,16 @@ export type DataTableProps<TRow> = {
   readonly sort?: DataTableSort | undefined;
   readonly onSortChange?: ((sort: DataTableSort) => void) | undefined;
   readonly selection?: DataTableSelection<TRow> | undefined;
-  /** A plain click on a row. Controls inside the row keep their own clicks. Rows are not Tab stops: expose the same action in a control. */
+  /**
+   * Opens a row: Enter on it, or a double click. A press alone chooses the row and opens nothing: the table does that itself, and the arrows move the choice. Controls inside the row keep their own clicks.
+   * Without it a row opens as its name does (the first link or button of the identity cell). To show something beside the table for the chosen row, use `onRowFocus`.
+   */
   readonly onRowActivate?: ((row: TRow, event: MouseEvent<HTMLElement>) => void) | undefined;
   /**
    * Reports the row and its existing key when a control takes focus or a mouse press lands in the row.
    * A focus or press elsewhere in the table reports `undefined` for both, except when a dialog restores focus to the region
    * that held a pressed row which is still mounted and unchanged. Leaving the table does not report.
-   * This does not activate or select the row and adds no Tab stops. In a nested table `parent` is the row that holds it there, which tells the two places of a row under two headings apart.
+   * The row is then the chosen one. This does not open or tick it and adds no Tab stops. In a nested table `parent` is the row that holds it there, which tells the two places of a row under two headings apart.
    */
   readonly onRowFocus?:
     | ((row: TRow | undefined, key: string | undefined, parent?: TRow) => void)
@@ -348,9 +351,8 @@ export type DataTableProps<TRow> = {
   /** How many placeholder rows a pending table draws, so that it is as high as the table that replaces it. Default 8. */
   readonly pendingRows?: number | undefined;
   /**
-   * The key (`getRowKey`) of the row that is shown elsewhere, in a panel beside the table: the whole row has the fill of a selected row and `aria-current`, and in a tree grid without a selection
-   * column it is `aria-selected` (with one, `aria-selected` says what is checked). It needs no selection column and checks nothing; in a table that has one, a bar at the row's start tells
-   * it from a checked row. Rows are no Tab stop of their own: in a flat table give a control in a cell (the name) that names the row, for the keyboard. Tab enters the table at that row while it is mounted, and naming a row scrolls nothing. For one cell of a row use `DataTableColumn.chosen`.
+   * The key (`getRowKey`) of the row that is shown elsewhere, in a panel beside the table: the whole row has the quiet fill of a selected row, `aria-current` and `aria-selected`. It needs no selection column and checks nothing; in a table that has one, a bar at the row's start tells
+   * it from a checked row. A new one is also the chosen row. Tab enters the table at that row while it is mounted, and naming a row scrolls nothing. For one cell of a row use `DataTableColumn.chosen`.
    */
   readonly current?: string | undefined;
   /**

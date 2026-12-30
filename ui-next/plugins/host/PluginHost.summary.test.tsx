@@ -81,7 +81,7 @@ describe('the summary a list hook answers', () => {
       screen.getByRole('img', { name: 'Widgets by kind: alpha 1 (50%); beta 1 (50%)' }),
     ).toBeInTheDocument();
     expect(document.querySelector('[data-list-part="summary-coverage"]')).toBeNull();
-    expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(WIDGETS.length + 1);
+    expect(within(screen.getByRole('grid')).getAllByRole('row')).toHaveLength(WIDGETS.length + 1);
   });
 
   it('says it is of the rows loaded so far while the plugin is still listing them', async () => {
@@ -96,7 +96,7 @@ describe('the summary a list hook answers', () => {
   it('is absent from a list whose hook answers none, as before', async () => {
     mount(plugin(answering(WIDGETS)));
 
-    await screen.findByRole('table');
+    await screen.findByRole('grid');
     expect(document.querySelector('[data-list-part="summary"]')).toBeNull();
   });
 });

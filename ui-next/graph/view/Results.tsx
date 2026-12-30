@@ -274,7 +274,11 @@ export function Results({
               },
             }
       }
-      onRowActivate={onSelectRow}
+      onRowFocus={(row) => {
+        if (row !== undefined) {
+          onSelectRow?.(row);
+        }
+      }}
       columns={columns}
       sort={sort}
       onSortChange={onSortChange}

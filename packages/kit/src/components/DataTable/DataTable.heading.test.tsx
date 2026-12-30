@@ -274,7 +274,7 @@ describe('the box of a heading', () => {
   it('is not there where nothing below it can be ticked, nor is the box of such a row', () => {
     render(<List rows={[{ id: 'Kept', folder: true, kids: [{ id: 'locked', fixed: true }] }]} />);
     expect(screen.queryAllByRole('checkbox')).toEqual([]);
-    expect(line('locked').hasAttribute('aria-selected')).toBe(false);
+    expect(line('locked').getAttribute('aria-selected')).toBe('false');
     expect(line('locked').querySelectorAll('td')).toHaveLength(3);
   });
 
@@ -350,7 +350,7 @@ describe('the keys and the press that tick', () => {
 
   it('a press on a row ticks once something is selected, and not on a control in it', () => {
     render(<List select={{ press: 'row' }} />);
-    fireEvent.click(screen.getByText('b'));
+    fireEvent.doubleClick(screen.getByText('b'));
     expect(activated).toHaveBeenCalledWith('b');
     fireEvent.click(box('a'));
     fireEvent.click(screen.getByText('b'));
@@ -510,7 +510,7 @@ describe('the name field of a heading', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(activated).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(head('Lab'));
-    pressOn(screen.getByText('b'));
+    fireEvent.doubleClick(screen.getByText('b'));
     expect(activated).toHaveBeenCalledExactlyOnceWith('b');
   });
 
@@ -570,7 +570,7 @@ describe('the name field of a heading', () => {
     fireEvent.click(screen.getByText('b'));
     expect(onConfirm).toHaveBeenCalledOnce();
     expect(activated).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText('b'));
+    fireEvent.doubleClick(screen.getByText('b'));
     expect(activated).toHaveBeenCalledExactlyOnceWith('b');
   });
 

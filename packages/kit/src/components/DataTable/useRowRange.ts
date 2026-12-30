@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
 import type { DataTableSelection, DataTableSort } from './types';
 import type { SortedRow } from './useRowModel';
-import type { NestKeys } from './useNestView';
+import type { RowKeys } from './useNestView';
 import { rowsBelow, type Below } from './rowsBelow';
 import { focusAcross, rowAt } from './useRowArrows';
 
@@ -23,7 +23,7 @@ export function useRowRange<TRow>(
   usable: boolean,
   sort: DataTableSort | undefined,
   below: Below<TRow> | undefined,
-  nest: RefObject<NestKeys | undefined>,
+  nest: RefObject<RowKeys | undefined>,
 ) {
   const span = useRef<Span<TRow> | undefined>(undefined);
   // Another sort or another choice of rows forgets the start, and so does a box that is no longer checked: what comes back later is not what the person started from.
@@ -115,10 +115,36 @@ export function useRowRange<TRow>(
     }
   };
 
-  /** Space ticks the row, where the table chose it. Shift with an arrow grows or shrinks the range and takes the focus along; Shift with Space on a row that is itself focused takes it. */
+  /** A press on the row at `at` with Shift (`range`) or Command, while the row at `from` (-1: none) was the chosen one: the rows they choose together are ticked. */
+  const several = (at: number, from: number, range: boolean) => {
+    const row = rows[at];
+    if (!usable || selection === undefined || row === undefined || isOut(row.original)) {
+      return;
+    }
+
+    const began = range ? startOf(at) : -1;
+    const start =
+      began >= 0 ? began : from >= 0 && from !== at && !isOut(rows[from]!.original) ? from : -1;
+    if (selection.onRange === undefined || start < 0 || (!range && selection.selected.size > 0)) {
+      pick(at, false);
+      return;
+    }
+
+    span.current = {
+      from: began >= 0 ? span.current!.from : startAt(range ? start : at),
+      to: row.id,
+    };
+    selection.onRange(range ? between(start, at) : [rows[start]!.original, row.original], true);
+  };
+
+  /** Space ticks the row: a focused row of a flat table, and any where the table chose it. Shift with an arrow grows or shrinks the range and takes the focus along; Shift with Space on a row that is itself focused takes it. */
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const { key, target } = event;
-    const ticks = selection?.keys === 'space' && key === ' ' && !event.shiftKey;
+    const ticks =
+      key === ' ' &&
+      !event.shiftKey &&
+      (selection?.keys === 'space' ||
+        (nest.current === undefined && (target as Element).tagName === 'TR'));
     if (
       selection === undefined ||
       event.altKey ||
@@ -211,5 +237,5 @@ export function useRowRange<TRow>(
     );
   };
 
-  return { pick, onKeyDown };
+  return { pick, several, onKeyDown };
 }

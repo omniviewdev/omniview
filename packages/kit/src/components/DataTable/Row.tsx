@@ -28,6 +28,8 @@ type RowProps<TRow> = {
   readonly selected: boolean | undefined;
   /** It is the table's current row; undefined for every other, so that naming a row renders no other. */
   readonly current: true | undefined;
+  /** It is the chosen row (`useChoice`); undefined for every other. */
+  readonly choice: true | undefined;
   /** The accessible name of the row's checkbox; undefined for a row that cannot be ticked, which has none. */
   readonly selectLabel: string | undefined;
   /** Why the row's checkbox cannot be used, when it cannot: it is `aria-disabled` with this as its description and its tip, and does nothing. */
@@ -114,6 +116,7 @@ function RowImpl<TRow>({
   index,
   selected,
   current,
+  choice,
   selectLabel,
   selectReason,
   selectReasonId,
@@ -260,25 +263,26 @@ function RowImpl<TRow>({
     </>
   );
   const group = start ? 'start' : undefined;
-  const chosen = selectLabel === undefined ? current : (selected ?? current);
-  // A flat row says none of the rest (an undefined attribute is none); a nested one takes the focus itself and says where it stands.
+  // What is ticked, or shown beside the table, stands back behind the row the person is at.
+  const chosen = choice ? '' : selected === true || current ? 'quiet' : undefined;
+  // A flat row does not say where it stands (an undefined attribute is none).
   return menu === undefined ? (
     <tr
       className={styles.row}
       aria-rowindex={index + 2}
       data-ov-index={index}
-      data-ov-chosen={selected === true || current === true ? '' : undefined}
+      data-ov-chosen={chosen}
       aria-current={current === true ? 'true' : undefined}
       data-ov-group={group}
       data-ov-band={band ? '' : undefined}
       data-ov-touches={joins}
-      tabIndex={level === undefined ? undefined : -1}
+      tabIndex={-1}
       data-ov-nest={level === undefined ? undefined : ''}
       aria-level={level}
       aria-setsize={setSize}
       aria-posinset={place}
       aria-expanded={expanded}
-      aria-selected={level === undefined ? undefined : chosen}
+      aria-selected={chosen !== undefined}
     >
       {cells}
     </tr>
@@ -287,18 +291,18 @@ function RowImpl<TRow>({
       className={styles.row}
       aria-rowindex={index + 2}
       data-ov-index={index}
-      data-ov-chosen={selected === true || current === true ? '' : undefined}
+      data-ov-chosen={chosen}
       aria-current={current === true ? 'true' : undefined}
       data-ov-group={group}
       data-ov-band={band ? '' : undefined}
       data-ov-touches={joins}
-      tabIndex={level === undefined ? undefined : -1}
+      tabIndex={-1}
       data-ov-nest={level === undefined ? undefined : ''}
       aria-level={level}
       aria-setsize={setSize}
       aria-posinset={place}
       aria-expanded={expanded}
-      aria-selected={level === undefined ? undefined : chosen}
+      aria-selected={chosen !== undefined}
       {...menuTrigger(menu, menuKey, 'context')}
     >
       {cells}

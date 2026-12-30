@@ -202,7 +202,7 @@ const page = (
 );
 
 const headers = () => screen.getAllByRole('columnheader').map((header) => header.textContent);
-const bodyRows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1);
+const bodyRows = () => within(screen.getByRole('grid')).getAllByRole('row').slice(1);
 const rowNames = () => bodyRows().map((row) => within(row).getAllByRole('cell')[0]?.textContent);
 const cellsOf = (row: HTMLElement) => within(row).getAllByRole('cell');
 

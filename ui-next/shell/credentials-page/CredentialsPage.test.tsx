@@ -390,7 +390,7 @@ describe('a store with entered and issued credentials', () => {
       'aria-pressed',
       'false',
     );
-    fireEvent.click(within(rowOf('dev-login')).getByText('Atlas Deploy'));
+    fireEvent.mouseDown(within(rowOf('dev-login')).getByText('Atlas Deploy'));
     expect(
       within(detailOf()).getByRole('heading', { level: 2, name: 'dev-login' }),
     ).toBeInTheDocument();
@@ -1225,7 +1225,7 @@ describe('the Used by of a credential that recipes read', () => {
 });
 
 describe('the keyboard', () => {
-  it('reaches Refresh, the filter bar, the table and one control for each row as Tab stops, and chooses a row with Enter and with Space on its control', async () => {
+  it('reaches Refresh, the filter bar, the table and its rows as Tab stops, and chooses a row with Enter and with Space on its control', async () => {
     // The user-event library waits on a timer of its own between keys, which a faked clock never fires.
     vi.useRealTimers();
     await drawn();
@@ -1252,7 +1252,8 @@ describe('the keyboard', () => {
       'Credentials',
       'Name',
     ]);
-    expect(stops).toContain('Show details of archive token');
+    // The rows are one stop, which is the chosen row; its controls are reached with the arrows.
+    expect(stops.some((stop) => stop.includes('archive token'))).toBe(true);
     const control = within(rowOf('dev-login')).getByRole('button', {
       name: 'Show details of dev-login',
     });

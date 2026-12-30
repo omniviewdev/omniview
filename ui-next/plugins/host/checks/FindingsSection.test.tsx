@@ -168,7 +168,7 @@ describe('the findings of the object on a detail page', () => {
     expect(findings.subjects).toEqual([
       { plugin: 'alpha', connection: 'c-1', addressKey: addressKey(address) },
     ]);
-    const table = within(section()!).getByRole('table');
+    const table = within(section()!).getByRole('grid');
     expect(
       within(table)
         .getAllByRole('row')
@@ -223,7 +223,7 @@ describe('the findings of the object on a detail page', () => {
     });
 
     expect(within(section()!).getByRole('status').textContent).toBe(words);
-    expect(within(section()!).queryByRole('table')).toBeNull();
+    expect(within(section()!).queryByRole('grid')).toBeNull();
   });
 
   it('follows the host: a finding that comes is listed, and one that goes leaves with its section', async () => {

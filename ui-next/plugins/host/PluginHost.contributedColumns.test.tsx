@@ -484,7 +484,7 @@ const header = () => screen.queryByRole('columnheader', { name: 'Pool, from Gear
 const found = async () =>
   screen.findByRole('columnheader', { name: 'Pool, from Gears' }, { timeout: 8000 });
 const names = () =>
-  within(screen.getByRole('table'))
+  within(screen.getByRole('grid'))
     .getAllByRole('row')
     .slice(1)
     .map((row) => within(row).getAllByRole('cell')[0].textContent);

@@ -143,7 +143,7 @@ function source(
 
 const search = () => screen.getByRole('searchbox', { name: 'Search Items' });
 const names = () =>
-  within(screen.getByRole('table'))
+  within(screen.getByRole('grid'))
     .getAllByRole('row')
     .slice(1)
     .map((row) => within(row).getAllByRole('cell')[0]?.textContent);
@@ -284,7 +284,7 @@ describe('structured list refresh', () => {
     expect(retry).toHaveBeenCalledOnce();
     expect(refreshItems).not.toHaveBeenCalled();
     expect(screen.queryByRole('article', { name: /Refresh Items/ })).toBeNull();
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByRole('grid')).toBeNull();
   });
 
   describe('after the requested read does not finish', () => {
@@ -317,7 +317,7 @@ describe('structured list refresh', () => {
             state: { kind: 'failed' },
           }),
         );
-        expect(screen.queryByRole('table')).toBeNull();
+        expect(screen.queryByRole('grid')).toBeNull();
         expect(screen.getByRole('article', { name: 'Info: Refresh Items' })).toHaveTextContent(
           'Refreshing…',
         );
@@ -343,7 +343,7 @@ describe('structured list refresh', () => {
         expect(screen.getByRole('article', { name: 'Info: Refresh Items' })).toHaveTextContent(
           'Refreshing…',
         );
-        expect(screen.queryByRole('table')).toBeNull();
+        expect(screen.queryByRole('grid')).toBeNull();
       },
     );
 
@@ -936,7 +936,7 @@ describe('the filter list through the real toolbar and table', () => {
     expect(readNode).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent('Access to Items denied');
     expect(screen.queryByRole('dialog', { name: 'Filter fields' })).toBeNull();
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByRole('grid')).toBeNull();
     expect(screen.queryByText(/Worker-0[12]/)).toBeNull();
   });
 
@@ -964,7 +964,7 @@ describe('the filter list through the real toolbar and table', () => {
       rerender(<ListPage kind="filter-list" definition={definition} source={source({ access })} />);
       expect(screen.getByRole('alert')).toHaveTextContent(title);
       expect(screen.queryByRole('searchbox')).toBeNull();
-      expect(screen.queryByRole('table')).toBeNull();
+      expect(screen.queryByRole('grid')).toBeNull();
       expect(screen.queryByRole('dialog', { name: 'Filter fields' })).toBeNull();
       expect(screen.queryByText('Worker-01')).toBeNull();
 
@@ -989,7 +989,7 @@ describe('the filter list through the real toolbar and table', () => {
       expect(screen.getByRole('alert')).toHaveTextContent(
         'Saved filters belong to a different data scope',
       );
-      expect(screen.queryByRole('table')).toBeNull();
+      expect(screen.queryByRole('grid')).toBeNull();
       expect(screen.queryByRole('searchbox')).toBeNull();
       expect(getRowKey).not.toHaveBeenCalled();
       expect(readNode).not.toHaveBeenCalled();
@@ -1057,7 +1057,7 @@ describe('the filter list through the real toolbar and table', () => {
     rerender(<ListPage kind="filter-list" definition={broken} source={retained} />);
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('This list cannot apply the Node filter');
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByRole('grid')).toBeNull();
     fireEvent.click(facet('state'));
     const checked = option('State', 'Failed');
     expect(checked).toBeChecked();
@@ -1107,7 +1107,7 @@ describe('the filter list through the real toolbar and table', () => {
     fireEvent.click(applied);
     settleHints();
     expect(screen.getByRole('alert')).toHaveTextContent('This list cannot apply the Node filter');
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByRole('grid')).toBeNull();
     expect(
       within(screen.getByRole('alert')).getByRole('button', { name: 'Remove Node filter' }),
     ).toBeVisible();
@@ -1181,7 +1181,7 @@ describe('the filter list through the real toolbar and table', () => {
       expect(alert).toHaveTextContent(
         `This list cannot apply the Labels filter for “${EMPTY_OPERAND}”`,
       );
-      expect(screen.queryByRole('table')).toBeNull();
+      expect(screen.queryByRole('grid')).toBeNull();
       const withheld = facet('labels');
       expect(withheld).toHaveAccessibleName('Labels 2 hidden');
       expect(withheld).toHaveAccessibleDescription('2 selections withheld');
@@ -1288,13 +1288,13 @@ describe('the filter list through the real toolbar and table', () => {
         fireEvent.click(panel().getByRole('button', { name: 'Pin Node to quick filters' }));
       } else if (trigger === 'open key editor') {
         fireEvent.click(slot.getByRole('button', { name: 'Any of' }));
-        expect(screen.queryByRole('table')).toBeNull();
+        expect(screen.queryByRole('grid')).toBeNull();
       }
 
       settleHints();
       expect(memory.write).not.toHaveBeenCalled();
       expect(readLabel).not.toHaveBeenCalled();
-      expect(screen.queryByRole('table')).toBeNull();
+      expect(screen.queryByRole('grid')).toBeNull();
       expect(screen.queryByRole('button', { name: 'More actions for Items' })).toBeNull();
       expect(screen.queryByRole('dialog', { name: 'Filter fields' })).toBeNull();
       expect(screen.queryByText(/private-key|previously-visible|other-withdrawn-value/)).toBeNull();
@@ -1380,7 +1380,7 @@ describe('the filter list through the real toolbar and table', () => {
       expect(screen.queryByRole('dialog', { name: 'Labels details' })).toBeNull();
       expect(screen.queryByRole('group', { name: 'Search and filter Items' })).toBeNull();
       expect(screen.queryByText(/restricted-key|previously-visible|surviving/)).toBeNull();
-      expect(screen.queryByRole('table')).toBeNull();
+      expect(screen.queryByRole('grid')).toBeNull();
       expect(screen.queryByRole('button', { name: 'More actions for Items' })).toBeNull();
       expect(readLabel).not.toHaveBeenCalled();
       expect(labelKeys).not.toHaveBeenCalled();
@@ -2130,7 +2130,7 @@ describe('a stale reply: the last rows stay on screen', () => {
 
     rerender(page(stale()));
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByRole('table')).toBeVisible();
+    expect(screen.getByRole('grid')).toBeVisible();
     expect(names()).toEqual(['alpha/core']);
     expect(search()).toHaveValue('alpha');
     expect(facet('node')).toBeVisible();
@@ -2653,7 +2653,7 @@ describe('a stale reply: the last rows stay on screen', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Saved filters belong to a different data scope',
     );
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByRole('grid')).toBeNull();
     expect(screen.queryByText('zeta')).toBeNull();
   });
 });

@@ -2795,14 +2795,20 @@ it.each(['row', 'header'] as const)(
     expect(nativeActions.confirmExtensionCommand).not.toHaveBeenCalled();
     expect(nativeActions.withHostActionConnectionReady).not.toHaveBeenCalled();
     expect(connectionReads()).toBe(beforeConnections);
-    expect(listRenders(baseline)).toEqual(beforeRenders);
+    // A row whose menu opens is the chosen one: it is drawn, and the one that was.
+    const drawnRows = surface === 'row' ? 2 * openings - 1 : 0;
+    expect(listRenders(baseline)).toEqual({
+      ...beforeRenders,
+      listCellRenders: beforeRenders.listCellRenders + drawnRows,
+    });
     expect(rowOf('alpha')).toBe(rows[0]);
     expect(rowOf('beta')).toBe(rows[1]);
     const rowOpenings = surface === 'row' ? openings : 0;
     expect(baseline.rowMenuCalls).toBe(rowOpenings);
     expect(rowOutlet).toHaveBeenCalledTimes(rowOpenings);
     expect(rowLabel).toHaveBeenCalledTimes(rowOpenings);
-    expect(readRow).toHaveBeenCalledTimes(rowOpenings);
+    // Once for the menu, and once for the row that is then the chosen one.
+    expect(readRow).toHaveBeenCalledTimes(2 * rowOpenings);
   },
 );
 

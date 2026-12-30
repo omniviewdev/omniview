@@ -141,7 +141,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const rows = (): HTMLElement[] => within(screen.getByRole('table')).getAllByRole('row').slice(1);
+const rows = (): HTMLElement[] => within(screen.getByRole('grid')).getAllByRole('row').slice(1);
 const cellsOf = (row: HTMLElement): HTMLElement[] => within(row).getAllByRole('cell');
 const footer = (container: HTMLElement): string | undefined =>
   container.querySelector('[data-ov-part="footer"]')?.textContent;
@@ -356,7 +356,7 @@ describe('with no condition', () => {
   it('draws only the empty state: no table, no scroll region and no footer', () => {
     const { view } = mount();
     expect(empty()).toBeInTheDocument();
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.queryByRole('grid')).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Problems' })).not.toBeInTheDocument();
     expect(footer(view.container)).toBeUndefined();
   });
@@ -371,7 +371,7 @@ describe('with no condition', () => {
     act(() => {
       problems.say('p', []);
     });
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.queryByRole('grid')).not.toBeInTheDocument();
     expect(screen.getByText('No problems found')).toBeInTheDocument();
   });
 });
@@ -440,7 +440,7 @@ describe('the rows', () => {
 
   it('names its columns Condition, Source, Target and Actions (that one is read and not drawn), with no Since and nothing to sort by', () => {
     mount([ERROR]);
-    const table = screen.getByRole('table');
+    const table = screen.getByRole('grid');
     expect(
       within(table)
         .getAllByRole('columnheader')
@@ -705,22 +705,25 @@ describe('opening a problem', () => {
     );
   });
 
-  it('opens the subject of a row that is clicked, with the click: the row does what its button does', () => {
+  it('opens the subject of a row that is clicked twice, with the click: the row does what its button does', () => {
     const { open } = mount([ERROR, WARNING]);
-    fireEvent.click(cellsOf(rows()[1])[0], { shiftKey: true });
+    fireEvent.click(cellsOf(rows()[1])[0]);
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.doubleClick(cellsOf(rows()[1])[0]);
     expect(open).toHaveBeenCalledTimes(1);
     expect(open).toHaveBeenCalledWith(
       { kind: 'connection', plugin: 'beta', connection: 'c-1' },
-      expect.objectContaining({ type: 'click', shiftKey: true }),
+      expect.objectContaining({ type: 'dblclick' }),
     );
   });
 
   it('is a button that a keyboard reaches with Tab and presses with Enter and with Space', async () => {
     const { open, user } = mount([ERROR]);
-    // The search field and the table's own scroll region are the first stops; rows are not stops, so the row's action is the button.
+    // The search field, the table's own scroll region and its row are the first stops, and an arrow goes from the row to its action.
     await user.tab();
     await user.tab();
     await user.tab();
+    await user.keyboard('{ArrowRight}');
     const button = screen.getByRole('button', { name: 'Open Alpha Cloud' });
     expect(button).toHaveFocus();
     await user.keyboard('{Enter}');
@@ -735,7 +738,7 @@ describe('opening a problem', () => {
 
   it('is reached in every row, the one that cannot be opened as well: it is there and says why', async () => {
     mount([INFO, ERROR, WARNING]);
-    const buttons = screen.getByRole('table').querySelectorAll<HTMLElement>('tbody button');
+    const buttons = screen.getByRole('grid').querySelectorAll<HTMLElement>('tbody button');
     act(() => {
       buttons[0]?.focus();
     });
@@ -751,7 +754,7 @@ describe('opening a problem', () => {
     expect(button).toHaveAttribute('aria-disabled', 'true');
     expect(button).toHaveAccessibleDescription('This problem has no page of its own');
     fireEvent.click(button);
-    fireEvent.click(cellsOf(rows()[0])[0]);
+    fireEvent.doubleClick(cellsOf(rows()[0])[0]);
     expect(open).not.toHaveBeenCalled();
   });
 
@@ -768,7 +771,7 @@ describe('opening a problem', () => {
     const { give } = mount([ERROR], first);
     give(second);
     fireEvent.click(screen.getByRole('button', { name: 'Open Alpha Cloud' }));
-    fireEvent.click(cellsOf(rows()[0])[0]);
+    fireEvent.doubleClick(cellsOf(rows()[0])[0]);
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledTimes(2);
   });
@@ -1003,7 +1006,7 @@ describe('a row that stands for the problems of one owner', () => {
     expect(footer(view.container)).toContain('4 problems');
 
     await user.click(row.querySelector('[data-ov-toggle]')!);
-    await user.click(screen.getByText('web \u00b7 3 Widgets'));
+    await user.dblClick(screen.getByText('web \u00b7 3 Widgets'));
     fireEvent.keyDown(row, { key: 'ArrowRight' });
     expect(problems.toggled).toEqual(['g1', 'g1', 'g1']);
   });

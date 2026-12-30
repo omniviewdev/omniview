@@ -162,7 +162,7 @@ describe('a range of rows', () => {
     expect(checked()).toEqual(['alpha', 'delta']);
   });
 
-  it('is taken by a Shift press beside the box, which opens nothing; a Shift press on the row still opens it', () => {
+  it('is taken by a Shift press beside the box and one on the row, which open nothing', () => {
     const opened = vi.fn();
     render(<Harness onRowActivate={opened} />);
     fireEvent.click(box('alpha'));
@@ -170,7 +170,8 @@ describe('a range of rows', () => {
     expect(checked()).toEqual(['alpha', 'bravo', 'charlie']);
     expect(opened).not.toHaveBeenCalled();
     shiftClick(screen.getByRole('link', { name: 'delta' }).closest('td')!);
-    expect(opened).toHaveBeenCalledOnce();
+    expect(opened).not.toHaveBeenCalled();
+    expect(checked()).toEqual(['alpha', 'bravo', 'charlie', 'delta']);
   });
 
   it('grows and shrinks with Shift and an arrow, and the focus goes along', async () => {

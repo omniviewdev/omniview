@@ -91,7 +91,7 @@ afterEach(() => {
   VIEWPORT.width = 1117;
 });
 
-const bodyRows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1);
+const bodyRows = () => within(screen.getByRole('grid')).getAllByRole('row').slice(1);
 const names = () => bodyRows().map((row) => within(row).getAllByRole('cell')[0]?.textContent);
 const bodyRow = (index: number): HTMLElement => defined(bodyRows()[index], `row ${index}`);
 const cellOf = (row: HTMLElement, index: number): HTMLElement =>
@@ -104,7 +104,7 @@ describe('structure', () => {
     expect(region.getAttribute('tabindex')).toBe('0');
     // The one Tab stop of the table scrolls by keyboard and draws no ring around the whole table (base.css, the scroll-region contract).
     expect(region.hasAttribute('data-ov-scroll-region')).toBe(true);
-    const table = within(region).getByRole('table');
+    const table = within(region).getByRole('grid');
     expect(table.tagName).toBe('TABLE');
     expect(
       within(table)
@@ -117,7 +117,7 @@ describe('structure', () => {
 
   it('says how many rows there are and which one each mounted row is (the window is not the table)', () => {
     render(<DataTable label="Items" rows={items(5000)} getRowKey={getRowKey} columns={columns} />);
-    const table = screen.getByRole('table');
+    const table = screen.getByRole('grid');
     expect(table.getAttribute('aria-rowcount')).toBe('5001');
     const rows = within(table).getAllByRole('row');
     expect(rows[0]?.getAttribute('aria-rowindex')).toBe('1');
@@ -137,10 +137,13 @@ describe('structure', () => {
     expect(bodyRows()).toHaveLength(0);
   });
 
-  it('makes no row a Tab stop: rows, cells and headers carry no tabindex (15 L2)', () => {
+  it('makes one row the Tab stop, and no cell or header', async () => {
     render(<DataTable label="Items" rows={items(30)} getRowKey={getRowKey} columns={columns} />);
-    // Inside the region (itself the one Tab stop that scrolls by keyboard) nothing carries a tabindex.
-    expect([...screen.getByRole('region').querySelectorAll('[tabindex]')]).toEqual([]);
+    const region = screen.getByRole('region');
+    await vi.waitFor(() => {
+      expect([...region.querySelectorAll('[tabindex="0"]')]).toEqual([bodyRow(0)]);
+    });
+    expect(region.querySelector(':is(td, th)[tabindex]')).toBeNull();
   });
 
   it('has no title attribute anywhere (15 L4)', () => {
@@ -439,7 +442,7 @@ describe('selection', () => {
 
   it('adds a leading column of checkboxes, each named for its row, and a header checkbox for the whole', () => {
     render(<Selecting />);
-    const table = screen.getByRole('table');
+    const table = screen.getByRole('grid');
     expect(within(table).getAllByRole('columnheader')).toHaveLength(5);
     expect(checkbox('Select item-3').checked).toBe(false);
     expect(checkbox('Select item-1').checked).toBe(true);
@@ -517,16 +520,14 @@ describe('selection that cannot be used (disabledReason)', () => {
 
   it('keeps the column and every checkbox where they are, each unavailable for the reason as its description and its tip', () => {
     const { rerender } = render(table(undefined));
-    const before = within(screen.getByRole('table')).getAllByRole('columnheader').length;
-    const widths = [...screen.getByRole('table').querySelectorAll('col')].map((col) =>
+    const before = within(screen.getByRole('grid')).getAllByRole('columnheader').length;
+    const widths = [...screen.getByRole('grid').querySelectorAll('col')].map((col) =>
       col.getAttribute('style'),
     );
     rerender(table(REASON));
-    expect(within(screen.getByRole('table')).getAllByRole('columnheader')).toHaveLength(before);
+    expect(within(screen.getByRole('grid')).getAllByRole('columnheader')).toHaveLength(before);
     expect(
-      [...screen.getByRole('table').querySelectorAll('col')].map((col) =>
-        col.getAttribute('style'),
-      ),
+      [...screen.getByRole('grid').querySelectorAll('col')].map((col) => col.getAttribute('style')),
     ).toEqual(widths);
     for (const name of ['Select item-3', 'Select item-1', 'Select all 20 rows']) {
       const checkbox = screen.getByRole('checkbox', { name });
@@ -594,7 +595,7 @@ describe('selection that cannot be used (disabledReason)', () => {
 });
 
 describe('row activation', () => {
-  it('calls back with the row for a click on a plain cell, from one handler on the body', () => {
+  it('calls back with the row for a double click on a plain cell and not for one press, from one handler on the body', () => {
     const onRowActivate = vi.fn();
     render(
       <DataTable
@@ -606,6 +607,8 @@ describe('row activation', () => {
       />,
     );
     fireEvent.click(cellOf(bodyRow(3), 1));
+    expect(onRowActivate).not.toHaveBeenCalled();
+    fireEvent.doubleClick(cellOf(bodyRow(3), 1));
     expect(onRowActivate).toHaveBeenCalledTimes(1);
     expect(onRowActivate.mock.calls[0]?.[0]).toMatchObject({ key: 'k3' });
   });
@@ -623,7 +626,7 @@ describe('row activation', () => {
         onRowActivate={onRowActivate}
       />,
     );
-    fireEvent.click(cellOf(bodyRow(0), 0));
+    fireEvent.doubleClick(cellOf(bodyRow(0), 0));
     expect(onRowActivate.mock.calls[0]?.[0]).toMatchObject({ key: 'k0' });
   });
 
@@ -648,25 +651,8 @@ describe('row activation', () => {
         onRowActivate={onRowActivate}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Open item-2' }));
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Open item-2' }));
     expect(onRowActivate).not.toHaveBeenCalled();
-  });
-
-  it('marks the table as activatable so a row paints under the pointer only when a click does something', () => {
-    const { rerender } = render(
-      <DataTable label="Items" rows={items(5)} getRowKey={getRowKey} columns={columns} />,
-    );
-    expect(screen.getByRole('table').hasAttribute('data-ov-activatable')).toBe(false);
-    rerender(
-      <DataTable
-        label="Items"
-        rows={items(5)}
-        getRowKey={getRowKey}
-        columns={columns}
-        onRowActivate={() => undefined}
-      />,
-    );
-    expect(screen.getByRole('table').hasAttribute('data-ov-activatable')).toBe(true);
   });
 });
 
@@ -867,7 +853,7 @@ describe('rowMenu', () => {
     expect(screen.getByRole('menuitem', { name: 'Open k3' })).toBeTruthy();
   });
 
-  it('opens from Shift+F10 on a control inside the row, and keeps rows out of the Tab order', () => {
+  it('opens from Shift+F10 on a control inside the row', () => {
     const control: Array<DataTableColumn<Item>> = [
       {
         id: 'go',
@@ -878,7 +864,6 @@ describe('rowMenu', () => {
       },
     ];
     render(withMenu(10, control));
-    expect(bodyRow(2).hasAttribute('tabindex')).toBe(false);
     fireEvent.keyDown(screen.getByRole('button', { name: 'Go item-2' }), {
       key: 'F10',
       shiftKey: true,

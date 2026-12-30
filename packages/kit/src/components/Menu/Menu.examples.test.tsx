@@ -143,7 +143,7 @@ describe.each([
 ] as const)('$name table', ({ name, rows, disabled }) => {
   it('mounts one stateless trigger per visible row and resolves the clicked row', () => {
     const { container } = renderExample(name);
-    expect(screen.getByRole('table').getAttribute('aria-rowcount')).toBe(String(rows + 1));
+    expect(screen.getByRole('grid').getAttribute('aria-rowcount')).toBe(String(rows + 1));
     const mounted = container.querySelectorAll('tbody > tr:not([aria-hidden])');
     const triggers = screen.getAllByRole('button', { name: /^Actions for worker-/ });
     expect(triggers).toHaveLength(mounted.length);

@@ -124,7 +124,7 @@ const firstRowCells = () =>
     .getAllByRole('cell')
     .map((cell) => cell.textContent);
 const widths = () =>
-  [...screen.getByRole('table').querySelectorAll('col')].map((col) =>
+  [...screen.getByRole('grid').querySelectorAll('col')].map((col) =>
     Number(/--_width:\s*(\d+)px/.exec(col.getAttribute('style') ?? '')?.[1]),
   );
 const table = (
@@ -167,7 +167,7 @@ describe('which columns are drawn', () => {
     render(table({ order: ALL, hidden: ['owner', 'count', 'zone'] }));
     expect(headers()).toEqual(['Name', 'Group', 'Note', 'Actions']);
     expect(firstRowCells()).toEqual(['item-0', 'group-0', 'ok', 'Open item-0']);
-    expect(screen.getByRole('table').querySelectorAll('col')).toHaveLength(4);
+    expect(screen.getByRole('grid').querySelectorAll('col')).toHaveLength(4);
   });
 
   it('follow the order of the layout, the identity first and the commands last whatever it says', () => {
@@ -217,7 +217,7 @@ describe('which columns are drawn', () => {
     expect(
       within(firstRow()).getAllByRole('cell')[0]?.querySelector('input[type="checkbox"]'),
     ).not.toBeNull();
-    expect(screen.getByRole('table').querySelectorAll('col')).toHaveLength(6);
+    expect(screen.getByRole('grid').querySelectorAll('col')).toHaveLength(6);
   });
 
   it('show a column the person showed, a default-hidden one included', () => {

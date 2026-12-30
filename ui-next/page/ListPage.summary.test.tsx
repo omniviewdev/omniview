@@ -173,7 +173,7 @@ describe('the summary of a list', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Items' })).toBeInTheDocument();
     expect(screen.getByRole('searchbox', { name: 'Search Items' })).toBeInTheDocument();
-    expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(ITEMS.length + 1);
+    expect(within(screen.getByRole('grid')).getAllByRole('row')).toHaveLength(ITEMS.length + 1);
     expect(container.querySelector('[data-ov-part="footer"]')?.textContent).toContain('3');
     expect(
       vi

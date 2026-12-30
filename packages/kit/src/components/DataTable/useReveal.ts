@@ -1,7 +1,7 @@
 // Brings a row into view from outside the table (`DataTableHandle.reveal`).
 import { useImperativeHandle, useLayoutEffect, useRef, type Ref, type RefObject } from 'react';
 import type { DataTableHandle } from './types';
-import type { NestKeys } from './useNestView';
+import type { RowKeys } from './useNestView';
 import { bringIntoView, controlsOf, rowAt } from './useRowArrows';
 
 /** Whether the box of `element` is inside the view of everything that clips it, to the pixel. */
@@ -35,7 +35,7 @@ export function useReveal(
   probeRef: RefObject<HTMLElement | null>,
   rows: ReadonlyArray<{ readonly id: string }>,
   rowHeight: number,
-  nest: RefObject<NestKeys | undefined>,
+  nest: RefObject<RowKeys | undefined>,
 ): void {
   // The row of a flat table that takes the focus once the window has followed the scroll. A nested table keeps this itself.
   const wanted = useRef<string | undefined>(undefined);

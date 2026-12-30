@@ -110,8 +110,10 @@ export function WorkspaceSample() {
               rows={resources}
               getRowKey={resourceKey}
               columns={columns}
-              onRowActivate={({ role }) => {
-                setSelectedRole(role);
+              onRowFocus={(row) => {
+                if (row !== undefined) {
+                  setSelectedRole(row.role);
+                }
               }}
               selection={{
                 selected,

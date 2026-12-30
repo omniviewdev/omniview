@@ -70,7 +70,7 @@ describe('ThemeGallery', () => {
         expect.arrayContaining(['true', 'false']),
       );
       const table = within(
-        within(preview.getByRole('region', { name: 'Example resources' })).getByRole('table'),
+        within(preview.getByRole('region', { name: 'Example resources' })).getByRole('grid'),
       );
       const statuses = table
         .getAllByRole('row')

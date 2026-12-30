@@ -345,6 +345,13 @@ export function CredentialsList({ snapshot, store, memory, commands }: ListProps
         onRowActivate={(row) => {
           store.select(row.key);
         }}
+        onRowFocus={(row) => {
+          // What is shown beside the list follows the choice; a choice alone opens nothing.
+          const shown = snapshot.selected?.key;
+          if (row !== undefined && shown !== undefined && row.key !== shown) {
+            store.select(row.key);
+          }
+        }}
       />
     </ChoiceContext>
   );

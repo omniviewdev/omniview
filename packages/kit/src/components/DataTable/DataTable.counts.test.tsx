@@ -191,7 +191,7 @@ it('reads only replaced immutable keys and keeps the current sorted record as th
   const next = rows.slice();
   next[1499] = changed;
   view.rerender(draw(next));
-  fireEvent.click(view.getByText('aaa-new'));
+  fireEvent.doubleClick(view.getByText('aaa-new'));
   expect(activate.mock.calls[0]?.[0]).toBe(changed);
   expect(key).toHaveBeenCalledTimes(1);
   view.rerender(draw([]));
@@ -415,7 +415,7 @@ describe('renders', () => {
     expect(table.commits()).toBe(0);
   });
 
-  it('reports row focus only on interaction, without rendering the table or building a new window', () => {
+  it('reports row focus only on interaction, and draws the row that is then chosen alone', () => {
     const rows = jobs(128);
     const onRowFocus = vi.fn<NonNullable<RowFocus>>();
     const table = setup(rows, onRowFocus);
@@ -436,8 +436,8 @@ describe('renders', () => {
       table.view.getByRole('checkbox', { name: `Select ${row.name}` }).focus();
     });
     expect(onRowFocus).toHaveBeenCalledExactlyOnceWith(row, row.key);
-    expect(table.commits()).toBe(0);
-    expect(cellCalls).toBe(0);
+    expect(table.commits()).toBe(1);
+    expect(cellCalls).toBe(1);
   });
 
   it('a click on a checkbox renders at most two rows in one commit (MNR-T4)', () => {

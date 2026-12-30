@@ -65,7 +65,7 @@ const page = (over: Partial<ListSource<Item>> = {}, def: ListPageDefinition<Item
 );
 
 const rowNames = () =>
-  within(screen.getByRole('table'))
+  within(screen.getByRole('grid'))
     .getAllByRole('row')
     .slice(1)
     .map((row) => within(row).getAllByRole('cell')[0]?.textContent);
@@ -116,10 +116,10 @@ describe('ListPage: the composition', () => {
     expect(footer(container)).toBe('5 Items');
   });
 
-  it('tells a page which row was clicked, for a page that shows it beside the list, and draws nothing of its own for it', () => {
+  it('tells a page which row was opened, for a page that shows it beside the list, and draws nothing of its own for it', () => {
     const activated = vi.fn();
     render(<ListPage definition={definition} source={source()} onRowActivate={activated} />);
-    fireEvent.click(within(screen.getByRole('table')).getByText('beta-one'));
+    fireEvent.doubleClick(within(screen.getByRole('grid')).getByText('beta-one'));
     expect(activated).toHaveBeenCalledTimes(1);
     expect(activated.mock.calls[0]).toEqual([ITEMS[2]]);
     expect(rowNames()).toEqual(['alpha-one', 'alpha-two', 'beta-one', 'beta-two', 'gamma']);
@@ -212,7 +212,7 @@ describe('ListPage: the search (applied 500 ms after the last key)', () => {
     const { container } = render(page());
     await user.type(screen.getByRole('searchbox', { name: 'Search Items' }), 'zzz{Enter}');
     expect(screen.getByText('No Items match')).toBeInTheDocument();
-    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(screen.getByRole('grid')).toBeInTheDocument();
     expect(footer(container)).toBe('0 of 5 Items');
   });
 });

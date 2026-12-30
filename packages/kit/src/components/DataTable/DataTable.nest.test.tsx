@@ -153,7 +153,7 @@ describe('a nested table', () => {
     expect(changes).toHaveBeenLastCalledWith(['repo-b']);
     expect(activate).not.toHaveBeenCalled();
     expect(names()).toEqual(['repo-b', 'flow-2', 'flow-1', 'repo-a']);
-    fireEvent.click(rowOf('flow-1').cells[0]!);
+    fireEvent.doubleClick(rowOf('flow-1').cells[0]!);
     expect(activate).toHaveBeenCalledWith({ id: 'flow-1' }, expect.anything());
   });
 

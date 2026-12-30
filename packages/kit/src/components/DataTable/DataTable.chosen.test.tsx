@@ -58,8 +58,8 @@ describe('a chosen cell', () => {
 
   it('is a cell of a table, not a selected one, with its control as it was', () => {
     render(table('payments production'));
-    expect(screen.getByRole('table')).not.toBeNull();
-    expect(document.querySelector('[aria-selected]')).toBeNull();
+    expect(screen.getByRole('grid')).not.toBeNull();
+    expect(document.querySelector('[aria-selected="true"]')).toBeNull();
     expect(
       screen.getByRole('button', { name: 'payments production' }).getAttribute('aria-current'),
     ).toBeNull();

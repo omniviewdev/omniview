@@ -207,7 +207,7 @@ describe('when the activity service cannot be observed', () => {
     expect(
       screen.queryByText('Operations you start and background work from plugins appear here.'),
     ).not.toBeInTheDocument();
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.queryByRole('grid')).not.toBeInTheDocument();
   });
 
   it('is not an alert while the service can be observed: the empty state is a status', () => {

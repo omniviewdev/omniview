@@ -256,19 +256,19 @@ describe('DataView, the rows', () => {
   it('names its one scroll region by the collection: the table is that region', () => {
     render(view());
     const region = screen.getByRole('region', { name: 'Items' });
-    expect(within(region).getByRole('table')).toBeTruthy();
+    expect(within(region).getByRole('grid')).toBeTruthy();
     expect(screen.getAllByRole('region')).toHaveLength(1);
   });
 
   it('draws the rows it is given, with the columns it is given', () => {
     render(view());
     expect(
-      within(screen.getByRole('table'))
+      within(screen.getByRole('grid'))
         .getAllByRole('columnheader')
         .map((header) => header.textContent),
     ).toEqual(['Name', 'Status']);
     expect(
-      within(screen.getByRole('table'))
+      within(screen.getByRole('grid'))
         .getAllByRole('row')
         .slice(1)
         .map((row) => within(row).getAllByRole('cell')[0]?.textContent),
@@ -309,7 +309,7 @@ describe('DataView, the rows', () => {
           ? 'true'
           : 'false'),
     ).toBe('true');
-    fireEvent.click(screen.getByText('orders-api'));
+    fireEvent.doubleClick(screen.getByText('orders-api'));
     expect(onRowActivate).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[role="region"]')?.getAttribute('style')).toContain(
       '--_max-height: 320px',
@@ -428,11 +428,11 @@ describe('DataView, empty and filtered-empty (design 13 ES1, ES2, E9)', () => {
       }),
     );
     expect(
-      within(screen.getByRole('table'))
+      within(screen.getByRole('grid'))
         .getAllByRole('columnheader')
         .map((header) => header.textContent),
     ).toEqual(['Name', 'Status']);
-    expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(1);
+    expect(within(screen.getByRole('grid')).getAllByRole('row')).toHaveLength(1);
     expect(screen.getByText('No Items')).toBeTruthy();
     expect(screen.getByText('0 items')).toBeTruthy();
   });
@@ -446,7 +446,7 @@ describe('DataView, empty and filtered-empty (design 13 ES1, ES2, E9)', () => {
     );
     expect(screen.getByText('No Items match')).toBeTruthy();
     expect(screen.getByText('0 of 24 items')).toBeTruthy();
-    expect(within(screen.getByRole('table')).getAllByRole('columnheader')).toHaveLength(2);
+    expect(within(screen.getByRole('grid')).getAllByRole('columnheader')).toHaveLength(2);
   });
 
   it('draws no Clear filters of its own: the toolbar supplies the one (E9)', () => {
@@ -489,7 +489,7 @@ describe('DataView, empty and filtered-empty (design 13 ES1, ES2, E9)', () => {
         name: 'Open settings',
       }),
     ).toBeTruthy();
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByRole('grid')).toBeNull();
   });
 
   it('says what a form action says: a command that cannot run stays in the Tab order with its reason and is not called, and a busy one says so', () => {
@@ -548,7 +548,7 @@ describe('DataView, empty and filtered-empty (design 13 ES1, ES2, E9)', () => {
   it('keeps the table as the one named region of the view', () => {
     render(view({ state: { kind: 'no-match' } }));
     expect(screen.getAllByRole('region')).toHaveLength(1);
-    expect(screen.getByRole('region', { name: 'Items' }).contains(screen.getByRole('table'))).toBe(
+    expect(screen.getByRole('region', { name: 'Items' }).contains(screen.getByRole('grid'))).toBe(
       true,
     );
   });
@@ -791,7 +791,7 @@ describe('DataView, the filters in force', () => {
         takeAll();
         expect(screen.queryByRole('group', { name: 'Applied filters' })).toBeNull();
         expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Items' }));
-        expect(document.activeElement?.contains(screen.getByRole('table'))).toBe(true);
+        expect(document.activeElement?.contains(screen.getByRole('grid'))).toBe(true);
       });
 
       it('moves to the table region from the clear command', () => {
@@ -866,7 +866,7 @@ describe('DataView, a failure with no rows (design 15 5.8, 17 K18)', () => {
     const alert = screen.getByRole('alert');
     expect(within(alert).getByText("Couldn't load Items")).toBeTruthy();
     expect(within(alert).getByText('The server did not answer.')).toBeTruthy();
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByRole('grid')).toBeNull();
   });
 
   it('offers one Retry when there is a way to try again, and calls it', () => {
@@ -1011,7 +1011,7 @@ describe("DataView, cards (the mock's card view of the one collection)", () => {
   it('shows the cards under the same header, strip, toolbar and footer: the body is the one named region, and switching from the table draws the body again and nothing else', () => {
     const { container, rerender } = render(view());
     const [header, , footer] = [...root(container).children];
-    expect(screen.getByRole('table')).toBeTruthy();
+    expect(screen.getByRole('grid')).toBeTruthy();
 
     rerender(cardsView());
     expect(root(container).getAttribute('data-ov-view')).toBe('cards');
@@ -1020,7 +1020,7 @@ describe("DataView, cards (the mock's card view of the one collection)", () => {
     ).toEqual(['header', 'body', 'footer']);
     expect([...root(container).children][0]).toBe(header);
     expect([...root(container).children][2]).toBe(footer);
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByRole('grid')).toBeNull();
 
     const region = screen.getByRole('region', { name: 'Items' });
     expect(screen.getAllByRole('region')).toHaveLength(1);
@@ -1037,7 +1037,7 @@ describe("DataView, cards (the mock's card view of the one collection)", () => {
     expect(root(container).getAttribute('data-ov-view')).toBe('table');
     expect([...root(container).children][0]).toBe(header);
     expect([...root(container).children][2]).toBe(footer);
-    expect(screen.getByRole('table')).toBeTruthy();
+    expect(screen.getByRole('grid')).toBeTruthy();
   });
 
   it('has the states of the table as cards: a busy skeleton of blocks, one line for nothing to list, and the notice with its Retry and no footer', () => {

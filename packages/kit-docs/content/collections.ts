@@ -9,7 +9,7 @@ export const entries = {
       'Use fit="id" for the column that names each record and provide text for sampled widths on id and flex columns. Use lines={2} for a second metadata line.',
       'A last column with fit="fixed" and hideHeader is the row\'s commands: when the table scrolls sideways (a narrow page, a quick view beside it) it stays at the end edge and the other columns pass under it.',
       'Own sort and selection in the caller. Use sortKey to make a column sortable, and give each selection checkbox a row-specific name.',
-      'Pair onRowActivate with a Link or Button in the row. Row clicks do not add a keyboard tab stop.',
+      'A press on a row chooses it, and the arrows move the choice. Enter or a double click opens it: onRowActivate, or else the link of its name. Use onRowFocus to show the chosen row beside the table.',
       'Set pending while the first rows are on their way. The header stays as it will be and eight placeholder rows as tall as real rows fill the body after 250 ms, so nothing around the table moves when the rows arrive. A table that has rows keeps them: pending draws no placeholder over them.',
       'Use DataView when the table needs collection states, filters, and a footer. Use ListRows for short summaries that do not need sortable columns.',
     ],

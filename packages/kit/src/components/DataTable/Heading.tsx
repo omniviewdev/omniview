@@ -34,6 +34,8 @@ type HeadingProps<TRow> = {
   readonly selectReason: string | undefined;
   readonly selectReasonId: string;
   readonly current: true | undefined;
+  /** It is the chosen row of the table. */
+  readonly choice: true | undefined;
   readonly span: number;
   readonly level: number;
   readonly setSize: number;
@@ -305,6 +307,7 @@ function HeadingImpl<TRow>({
   selectReason,
   selectReasonId,
   current,
+  choice,
   span,
   level,
   setSize,
@@ -322,7 +325,7 @@ function HeadingImpl<TRow>({
       className={styles.row}
       aria-rowindex={index + 2}
       data-ov-index={index}
-      data-ov-chosen={current === true ? '' : undefined}
+      data-ov-chosen={choice ? '' : current ? 'quiet' : undefined}
       aria-current={current === true ? 'true' : undefined}
       tabIndex={-1}
       data-ov-nest=""

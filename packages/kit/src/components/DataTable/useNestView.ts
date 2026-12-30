@@ -6,7 +6,8 @@ import type { NestEntry } from './useNestRows';
 import { bringIntoView, controlsOf, focusAcross, rowAt } from './useRowArrows';
 import type { DataTableNest } from './types';
 
-export type NestKeys = {
+/** The keys of a table's rows. */
+export type RowKeys = {
   /** A key on a focused row. */
   readonly onKey: (event: KeyboardEvent, row: HTMLTableRowElement) => void;
   /** A key on the region, which holds the focus while the focused row is not mounted. */
@@ -17,6 +18,8 @@ export type NestKeys = {
   readonly entering: boolean;
   /** Focuses the row in a place, as the arrows do. */
   readonly focusRow: (index: number) => void;
+  /** Gives the focus to the region, and scrolls nothing. */
+  readonly park: () => void;
 };
 
 /** The input a heading draws in the place of its name. */
@@ -145,6 +148,7 @@ export function useNestView<TRow>(
     order,
     nest,
     activatable,
+    opens,
     ticks,
   }: {
     readonly rowHeight: number;
@@ -152,11 +156,13 @@ export function useNestView<TRow>(
     readonly order: string;
     readonly nest: DataTableNest<TRow> | undefined;
     readonly activatable: boolean;
+    /** The row's name opens something. */
+    readonly opens: (row: Element) => boolean;
     /** Space ticks a row (`useRowRange`) and is not Enter. */
     readonly ticks: boolean;
   },
-): { readonly keysRef: RefObject<NestKeys | undefined>; readonly scrollTopRef: RefObject<number> } {
-  const keysRef = useRef<NestKeys | undefined>(undefined);
+): { readonly keysRef: RefObject<RowKeys | undefined>; readonly scrollTopRef: RefObject<number> } {
+  const keysRef = useRef<RowKeys | undefined>(undefined);
   // Read from the scroll event: after a commit the region may already have been cut to a shorter list.
   const scrollTopRef = useRef(0);
   const last = useRef<
@@ -474,7 +480,7 @@ export function useNestView<TRow>(
             return false;
           }
 
-          if (activatable) {
+          if (activatable || opens(row)) {
             entering.current = true;
             row.click();
             entering.current = false;
@@ -521,6 +527,7 @@ export function useNestView<TRow>(
         return entering.current;
       },
       focusRow: goTo,
+      park,
     };
   });
 

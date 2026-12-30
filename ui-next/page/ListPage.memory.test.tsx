@@ -94,7 +94,7 @@ const page = (memory?: PageMemory, over: Partial<ListSource<Item>> = {}) => (
 );
 
 const rowNames = () =>
-  within(screen.getByRole('table'))
+  within(screen.getByRole('grid'))
     .getAllByRole('row')
     .slice(1)
     .map((row) => within(row).getAllByRole('cell')[0]?.textContent);
@@ -267,7 +267,7 @@ describe('ListPage: what it keeps of where the table is scrolled', () => {
     scrollTo(120);
     expect(kept.writes).toEqual([]);
     fireEvent.pointerDown(
-      within(screen.getByRole('table')).getAllByRole('cell')[0] ?? document.body,
+      within(screen.getByRole('grid')).getAllByRole('cell')[0] ?? document.body,
     );
     expect(kept.writes).toEqual([{ scroll: { top: 120, left: 0 } }]);
     settle(2 * SCROLL_SETTLE_MS);
@@ -390,7 +390,7 @@ describe('ListPage: what it keeps of where the table is scrolled', () => {
 
     it('are a table like any other: the position the page was left at is put back as it opens, not once the list is readable', () => {
       render(stale(memoryOf({ scroll: { top: 120, left: 0 } }).memory, 'stale'));
-      expect(screen.getByRole('table')).toBeInTheDocument();
+      expect(screen.getByRole('grid')).toBeInTheDocument();
       expect(region().scrollTop).toBe(120);
     });
 

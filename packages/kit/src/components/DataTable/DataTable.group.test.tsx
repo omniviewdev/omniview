@@ -40,7 +40,7 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Handle>> = [
 ];
 
 const groups = () =>
-  within(screen.getByRole('table'))
+  within(screen.getByRole('grid'))
     .getAllByRole('row')
     .slice(1)
     .map((row) => row.getAttribute('data-ov-group'));

@@ -234,7 +234,7 @@ const columns = () =>
     .filter((cell) => cell.getAttribute('data-ov-kind') !== 'menu');
 const marks = () => columns().map((cell) => cell.getAttribute('aria-sort'));
 const rowNames = () =>
-  within(screen.getByRole('table'))
+  within(screen.getByRole('grid'))
     .getAllByRole('row')
     .slice(1)
     .map((row) => within(row).getAllByRole('cell')[0]?.textContent);
@@ -351,7 +351,7 @@ describe("a plugin's list through the host: the sort a person chose is the tab's
     await user.click(screen.getByRole('link', { name: 'alpha' }));
     await screen.findByRole('heading', { level: 1, name: 'alpha' });
     await user.click(screen.getByRole('button', { name: 'Back' }));
-    expect(await screen.findByRole('table')).toBeInTheDocument();
+    expect(await screen.findByRole('grid')).toBeInTheDocument();
     expect(marks()).toEqual(['none', 'descending']);
     expect(rowNames()).toEqual(['alpha', 'beta', 'gamma']);
   });
@@ -371,7 +371,7 @@ async function openAndBack(user: UserEvent, name: string) {
   await user.click(screen.getByRole('link', { name }));
   await screen.findByRole('heading', { level: 1, name });
   await user.click(screen.getByRole('button', { name: 'Back' }));
-  expect(await screen.findByRole('table')).toBeInTheDocument();
+  expect(await screen.findByRole('grid')).toBeInTheDocument();
 }
 
 describe("a plugin's list through the host: what the person chose comes back with Back and Forward, as the list was left (H7)", () => {
@@ -412,7 +412,7 @@ describe("a plugin's list through the host: what the person chose comes back wit
     await screen.findByRole('heading', { level: 1, name: 'alpha' });
     // The detail page kept nothing: it is drawn as any page is, and Back gives the list as it was left once more.
     await user.click(screen.getByRole('button', { name: 'Back' }));
-    expect(await screen.findByRole('table')).toBeInTheDocument();
+    expect(await screen.findByRole('grid')).toBeInTheDocument();
     asLeft();
   });
 
@@ -429,7 +429,7 @@ describe("a plugin's list through the host: what the person chose comes back wit
         name: 'Widgets',
       }),
     );
-    expect(await screen.findByRole('table')).toBeInTheDocument();
+    expect(await screen.findByRole('grid')).toBeInTheDocument();
     expect(marks()).toEqual(['none', 'ascending']);
     expect(field()).toHaveValue('a');
     expect(rowNames()).toEqual(['gamma', 'beta', 'alpha']);
@@ -438,7 +438,7 @@ describe("a plugin's list through the host: what the person chose comes back wit
     await user.click(screen.getByRole('button', { name: 'Back' }));
     await screen.findByRole('heading', { level: 1, name: 'alpha' });
     await user.click(screen.getByRole('button', { name: 'Back' }));
-    expect(await screen.findByRole('table')).toBeInTheDocument();
+    expect(await screen.findByRole('grid')).toBeInTheDocument();
     expect(region().scrollTop).toBe(120);
     expect(rowNames()).toEqual(['gamma', 'beta', 'alpha']);
   });

@@ -54,6 +54,8 @@ type BodyProps<TRow> = {
   readonly placeholder: boolean;
   readonly placeholderRows: number | undefined;
   readonly current: string | undefined;
+  /** The key of the chosen row. */
+  readonly choice: string | undefined;
   /** The lines of a nested table, those of `rows`, with what each says of its place. */
   readonly nest: ReadonlyArray<NestEntry<TRow>> | undefined;
   /** The column that draws a nested table's chevron and indent; -1 in a flat one. */
@@ -66,8 +68,9 @@ type BodyProps<TRow> = {
   /** The key of the heading that holds a name field: it stays mounted. */
   readonly editing: string | undefined;
   readonly onEditing: (key: string | undefined) => void;
-  /** The table's one click handler. */
+  /** The table's one click handler, and the one of a double click. */
   readonly onClick: MouseEventHandler<HTMLTableSectionElement>;
+  readonly onDoubleClick: MouseEventHandler<HTMLTableSectionElement>;
 };
 
 /**
@@ -94,6 +97,7 @@ export function TableBody<TRow>({
   placeholder,
   placeholderRows = PLACEHOLDER_ROWS,
   current,
+  choice,
   nest,
   name,
   identity,
@@ -102,6 +106,7 @@ export function TableBody<TRow>({
   editing,
   onEditing,
   onClick,
+  onDoubleClick,
 }: BodyProps<TRow>) {
   const first = items?.[0];
   const last = items?.at(-1);
@@ -148,7 +153,9 @@ export function TableBody<TRow>({
 
   const isChosen = (index: number) => {
     const id = rows[index]?.id;
-    return id !== undefined && (id === current || selection?.selected.has(id) === true);
+    return (
+      id !== undefined && id !== choice && (id === current || selection?.selected.has(id) === true)
+    );
   };
 
   const joinsOf = (index: number): Joins => {
@@ -207,6 +214,7 @@ export function TableBody<TRow>({
           selectReason={reason}
           selectReasonId={reasonId}
           current={row.id === current ? true : undefined}
+          choice={row.id === choice ? true : undefined}
           span={span}
           level={line.level}
           setSize={line.setSize}
@@ -233,6 +241,7 @@ export function TableBody<TRow>({
         index={index}
         selected={selection === undefined ? undefined : selection.selected.has(row.id)}
         current={row.id === current ? true : undefined}
+        choice={row.id === choice ? true : undefined}
         selectLabel={
           selection === undefined
             ? ''
@@ -279,7 +288,7 @@ export function TableBody<TRow>({
   }
 
   return (
-    <tbody onClick={onClick}>
+    <tbody onClick={onClick} onDoubleClick={onDoubleClick}>
       {before > 0 ? <Spacer height={before} span={span} /> : null}
       {mounted}
       {after > 0 ? <Spacer height={after} span={span} /> : null}

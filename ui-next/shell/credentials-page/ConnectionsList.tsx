@@ -202,6 +202,12 @@ export function ConnectionsList({
         onRowActivate={(row) => {
           onSelect(row.key);
         }}
+        onRowFocus={(row) => {
+          // What is shown beside the list follows the choice; a choice alone opens nothing.
+          if (row !== undefined && selected !== undefined && row.key !== selected) {
+            onSelect(row.key);
+          }
+        }}
       />
     </ChoiceContext>
   );

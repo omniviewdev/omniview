@@ -1,5 +1,5 @@
 import { useLayoutEffect, type RefObject } from 'react';
-import type { NestKeys } from './useNestView';
+import type { RowKeys } from './useNestView';
 
 // The arrows move between the controls of a table's rows: along a row, to the same place in the next one, and to the ends of a row. The table holds whatever its cells draw (a plugin's link, a button), so this works on the elements of the
 // body, as the roving group does on the elements it holds.
@@ -37,7 +37,7 @@ export const controlsOf = (row: Element | null): HTMLElement[] =>
 
 export function useRowArrows(
   regionRef: RefObject<HTMLElement | null>,
-  nest: RefObject<NestKeys | undefined>,
+  keys: () => RowKeys | undefined,
 ): void {
   useLayoutEffect(() => {
     const region = regionRef.current!;
@@ -45,20 +45,20 @@ export function useRowArrows(
       const target = event.target as HTMLElement;
       const chord =
         event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
-      // The region holds the focus while the focused row of a nested table is not mounted.
+      // The region holds the focus while the focused row is not mounted, and where a page gave it to the list.
       if (target === region) {
         // Shift with Tab leaves as it always does.
         if (!chord) {
-          nest.current?.onRegionKey(event);
+          keys()?.onRegionKey(event);
         }
 
         return;
       }
 
-      // A row of a nested table is focused itself, and has a tree's keys (`useNestView`).
-      if (target.hasAttribute('data-ov-nest') && target.tagName === 'TR') {
+      // A row that is focused itself has keys of its own.
+      if (target.tagName === 'TR' && target.hasAttribute('data-ov-index')) {
         if (!chord) {
-          nest.current?.onKey(event, target as HTMLTableRowElement);
+          keys()?.onKey(event, target as HTMLTableRowElement);
         }
 
         return;
@@ -113,8 +113,11 @@ export function useRowArrows(
         }
 
         next = own[to];
-        // Left on a control of a nested row is the row.
-        if (event.key === 'ArrowLeft' && cell!.parentElement!.hasAttribute('data-ov-nest')) {
+        // Left on a control of a nested row, and on the first of a flat one, is the row.
+        if (
+          event.key === 'ArrowLeft' &&
+          (at === 0 || cell!.parentElement!.hasAttribute('data-ov-nest'))
+        ) {
           next = cell!.parentElement!;
         }
       }
@@ -142,5 +145,5 @@ export function useRowArrows(
     return () => {
       region.removeEventListener('keydown', onKey);
     };
-  }, [regionRef, nest]);
+  }, [regionRef, keys]);
 }

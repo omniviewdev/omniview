@@ -58,7 +58,7 @@ async function open(initial = documentText(1), catalog = CATALOG, overrides?: st
 const row = (name: string) =>
   screen.getByRole('row', { name: new RegExp(`^${name}(?:$| |Not saved)`, 'u') });
 const choose = (name: string) => {
-  fireEvent.click(row(name));
+  fireEvent.doubleClick(row(name));
 };
 const press = (name: string) => {
   fireEvent.click(screen.getByRole('button', { name }));
@@ -557,7 +557,7 @@ describe('the Resource Visuals page', () => {
         style: { tone: 'red' },
       }),
     );
-    fireEvent.click(screen.getByRole('row', { name: /^rover, Wheel, Door/u }));
+    fireEvent.doubleClick(screen.getByRole('row', { name: /^rover, Wheel, Door/u }));
     press('Override');
     fireEvent.change(screen.getByRole('textbox', { name: 'Spoken as' }), {
       target: { value: 'Typed' },

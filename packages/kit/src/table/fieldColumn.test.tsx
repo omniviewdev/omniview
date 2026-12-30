@@ -355,7 +355,7 @@ describe('in a table', () => {
           rowsAreImmutable
         />,
       );
-      const keys = within(screen.getByRole('table'))
+      const keys = within(screen.getByRole('grid'))
         .getAllByRole('row')
         .slice(1)
         .map((row) => within(row).getAllByRole('cell')[0]?.textContent);
