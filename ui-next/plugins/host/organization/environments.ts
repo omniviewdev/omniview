@@ -1,5 +1,5 @@
 import type { EnvironmentSource, OrganizationStore } from '../../../shell/organization/contracts';
-import type { Environment, SaidCard } from '../../../shell/organization/types';
+import type { Environment, SaidCard, SaidRow } from '../../../shell/organization/types';
 import { tellAll } from '../../../listen';
 
 type Followed = {
@@ -11,7 +11,7 @@ type Followed = {
   readonly stop: () => void;
 };
 
-const same = (a: Environment | undefined, b: Environment | undefined): boolean =>
+export const sameEnvironment = (a: Environment | undefined, b: Environment | undefined): boolean =>
   a?.word === b?.word && a?.production === b?.production && a?.doubt === b?.doubt;
 
 /** What is said where nobody can read whether a connection is marked: as Home says it of a word that is not there. */
@@ -19,19 +19,28 @@ const UNKNOWN: Environment = { word: 'Not known here', production: undefined, do
 /** How long an answer may take before the connection is one of which nothing is known. */
 const PATIENCE_MS = 1000;
 
+/** The environment as a card and a row of Home say it of a connection. */
+export function environmentOf({
+  word,
+  production,
+  doubt,
+  unread,
+}: Pick<SaidRow, 'word' | 'production' | 'doubt' | 'unread'>): Environment | undefined {
+  return word === undefined
+    ? unread === true
+      ? UNKNOWN
+      : undefined
+    : { word, production, doubt: unread === true ? 'unread' : doubt };
+}
+
 function read({ card, failed }: Followed): Environment | undefined {
   if (card === undefined) {
     return failed ? UNKNOWN : undefined;
   }
 
   if (card.kept === true) {
-    const { word, production, doubt, unread } = card.says ?? { unread: true };
-    const old = failed || unread === true;
-    return word === undefined
-      ? old
-        ? UNKNOWN
-        : undefined
-      : { word, production, doubt: old ? 'unread' : doubt };
+    const says = card.says ?? { unread: true };
+    return environmentOf(failed ? { ...says, unread: true } : says);
   }
 
   const { environment } = card;
@@ -74,7 +83,7 @@ export function createEnvironments(
           made.card = card ?? made.card;
           made.failed = card === undefined;
           const next = read(made);
-          if (followed.get(id) === made && !same(made.said, next)) {
+          if (followed.get(id) === made && !sameEnvironment(made.said, next)) {
             made.said = next;
             tellAll(made.listeners);
           }

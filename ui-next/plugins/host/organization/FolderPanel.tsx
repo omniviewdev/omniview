@@ -12,7 +12,8 @@ import {
 } from '@omniviewdev/kit';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { clip } from '../../../shell';
-import { FOLDER_TONES, type HomeConnectionRow, type HomeFolder } from '../home/Home';
+import { FOLDER_TONES } from '../home/homeRows';
+import type { HomeConnectionRow, HomeFolder } from '../home/Home';
 import { alsoKept, folded, folderNamed, takenWords } from './folderNames';
 import type { FolderNamed, Folders } from '../../../shell/organization/contracts';
 import { whyNot } from './folders';

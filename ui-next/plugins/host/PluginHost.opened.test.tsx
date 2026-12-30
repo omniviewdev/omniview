@@ -42,6 +42,7 @@ function host(last?: string) {
       opened,
       confirm: async () => Promise.resolve(),
       putAway: async () => Promise.resolve(),
+      setLook: async () => Promise.resolve(),
       ...cardCalls(),
     },
   };
@@ -122,7 +123,9 @@ describe('opening a connection', () => {
   it('is a press on Home', async () => {
     const { api, opened } = host('south');
     const user = await mount(api);
-    await user.click(screen.getAllByRole('button', { name: /^south / })[0]);
+    await user.click(
+      within(screen.getByRole('region', { name: 'Connections' })).getByText('south'),
+    );
 
     expect(opened.mock.calls).toEqual([['acme', 'south']]);
   });

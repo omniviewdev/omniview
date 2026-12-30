@@ -35,6 +35,9 @@ export const folderCard = (over: Partial<SaidFolderCard> = {}): SaidFolderCard =
   name: set('Payments', 3),
   colour: NOT_SET,
   icon: NOT_SET,
+  note: NOT_SET,
+  owner: NOT_SET,
+  links: [],
   ...over,
 });
 

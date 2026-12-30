@@ -1,6 +1,5 @@
-import { ConfirmDialog, useMenu, type MenuItem, type PageHeaderMenuItem } from '@omniviewdev/kit';
+import { ConfirmDialog, useMenu, type MenuItem } from '@omniviewdev/kit';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { PlacementBoundary } from '../../../page/PlacementBoundary';
 import {
   clip,
   copyToClipboard,
@@ -15,15 +14,25 @@ import { type ConnectionsState } from '../../../shell/connections/types';
 import type { PluginSource } from '../../loader/pluginSource';
 import {
   Home,
-  rowOfMenu,
   type HomeAnnouncement,
   type HomeConnectionRow,
   type HomeFolder,
   type HomeProps,
 } from './Home';
-import { homeEntriesOf, homeModelOf, rowKeeper } from './homeModel';
+import {
+  appHeading,
+  folderHeading,
+  homeEntriesOf,
+  homeModelOf,
+  rowKeeper,
+  withFolds,
+} from './homeModel';
+import { headingsIn, rowOfMenu, tableRowsOf } from './homeRows';
+import type { HomePart } from './parts';
+import { useLook } from './useLook';
 import type HomeLeftOpen from '../leftopen/HomeLeftOpen';
 import type HomeResolved from '../problems/HomeResolved';
+import type { resolvedOf } from '../problems/resolved';
 import type FolderPlace from '../organization/FolderPlace';
 import type { FolderWork } from '../organization/FolderPlace';
 import { staysWords } from '../organization/folders';
@@ -50,6 +59,8 @@ const NO_CONNECTIONS = {
 /** What is drawn while the host is asked. */
 const NO_MODEL = homeModelOf([], NONE);
 
+const NO_ENTRIES: HomeProps['entries'] = [];
+
 const NOT_SAID: OrganizationState = { phase: 'unread' };
 const NO_ORGANIZATION = {
   subscribe: (): (() => void) => () => undefined,
@@ -59,11 +70,12 @@ const NO_ORGANIZATION = {
 type LateCards = {
   readonly Left?: typeof HomeLeftOpen | undefined;
   readonly Resolved?: typeof HomeResolved | undefined;
+  readonly resolvedOf?: typeof resolvedOf | undefined;
 };
 const NO_CARDS: LateCards = {};
 
 const unsubscribed = (): (() => void) => () => undefined;
-const noneLeft = (): boolean => false;
+const none = (): number => 0;
 
 const PLATFORM = platformOf(navigator);
 
@@ -82,6 +94,8 @@ type HomeContentProps = {
   readonly onOpenPlugin: HomeProps['onOpenPlugin'];
   /** Opens the registry: no plugin is installed. Absent: one is, or it is not known yet (the host's one rule, `PluginHost.tsx`). */
   readonly onAddPlugin?: HomeProps['onAddPlugin'];
+  /** Opens the registry. Absent: this window has none. */
+  readonly onBrowsePlugins?: (() => void) | undefined;
   /** Absent: the window has no list of problems. */
   readonly problems?: HomeProblems | undefined;
 };
@@ -101,6 +115,7 @@ export function HomeContent({
   empty,
   onOpenPlugin,
   onAddPlugin,
+  onBrowsePlugins,
   problems,
 }: HomeContentProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
@@ -111,13 +126,21 @@ export function HomeContent({
   const organized = useSyncExternalStore(subscribe, getSnapshot);
   const offered = useMemo(() => homeEntriesOf(entries), [entries]);
   const [keep] = useState(rowKeeper);
-  const model = useMemo(
+  const said = useMemo(
     () =>
       homeModelOf(entries, state, organized.home, keep, undefined, organized.phase !== 'unread'),
     [entries, state, organized, keep],
   );
   // The host answers from its memory, before any plugin runs: what it knows is drawn as soon as it is told, and the page is not drawn twice for it.
   const asked = organization !== undefined && organized.phase === 'asked';
+  const [look, chooseLook] = useLook(
+    said,
+    // An empty list says nothing of how a full one looks.
+    !asked && (organized.home !== undefined || state.loaded) && said.rows.size > 0,
+    organized.home,
+    organization?.setLook,
+  );
+  const model = useMemo(() => withFolds(said, look), [said, look]);
   // The host lists what the window does not hold: the window reads again, at once for each thing that the host says, and then as for an app that does not answer.
   const changed = connections?.store.changed;
   const missed = state.loaded && !state.failed && model.missed;
@@ -138,42 +161,58 @@ export function HomeContent({
   );
   // The list of what was left open is read while Home is on screen.
   const left = problems?.leftOpen;
-  const anyLeft = useSyncExternalStore(
+  const leftCount = useSyncExternalStore(
     left?.list.subscribe ?? unsubscribed,
-    left === undefined ? noneLeft : () => left.list.getSnapshot().length > 0,
+    left === undefined ? none : () => left.list.getSnapshot().length,
   );
-  // The code of the two sections comes when one of them has something to say, and together, so that the faster one does not decide which stands first. One that does not arrive leaves Home as it is, and is asked for again.
-  const [{ Left, Resolved }, setCards] = useState<LateCards>(NO_CARDS);
+  // The code of the two parts comes when one of them has something to say, and together, so that the faster one does not decide which stands first. One that does not arrive leaves Home as it is, and is asked for again.
+  const [{ Left, Resolved, resolvedOf: listOf }, setCards] = useState<LateCards>(NO_CARDS);
+  const anyLeft = leftCount > 0;
   useEffect(() => {
     if (anyLeft || some) {
       void Promise.allSettled([
         import('../leftopen/HomeLeftOpen').then(({ default: card }) => card),
-        import('../problems/HomeResolved').then(({ default: card }) => card),
-      ]).then(([left, resolved]) => {
+        Promise.all([
+          import('../problems/HomeResolved').then(({ default: card }) => card),
+          import('../problems/resolved').then(({ resolvedOf: list }) => list),
+        ]),
+      ]).then(([leftOpen, resolved]) => {
         setCards({
-          Left: left.status === 'fulfilled' ? left.value : undefined,
-          Resolved: resolved.status === 'fulfilled' ? resolved.value : undefined,
+          Left: leftOpen.status === 'fulfilled' ? leftOpen.value : undefined,
+          Resolved: resolved.status === 'fulfilled' ? resolved.value[0] : undefined,
+          resolvedOf: resolved.status === 'fulfilled' ? resolved.value[1] : undefined,
         });
       });
     }
   }, [anyLeft, some]);
-  const leftOpen = anyLeft && Left !== undefined && (
-    <PlacementBoundary key="left" placement="Home's left open" fallback={() => null}>
-      <Left {...left!} open={problems!.open} />
-    </PlacementBoundary>
+  const resolvedList = some === true && host !== undefined ? listOf?.(host) : undefined;
+  const resolvedCount = useSyncExternalStore(
+    resolvedList?.subscribe ?? unsubscribed,
+    resolvedList === undefined ? none : () => resolvedList.getSnapshot().total,
   );
-  // What was left open stands first. A card that stands keeps its place: one that comes, or comes back, goes under it.
-  const [isResolvedShown, setResolvedShown] = useState(false);
-  const [isResolvedFirst, setResolvedFirst] = useState(false);
-  const isResolvedAlone = leftOpen === false && isResolvedShown;
-  if ((leftOpen === false || !isResolvedShown) && isResolvedFirst !== isResolvedAlone) {
-    setResolvedFirst(isResolvedAlone);
-  }
-
-  const resolved = some && Resolved !== undefined && (
-    <Resolved key="resolved" problems={problems!} onShown={setResolvedShown} />
-  );
-  const [said, setSaid] = useState<HomeAnnouncement | undefined>(undefined);
+  const late = [
+    ...(anyLeft && Left !== undefined
+      ? [
+          {
+            id: 'host/left-open',
+            title: 'Left open',
+            count: leftCount,
+            body: <Left {...left!} open={problems!.open} />,
+          } satisfies HomePart,
+        ]
+      : []),
+    ...(resolvedCount > 0 && Resolved !== undefined
+      ? [
+          {
+            id: 'host/resolved',
+            title: 'Resolved',
+            count: resolvedCount,
+            body: <Resolved problems={problems!} />,
+          } satisfies HomePart,
+        ]
+      : []),
+  ];
+  const [told, setTold] = useState<HomeAnnouncement | undefined>(undefined);
 
   const go = useCallback(
     (plugin: string, key: string, how: OpenHow): void => {
@@ -211,7 +250,7 @@ export function HomeContent({
     [organization],
   );
   const tell = useCallback((text: string): void => {
-    setSaid((before) => ({ serial: (before?.serial ?? 0) + 1, text }));
+    setTold((before) => ({ serial: (before?.serial ?? 0) + 1, text }));
   }, []);
 
   // What a person does to the folders. The code of the sheets comes with the first one.
@@ -269,21 +308,13 @@ export function HomeContent({
     const beside = own.filter(({ parent }) => parent === folder.parent);
     const place = beside.findIndex(({ key }) => key === folder.key);
     const move = (id: string, label: string, by: -1 | 1): MenuItem => {
-      const other = beside[place + by];
       return {
         kind: 'action',
         id,
         label,
-        disabled: other === undefined,
+        disabled: beside[place + by] === undefined,
         onSelect: () => {
-          if (other !== undefined) {
-            void folders.move(
-              folder,
-              by < 0 ? 'before' : 'after',
-              other.key,
-              `Position ${String(place + by + 1)} of ${String(beside.length)}`,
-            );
-          }
+          void folders.move(folder, by);
         },
       };
     };
@@ -327,14 +358,15 @@ export function HomeContent({
     ];
   };
 
-  const commands: readonly PageHeaderMenuItem[] | undefined =
-    folders === undefined
-      ? undefined
+  const pageItems: readonly MenuItem[] = [
+    ...(folders === undefined
+      ? []
       : [
           ...(model.undo === undefined
             ? []
             : [
                 {
+                  kind: 'action' as const,
                   id: 'undo',
                   label: model.undo.label,
                   onSelect: () => {
@@ -343,13 +375,62 @@ export function HomeContent({
                 },
               ]),
           {
+            kind: 'action' as const,
             id: 'new-folder',
             label: 'New folder…',
             onSelect: () => {
               begin({ do: 'new' });
             },
           },
-        ];
+        ]),
+    ...(onBrowsePlugins === undefined
+      ? []
+      : [
+          {
+            kind: 'action' as const,
+            id: 'browse-plugins',
+            label: 'Browse plugins…',
+            onSelect: onBrowsePlugins,
+          },
+        ]),
+  ];
+
+  /** What a heading offers: what is done to the folder or the app, and then to all headings. */
+  const headingItemsOf = (id: string): readonly MenuItem[] | undefined => {
+    const headings = headingsIn(tableRowsOf(model));
+    const folder = model.folders.find(({ key }) => id === folderHeading(key));
+    const app = model.groups.find(({ plugin }) => id === appHeading(plugin));
+    const all = (closed: boolean): MenuItem => ({
+      kind: 'action',
+      id: closed ? 'close-all' : 'open-all',
+      label: closed ? 'Collapse all' : 'Expand all',
+      disabled: headings.every((heading) => heading.closed === closed),
+      onSelect: () => {
+        chooseLook({ folds: headings.map((heading) => ({ heading: heading.id, closed })) });
+      },
+    });
+    const own =
+      folder !== undefined
+        ? (folderItemsOf(folder) ?? [])
+        : app === undefined
+          ? []
+          : [
+              {
+                kind: 'action' as const,
+                id: 'open',
+                label: `Open ${app.label}`,
+                onSelect: () => {
+                  onOpenPlugin(app.plugin, undefined);
+                },
+              },
+            ];
+    return [
+      ...own,
+      ...(own.length === 0 ? [] : [{ kind: 'separator' as const, id: 'all-separator' }]),
+      all(false),
+      all(true),
+    ];
+  };
 
   const editIdentity = connections?.identity?.open;
   const itemsOf = (row: HomeConnectionRow, inside: string | undefined): readonly MenuItem[] => {
@@ -391,7 +472,7 @@ export function HomeContent({
                   },
                 ]),
           ];
-    const said: readonly MenuItem[] =
+    const marks: readonly MenuItem[] =
       where === undefined
         ? []
         : where === 'app'
@@ -433,7 +514,7 @@ export function HomeContent({
                 },
               },
             ];
-    const card = [...said, ...filing];
+    const card = [...marks, ...filing];
     const remove = row.removable === true ? connections?.removeFromHome : undefined;
     if (row.closed === true) {
       return remove === undefined
@@ -498,18 +579,24 @@ export function HomeContent({
   const menu = useMenu((contextKey) => {
     const { id, folder } = rowOfMenu(contextKey ?? '');
     const row = model.rows.get(id);
-    return row === undefined ? undefined : itemsOf(row, folder);
+    return row === undefined ? headingItemsOf(id) : itemsOf(row, folder);
   }, starting);
-  const folderMenu = useMenu((contextKey) => {
-    const folder = model.folders.find(({ key }) => key === contextKey);
-    return folder === undefined ? undefined : folderItemsOf(folder);
-  }, '');
+  const pageMenu = useMenu(() => pageItems, '');
 
   const page = (
     <Home
-      entries={offered}
+      // With the first answer, so that what the person did last does not push them down.
+      entries={asked ? NO_ENTRIES : offered}
       model={asked ? NO_MODEL : model}
-      connections={reading ? 'loading' : state.failed ? 'failed' : 'ready'}
+      connections={
+        connections === undefined
+          ? 'absent'
+          : reading
+            ? 'loading'
+            : state.failed
+              ? 'failed'
+              : 'ready'
+      }
       unread={organization !== undefined && organized.phase === 'unread'}
       onConfirm={confirm}
       onReadAgain={organization?.retry}
@@ -518,22 +605,23 @@ export function HomeContent({
         .join(', ')}
       empty={empty}
       menu={menu}
-      folderMenu={folders === undefined ? undefined : folderMenu}
-      commands={asked ? undefined : commands}
-      announcement={said}
+      pageMenu={asked || pageItems.length === 0 ? undefined : pageMenu}
+      onLook={chooseLook}
+      onNote={
+        folders === undefined
+          ? undefined
+          : (folder) => {
+              begin({ do: 'edit', folder });
+            }
+      }
+      announcement={told}
       onOpenPlugin={onOpenPlugin}
       onAddPlugin={onAddPlugin}
       onOpenConnection={open}
       onSignIn={signIn}
       onCancel={cancel}
       onRetry={retry}
-      late={
-        leftOpen || resolved
-          ? isResolvedFirst
-            ? [resolved, leftOpen]
-            : [leftOpen, resolved]
-          : null
-      }
+      late={late}
     />
   );
   return (
@@ -571,7 +659,14 @@ export function HomeContent({
   );
 }
 
-function HomePage({ plugins, connections, openPlugin, addPlugin, problems }: HostPageProps) {
+function HomePage({
+  plugins,
+  connections,
+  openPlugin,
+  addPlugin,
+  browsePlugins,
+  problems,
+}: HostPageProps) {
   return (
     <HomeContent
       plugins={plugins}
@@ -579,6 +674,7 @@ function HomePage({ plugins, connections, openPlugin, addPlugin, problems }: Hos
       empty={false}
       onOpenPlugin={openPlugin}
       onAddPlugin={addPlugin}
+      onBrowsePlugins={browsePlugins}
       problems={problems}
     />
   );

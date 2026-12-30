@@ -78,9 +78,7 @@ describe('the empty window', () => {
       />,
     );
 
-    await userEvent
-      .setup()
-      .click(within(connections()).getByRole('button', { name: 'staging Connected' }));
+    await userEvent.setup().click(within(connections()).getByText('staging'));
 
     expect(host.go).toHaveBeenCalledTimes(1);
     expect(host.go).toHaveBeenCalledWith('acme', 'k1', { how: 'smart', source: 'home' });
@@ -96,6 +94,6 @@ describe('the empty window', () => {
       />,
     );
 
-    expect(within(connections()).getByText('Reading connections…')).toBeInTheDocument();
+    expect(screen.getByText('Reading connections…')).toBeInTheDocument();
   });
 });

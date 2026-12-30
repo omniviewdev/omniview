@@ -239,6 +239,7 @@ export function useStemCuts<TRow>(
     [columns, rows, nest, identity, lead, names],
   );
   const [cuts, setCuts] = useState(NO_CUTS);
+  const held = useRef(NO_CUTS);
   const latest = useRef(widest);
   const chrome = useRef(new Map<string, Chrome>());
   const widths = useRef(new Map<string, number>());
@@ -310,8 +311,10 @@ export function useStemCuts<TRow>(
 
   const apply = (resized: boolean) => {
     const next = judge.current(resized);
-    if (next !== undefined) {
-      setCuts((held) => (same(held, next) ? held : next));
+    // The same again sets no state: React would draw the table once more to find that out.
+    if (next !== undefined && !same(held.current, next)) {
+      held.current = next;
+      setCuts(next);
     }
 
     return next;

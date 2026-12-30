@@ -41,7 +41,12 @@ func TestAWindowSaysWhatWasOpened(t *testing.T) {
 	err = desktop.New(service, windows{invocation.KindWindow}).PutAway(t.Context(), "acme", "b", true)
 	assert.Equal(t, "CONFLICT", resourcev2.ErrorCode(err), "one that is listed stays, and the window is told")
 
+	require.NoError(t, desktop.New(service, windows{invocation.KindWindow}).SetLook(t.Context(), organization.Look{By: organization.ByFolder}))
+	assert.Equal(t, organization.ByFolder, service.Home().By)
+	assert.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(desktop.New(service, windows{invocation.KindWindow}).SetLook(t.Context(), organization.Look{By: "x"})))
+
 	for _, kind := range []invocation.Kind{invocation.KindAgent, invocation.KindPlugin} {
+		assert.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(desktop.New(service, windows{kind}).SetLook(t.Context(), organization.Look{By: organization.ByApp})), kind)
 		err = desktop.New(service, windows{kind}).Opened(t.Context(), "acme", "a")
 		assert.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err), kind)
 		assert.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(desktop.New(service, windows{kind}).PutAway(t.Context(), "acme", "old", false)), kind)

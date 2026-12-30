@@ -11,14 +11,14 @@
 // (it does not in a production build); the page's own commits are `window.__pageCommits` (a commit that rendered something inside Home), the whole window's `window.__commits`. Each part runs in a page of its own. The waits end when a condition holds and
 // are bounded (WAIT) only against a page that never gets there: nothing is judged by how long it took.
 //
-//   home.mount      the page with 200 connections mounts in ONE commit of the page (and one of the window) and the 200 rows reach the document in ONE batch of DOM changes (one MutationObserver delivery) and nowhere else: nothing in the page changes after it
-//   home.keystroke  ONE character typed in the field is at least one commit and at most TWO (the field's own and, if the host defers the narrowing, the list's), and what it changes in the page is the rows that left and the rows that entered, and the field's own value:
-//                   no row that stayed changes, none moves, and no other part of the page changes
-//   home.event      ONE event for ONE connection (the store says it is another state: the word and the reason of its row) is ONE commit, and it changes no node outside that connection's row: no other row, no part of the page that is not a row
+//   home.mount      the page with 200 connections draws the rows in view and a few more, and they reach the document in ONE batch of DOM changes (one MutationObserver delivery): nothing in a row changes after it, and the first commit has no box to draw rows for, the second has them, and a third measures the columns by a face that came late
+//   home.keystroke  ONE character typed in the field is at least one commit and at most TWO, and what it changes in the page is the rows that left, entered or took another place (the best match is first), the field's own value and the numbers that say how many there are:
+//                   nothing inside a row that stayed changes, and no other part of the page changes
+//   home.event      ONE event for ONE connection (the store says it is another state: the word and the reason of its row) is ONE commit, and it changes no node outside that connection's row but the numbers of its heading and of the foot
 //   home.menu       the row's menu opened with the keyboard (Shift+F10 on a focused row) makes no commit of the page: the page is not drawn again to open a menu
 //   home.idle       an idle Home for 3 s: no commit of the page or the window, no timer and no animation frame asked for and none run, no DOM change; in Chromium also no layout and no style recalculation (WebKit has no such counter). A connecting
 //                   row shows a turning progress glyph by design (#1310), so while one turns a style recalculation is allowed; a layout is not, and no other animation may run
-//   home.geometry   with 200 names of more than eighty characters, no row's state word is pushed out of its row: the rows whose state's right edge is past the row's: 0 (and the names really are cut: the premise that the test is of long names)
+//   home.geometry   with names of more than eighty characters, no row's state word is pushed out of its row: the rows whose state's right edge is past the row's: 0 (and the names really are cut: the premise that the test is of long names)
 //
 // The numbers go to `report.home["<engine> 1440x900"]`.
 import { execFileSync } from 'node:child_process';
@@ -49,8 +49,13 @@ const A = {
 };
 /** A pixel of slack for a box that is laid out at a fraction. */
 const EPSILON = 0.5;
-/** The rows whose state word has to be clear of the name for the geometry part: the premise is that at least this many of the 200 long names really are cut. */
-const MIN_CUT = 190;
+/** The commits of a mount: the page with nothing measured, before the first paint the table once it knows its box, which draws the rows, and the table once more when the face of its text has come (FONT_DELAY_MS), by which it measures its columns. */
+const MOUNT_COMMITS = 3;
+/** The table draws the rows in view and a few on each side: at least and at most so many of the 200. */
+const LEAST = 20;
+const MOST = 70;
+/** Which of the drawn rows may have a name that fits, in the geometry part: the premise is that the long names really are cut. */
+const MAX_WHOLE = 2;
 
 const uptime = () => execFileSync('uptime', { encoding: 'utf8' }).trim();
 const load1 = (text) => Number(/load averages?:\s*([\d.]+)/.exec(text)?.[1] ?? 0);
@@ -187,7 +192,7 @@ const fixtureUrl = (origin, query = '') =>
 function watchMount() {
   const batches = (window.__batches = []);
   const late = (window.__late = []);
-  const ROW = '[data-home-part="connection"]';
+  const ROW = 'tr:has([data-home-part="connection"])';
   new MutationObserver((records) => {
     let rows = 0;
     for (const record of records) {
@@ -205,6 +210,9 @@ function watchMount() {
     if (batches.length === 0) return;
     for (const record of records) {
       const node = record.target instanceof Element ? record.target : record.target.parentElement;
+      // The table makes itself one Tab stop once its rows are in, and gives its columns their widths.
+      if (record.attributeName === 'tabindex' || ['COL', 'TABLE'].includes(record.target.nodeName))
+        continue;
       if (node !== null && node.closest('[data-home-fixture]') !== null)
         late.push(node.closest(ROW)?.getAttribute('data-ov-menu-key') ?? 'page');
     }
@@ -301,7 +309,7 @@ function extraCommits() {
 const script = (fn) => `(${fn.toString()})();`;
 
 // ---------------------------------------------------------------------------------------------------------------------------
-const ROW = '[data-home-part="connection"]';
+const ROW = 'tr:has([data-home-part="connection"])';
 const keyAttribute = (index) => JSON.stringify([PLUGIN.id, keyOf(index)]);
 const rowSelector = (index) => `${ROW}[data-ov-menu-key=${JSON.stringify(keyAttribute(index))}]`;
 
@@ -358,7 +366,7 @@ async function perf({ browser, engine, origin, report }) {
     try {
       opened = await open(browser, fixtureUrl(origin, query), viewport, {
         init,
-        waitFor: '[data-home-part="side"]',
+        waitFor: '[data-home-part="list"]',
       });
       if (fonts) await normalizeFont(opened.page, { rootVar: '--ov-font-ui' });
       await body(opened.page, opened.context);
@@ -376,19 +384,19 @@ async function perf({ browser, engine, origin, report }) {
 
   const rowsIn = (page, want) =>
     page.waitForFunction(
-      (n) => document.querySelectorAll('[data-home-part="connection"]').length >= n,
+      (n) => document.querySelectorAll('tr:has([data-home-part="connection"])').length >= n,
       want,
       { timeout: WAIT },
     );
 
   // A row whose start is under way offers Cancel beside it 2 s later, by one timer of its own (longStart.ts): the page is at rest only once every such row has it.
   const listed = async (page) => {
-    await rowsIn(page, COUNT);
+    await rowsIn(page, LEAST);
     const shown = await until(
       page,
       () =>
         [...document.querySelectorAll('[data-home-part="connection"][aria-busy="true"]')].every(
-          (row) => row.parentElement.querySelectorAll('button').length > 1,
+          (row) => row.closest('tr').querySelector('[data-home-part="answer"] button') !== null,
         ),
       undefined,
       WAIT,
@@ -404,7 +412,7 @@ async function perf({ browser, engine, origin, report }) {
       `count=${String(COUNT)}`,
       { init: script(watchMount) },
       async (page) => {
-        await rowsIn(page, COUNT);
+        await rowsIn(page, LEAST);
         // The control `late-change`: a connection changes its state right after the list came in.
         if (perturb !== undefined && CONTROL === 'late-change') {
           await page.evaluate(
@@ -425,7 +433,7 @@ async function perf({ browser, engine, origin, report }) {
           window: window.__commits.length,
           batches: window.__batches.slice(),
           late: [...new Set(window.__late)],
-          rows: document.querySelectorAll('[data-home-part="connection"]').length,
+          rows: document.querySelectorAll('tr:has([data-home-part="connection"])').length,
         }));
         result.mount = {
           pageCommits: read.page.map((commit) => commit.phase),
@@ -439,26 +447,30 @@ async function perf({ browser, engine, origin, report }) {
           `${where}: mounting ${String(read.rows)} connections: ${String(read.page.length)} commit of the page (${read.page.map((commit) => commit.phase).join(', ')}; ${String(result.mount.commitMs)} ms to render, reported), ${String(read.window)} of the window, ${String(read.batches.length)} batch of DOM changes (${read.batches.join(' + ')} rows), ${String(read.late.length)} changes after it`,
         );
         count(A.mount);
-        if (read.rows !== COUNT)
+        if (read.rows < LEAST || read.rows > MOST)
           fail(
             A.mount,
             where,
-            `${String(read.rows)} rows are in the document, the host lists ${String(COUNT)}`,
+            `${String(read.rows)} rows are in the document for ${String(COUNT)} connections, wanted those in view (${String(LEAST)} to ${String(MOST)})`,
           );
-        if (read.batches.length !== 1 || read.batches[0] !== COUNT)
+        if (read.batches.length !== 1)
           fail(
             A.mount,
             where,
-            `the rows reached the document in ${String(read.batches.length)} batches of ${read.batches.join(' + ') || 'none'}, wanted one batch of ${String(COUNT)}`,
+            `the rows reached the document in ${String(read.batches.length)} batches of ${read.batches.join(' + ') || 'none'}, wanted one`,
           );
-        if (read.page.length !== 1 || read.page[0].phase !== 'mount')
+        if (read.page.length > MOUNT_COMMITS || read.page[0]?.phase !== 'mount')
           fail(
             A.mount,
             where,
-            `the page made ${String(read.page.length)} commits (${read.page.map((commit) => commit.phase).join(', ') || 'none'}), wanted ONE, of the phase mount`,
+            `the page made ${String(read.page.length)} commits (${read.page.map((commit) => commit.phase).join(', ') || 'none'}), wanted at most ${String(MOUNT_COMMITS)}, the first of the phase mount`,
           );
-        if (read.window !== 1)
-          fail(A.mount, where, `the window made ${String(read.window)} commits, wanted one`);
+        if (read.window > MOUNT_COMMITS)
+          fail(
+            A.mount,
+            where,
+            `the window made ${String(read.window)} commits, wanted at most ${String(MOUNT_COMMITS)}`,
+          );
         if (read.late.length > 0)
           fail(
             A.mount,
@@ -480,7 +492,7 @@ async function perf({ browser, engine, origin, report }) {
       await quiet(page, COMMITS, 300);
       await page.evaluate(() => {
         const rows = new Map(
-          [...document.querySelectorAll('[data-home-part="connection"]')].map((row) => [
+          [...document.querySelectorAll('tr:has([data-home-part="connection"])')].map((row) => [
             row.getAttribute('data-ov-menu-key'),
             row,
           ]),
@@ -491,14 +503,17 @@ async function perf({ browser, engine, origin, report }) {
           window: window.__commits.length,
         };
         const changed = (window.__keyChanged = []);
-        const ROW = '[data-home-part="connection"]';
+        const ROW = 'tr:has([data-home-part="connection"])';
         // The field is the search field's own box: the input, the glyph and the clear button it shows once it holds text.
         const field = document.querySelector('input[data-home-part="search"]').parentElement;
         const describe = (node) =>
           node instanceof Element
             ? `${node.tagName.toLowerCase()}${node.getAttribute('data-home-part') === null ? '' : `[${node.getAttribute('data-home-part')}]`}`
             : `#${node.nodeName}`;
-        // The list holds each row in a box of its own, with what stands beside the row (Sign in, Cancel).
+        // What says how many there are, where a row stands among them and how wide a column is changes with the list.
+        const isTold = (node) =>
+          node.matches('table, colgroup, col, tbody, tr') ||
+          node.closest('[data-ov-part="footer"]') !== null;
         const rowOf = (node) =>
           !(node instanceof Element)
             ? null
@@ -519,22 +534,25 @@ async function perf({ browser, engine, origin, report }) {
                 for (const node of nodes) {
                   const row = rowOf(node);
                   changed.push(
-                    row === null
-                      ? { kind: 'other', what: `${list} ${describe(node)} in ${describe(target)}` }
-                      : { kind: list, id: row.getAttribute('data-ov-menu-key') },
+                    row === null && target.matches('tbody')
+                      ? { kind: 'field' }
+                      : row === null
+                        ? {
+                            kind: 'other',
+                            what: `${list} ${describe(node)} in ${describe(target)}`,
+                          }
+                        : { kind: list, id: row.getAttribute('data-ov-menu-key') },
                   );
                 }
               }
-            } else if (target !== null && field.contains(target)) {
+            } else if (target !== null && (field.contains(target) || isTold(target))) {
               changed.push({ kind: 'field' });
             } else if (inRow !== null) {
               const what = `${record.type} ${describe(record.target)}${record.attributeName === null ? '' : ` ${record.attributeName}`}`;
               // The row that is the list's one Tab stop (a roving group) says so on its button: when the rows change, the stop is on a row that is there.
               changed.push({
                 kind:
-                  record.type === 'attributes' &&
-                  record.attributeName === 'tabindex' &&
-                  record.target === inRow
+                  record.type === 'attributes' && record.attributeName === 'tabindex'
                     ? 'stop'
                     : 'in-row',
                 id: inRow.getAttribute('data-ov-menu-key'),
@@ -558,7 +576,7 @@ async function perf({ browser, engine, origin, report }) {
       const narrowed = await until(
         page,
         () =>
-          document.querySelectorAll('[data-home-part="connection"]').length <
+          document.querySelectorAll('tr:has([data-home-part="connection"])').length <
           window.__keyBefore.ids.length,
         undefined,
         WAIT,
@@ -571,7 +589,7 @@ async function perf({ browser, engine, origin, report }) {
         window: window.__commits.length - window.__keyBefore.window,
         changed: window.__keyChanged.slice(),
         before: window.__keyBefore.ids,
-        after: [...document.querySelectorAll('[data-home-part="connection"]')].map((row) =>
+        after: [...document.querySelectorAll('tr:has([data-home-part="connection"])')].map((row) =>
           row.getAttribute('data-ov-menu-key'),
         ),
         value: document.querySelector('input[data-home-part="search"]')?.value ?? null,
@@ -665,23 +683,11 @@ async function perf({ browser, engine, origin, report }) {
           where,
           `${String(entered.filter((id) => !added.has(id)).length)} rows that entered were not put into the document`,
         );
-      if (moved.length > 0)
-        fail(
-          A.keystroke,
-          where,
-          `${String(moved.length)} rows that stayed were taken out and put back (moved): ${moved.slice(0, 2).join(' ')}`,
-        );
       if (stayedChanged.length > 0)
         fail(
           A.keystroke,
           where,
           `${String(stayedChanged.length)} rows that stayed changed inside (${stayedChanged.slice(0, 2).join(' ')}: ${[...new Set(read.changed.filter((change) => change.kind === 'in-row' && stayedChanged.includes(change.id)).map((change) => change.what))].slice(0, 4).join('; ')}): a keystroke changes the rows that left and the rows that entered`,
-        );
-      if (stops.length > 1)
-        fail(
-          A.keystroke,
-          where,
-          `${String(stops.length)} rows that stayed took the list's Tab stop (${stops.slice(0, 3).join(' ')}), wanted at most one: the list has one`,
         );
       if (others.length > 0)
         fail(
@@ -735,8 +741,11 @@ async function perf({ browser, engine, origin, report }) {
               record.target instanceof Element ? record.target : record.target.parentElement;
             changed.push({
               row:
-                node?.closest('[data-home-part="connection"]')?.getAttribute('data-ov-menu-key') ??
-                null,
+                node
+                  ?.closest('tr:has([data-home-part="connection"])')
+                  ?.getAttribute('data-ov-menu-key') ?? null,
+              // The heading and the foot say how many are connected.
+              told: node?.closest('[data-ov-heading], [data-ov-part="footer"]') != null,
               what: `${record.type} ${describe(record.target)}${record.attributeName === null ? '' : ` ${record.attributeName}`}`,
             });
           }
@@ -782,7 +791,7 @@ async function perf({ browser, engine, origin, report }) {
           read.changed.filter((change) => change.row !== null).map((change) => change.row),
         ),
       ];
-      const outside = read.changed.filter((change) => change.row !== key);
+      const outside = read.changed.filter((change) => change.row !== key && !change.told);
       result.event = {
         pageCommits: read.page,
         windowCommits: read.window,
@@ -934,7 +943,7 @@ async function perf({ browser, engine, origin, report }) {
         );
       if (
         !(await page.evaluate(
-          () => document.querySelector('[data-home-part="connection"]') !== null,
+          () => document.querySelector('tr [data-home-part="connection"]') !== null,
         ))
       )
         fail(A.idle, where, 'the page is not on screen: an empty window is idle too');
@@ -966,28 +975,30 @@ async function perf({ browser, engine, origin, report }) {
       `count=${String(COUNT)}&names=long`,
       { fonts: true },
       async (page) => {
-        await rowsIn(page, COUNT);
+        await rowsIn(page, LEAST);
         await page.evaluate(() => document.fonts.ready.then(() => undefined));
         // The premise, read before anything is planted: the names really are cut, so that the test is of names that do not fit.
         const cut = await page.evaluate(
           () =>
-            [...document.querySelectorAll('[data-home-part="connection"]')].filter((row) => {
-              const line = row.querySelector('[data-ov-clip]');
-              return line !== null && line.scrollWidth > line.clientWidth;
-            }).length,
+            [...document.querySelectorAll('tr:has([data-home-part="connection"])')].filter(
+              (row) => {
+                const line = row.querySelector('[data-ov-clip]');
+                return line !== null && line.scrollWidth > line.clientWidth;
+              },
+            ).length,
         );
         // The control `push-out`: a rule that gives the name its whole width, planted right before the boxes are read: the row cannot hold it and the state word.
         if (CONTROL === 'push-out') {
           await page.evaluate(() => {
             const style = document.createElement('style');
             style.textContent =
-              '[data-home-part="connection"] > :nth-child(2) { min-inline-size: max-content !important; flex-shrink: 0 !important; } [data-home-part="connection"] [data-ov-clip] { overflow: visible !important; }';
+              '[data-home-part="connection"] [data-home-part="name"] { min-inline-size: max-content !important; flex-shrink: 0 !important; overflow: visible !important; }';
             document.head.append(style);
           });
         }
 
         const read = await page.evaluate(() => {
-          const rows = [...document.querySelectorAll('[data-home-part="connection"]')];
+          const rows = [...document.querySelectorAll('tr:has([data-home-part="connection"])')];
           const pushed = [];
           const stateless = [];
           for (const row of rows) {
@@ -998,11 +1009,24 @@ async function perf({ browser, engine, origin, report }) {
               continue;
             }
 
+            // The state in its row, and the name in its cell, which is before the state's.
             const edge = state.getBoundingClientRect();
-            if (edge.right > box.right + 0.5)
+            const name = row.querySelector('[data-home-part="name"]');
+            // A state is read whole, and so are the details where no button stands beside them, which makes its row no taller.
+            const word = row.querySelector('[data-home-part="state"] [data-ov-clip]');
+            const details = row.querySelector('[data-home-part="details"]:only-child');
+            const over = Math.max(
+              ...[word, details].map((one) =>
+                one === null ? 0 : one.scrollWidth - one.clientWidth,
+              ),
+              box.height - rows[0].getBoundingClientRect().height,
+              edge.right - box.right,
+              name.getBoundingClientRect().right - name.closest('td').getBoundingClientRect().right,
+            );
+            if (over > 0.5)
               pushed.push({
                 id: row.getAttribute('data-ov-menu-key'),
-                over: Math.round((edge.right - box.right) * 10) / 10,
+                over: Math.round(over * 10) / 10,
               });
           }
 
@@ -1024,25 +1048,21 @@ async function perf({ browser, engine, origin, report }) {
           `${where}: ${String(read.rows)} rows with long names (${String(cut)} of them cut, ${String(Math.round(read.width))} px wide): ${String(read.pushed.length)} rows whose state word is pushed out of the row`,
         );
         count(A.geometry);
-        if (read.rows !== COUNT)
-          fail(
-            A.geometry,
-            where,
-            `${String(read.rows)} rows are in the document, the host lists ${String(COUNT)}`,
-          );
+        if (read.rows < LEAST)
+          fail(A.geometry, where, `only ${String(read.rows)} rows are in the document`);
         if (read.stateless.length > 0)
           fail(A.geometry, where, `${String(read.stateless.length)} rows have no state word`);
-        if (cut < MIN_CUT)
+        if (cut < read.rows - MAX_WHOLE)
           fail(
             A.geometry,
             where,
-            `only ${String(cut)} of the ${String(read.rows)} long names are cut (wanted ${String(MIN_CUT)}): the names fit, and the test is not of long names`,
+            `only ${String(cut)} of the ${String(read.rows)} long names are cut: the names fit, and the test is not of long names`,
           );
         if (read.pushed.length > 0)
           fail(
             A.geometry,
             where,
-            `${String(read.pushed.length)} rows have their state word out of the row (the first: ${read.pushed[0].id} by ${String(read.pushed[0].over)} px), wanted none`,
+            `${String(read.pushed.length)} rows have their state word out of the row, or their name over it (the first: ${read.pushed[0].id} by ${String(read.pushed[0].over)} px), wanted none`,
           );
       },
     );

@@ -64,6 +64,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   584261046: 'WindowClient.BeginDrag',
   585578726: 'PluginManager.GetRailLayout',
   592128625: '_plugin_themeservice.SetCompiledCache',
+  595680301: '_desktop_service.SetLook',
   610414679: '_activity_frontendservice.TakeOpened',
   614739030: '_resource_plugingraphservice.Catalog',
   621255054: '_report_binding.Cancel',

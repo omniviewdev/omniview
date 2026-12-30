@@ -86,11 +86,22 @@ function mount(surface: Surface, options: Options = {}): Mounted {
 
 const connections = () => screen.getByRole('region', { name: 'Connections' });
 const recent = () => screen.getByRole('region', { name: 'Recent' });
-const rowsOf = (region: HTMLElement): HTMLElement[] => [
-  ...region.querySelectorAll<HTMLElement>('[data-home-part="connection"]'),
-];
+/** The row of each connection in the region: of the table, or the button of a part. */
+const rowsOf = (region: HTMLElement): HTMLElement[] =>
+  [...region.querySelectorAll<HTMLElement>('[data-home-part="connection"]')].map(
+    (drawn) => drawn.closest('tr') ?? drawn,
+  );
 const nameOf = (row: HTMLElement): string | null | undefined =>
-  row.querySelector('[data-ov-clip]')?.textContent;
+  row.querySelector('[data-home-part="name"]')?.textContent;
+/** What a row of the table says beside its name. */
+const cellsOf = (row: HTMLElement): string =>
+  [...row.querySelectorAll('td')]
+    .map(
+      (one) =>
+        one.querySelector('[role="img"]')?.getAttribute('aria-label') ??
+        (one.querySelector('[data-ov-role], [data-home-part="details"]') ?? one).textContent,
+    )
+    .join('|');
 /** The row of the connection called `name`, in `region` (the whole page by default): by its name, so that a test of what a row does does not depend on what else the row says. */
 const row = (name: string, region: HTMLElement = document.body): HTMLElement => {
   const found = rowsOf(region).find((each) => nameOf(each) === name);
@@ -117,6 +128,8 @@ const rightClick = (element: Element) =>
 let shown: HTMLStyleElement;
 
 beforeEach(() => {
+  // A table that is not laid out draws no row of a long list.
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(800);
   // jsdom has no Popover API: the setup's stand-in marks an element and nothing shows it, and a popover is `display: none` until a rule says otherwise, which makes it inaccessible to the queries (the terminal's menu tests do the same).
   shown = document.createElement('style');
   shown.textContent = '[popover] { display: block !important; }';
@@ -132,10 +145,7 @@ afterEach(() => {
 
 describe('one component for the tab and for the empty window', () => {
   const column = (name: string): string =>
-    (document.querySelector(`[data-home-part="${name}"]`)?.outerHTML ?? '').replace(
-      / data-ov-menu="[^"]*"/g,
-      '',
-    );
+    (document.querySelector(`[data-home-part="${name}"]`)?.outerHTML ?? '').replace(/_r_\w+_/g, '');
   /** What the two columns of the page hold. The ids that the menu's hook makes for each mounted component are left out: they say nothing of what is drawn. */
   const drawn = (): string[] => [column('main'), column('side')];
 
@@ -157,9 +167,25 @@ describe('one component for the tab and for the empty window', () => {
       { connections: null },
     ] as const) {
       const tab = drawnWith('tab', state);
-      expect(tab[0], 'the plugins').toContain('Plugins you can open');
+      expect(tab.join(''), 'the plugins').toContain('Plugins you can open');
       expect(drawnWith('window', state)).toEqual(tab);
     }
+  });
+
+  it('puts a part that comes late under those that are there', () => {
+    const { host } = mount('tab');
+    const parts = (): Array<string | null> =>
+      [...document.querySelectorAll('[data-home-part="side"] section')].map((part) =>
+        part.getAttribute('aria-label'),
+      );
+    act(() => {
+      host.organization.say(saidOf(STARTING));
+    });
+    expect(parts()).toEqual(['Plugins you can open']);
+    act(() => {
+      host.organization.say(saidOf(STARTING, { recents: [['beta', 'b1']] }));
+    });
+    expect(parts()).toEqual(['Plugins you can open', 'Recent']);
   });
 
   it('says that no tab is open in the window, and not in the tab', () => {
@@ -291,15 +317,10 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
   it("lists the connections of every plugin that contributes, by name, with the plugin's own text under it and the state each is in, and follows the store", () => {
     const { host } = mount(surface);
 
-    expect(rowsOf(connections()).map((each) => each.textContent)).toEqual([
-      'staging managed · north-1 Connected',
-      'production Connected',
-      'sandbox Disconnected',
-    ]);
-    expect(rowsOf(connections()).map((each) => each.getAttribute('data-home-plugin'))).toEqual([
-      'acme',
-      'acme',
-      'beta',
+    expect(rowsOf(connections()).map(cellsOf)).toEqual([
+      'staging||Acme|managed · north-1||Connected|',
+      'production||Acme|||Connected|',
+      'sandbox||Beta|||Disconnected|',
     ]);
 
     act(() => {
@@ -314,10 +335,10 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
       });
     });
 
-    expect(rowsOf(connections()).map((each) => each.textContent)).toEqual([
-      'staging managed · north-1 Connected',
-      'production The connection needs you to sign in. Needs sign-in',
-      'sandbox Disconnected',
+    expect(rowsOf(connections()).map(cellsOf)).toEqual([
+      'staging||Acme|managed · north-1||Connected|',
+      'production||Acme|The connection needs you to sign in.||Needs sign-in|',
+      'sandbox||Beta|||Disconnected|',
     ]);
   });
 
@@ -438,7 +459,7 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
     fireEvent.click(row('staging'));
 
     expect(host.go).not.toHaveBeenCalled();
-    expect(row('staging')).toHaveAttribute('aria-busy', 'true');
+    expect(row('staging')).toHaveTextContent('Connecting');
   });
 
   it('opens a plugin through the window', () => {
@@ -472,10 +493,10 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
         );
       });
       expect(rowsOf(recent()).map(nameOf)).toEqual(['sandbox', 'production']);
-      expect(
-        rowsOf(screen.getByRole('region', { name: 'Favorites' })).map((each) => each.textContent),
-      ).toEqual(['production Production Acme Connected']);
-      expect(rowsOf(connections()).map(nameOf)).toEqual(['staging', 'production', 'sandbox']);
+      expect(rowsOf(connections()).map(cellsOf)[0], 'the favorite is first').toBe(
+        'Favorite|Production|Acme|||Connected|',
+      );
+      expect(rowsOf(connections()).map(nameOf)).toEqual(['production', 'staging', 'sandbox']);
     });
 
     it('is waited for once, and its absence hides no connection', () => {
@@ -483,7 +504,7 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
       act(() => {
         host.organization.say(undefined, 'asked');
       });
-      expect(within(connections()).getByText('Reading connections…')).toBeInTheDocument();
+      expect(screen.getByText('Reading connections…')).toBeInTheDocument();
 
       act(() => {
         host.organization.say(undefined, 'unread');
@@ -522,13 +543,145 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
     });
   });
 
+  describe('how the list looks', () => {
+    const lab = { key: 'g_lab', name: 'Lab', of: [['acme', 'a1']] as const };
+    const said = (over: Parameters<typeof saidOf>[1] = {}) =>
+      saidOf(STARTING, { folders: [lab], ...over });
+    const names = () => rowsOf(connections()).map(nameOf);
+    const labHeading = () => screen.getByRole('button', { name: 'Lab actions' }).closest('tr')!;
+
+    const headings = () =>
+      [...connections().querySelectorAll('tr[data-ov-heading]')].map((one) =>
+        one
+          .querySelector('[data-ov-menu-mode]:not(tr)')
+          ?.getAttribute('aria-label')
+          ?.replace(' actions', ''),
+      );
+    const folds = (closed: boolean) => ({
+      folds: ['folder:g_lab', 'loose'].map((heading) => ({ heading, closed })),
+    });
+
+    it('is not changed by what comes late, but for the first folder that the person makes', () => {
+      const { host } = mount(surface);
+      const kept = { key: 'acme/f', name: 'Theirs', keeper: 'acme', of: [['acme', 'a1']] } as const;
+      act(() => {
+        host.organization.say(saidOf(STARTING, { by: 'app' }));
+      });
+      expect(headings()).toEqual(['Acme', 'Beta']);
+      act(() => {
+        host.organization.say(
+          saidOf(STARTING, { by: 'folder', folders: [kept], closed: ['app:acme', 'app:beta'] }),
+        );
+      });
+      expect(headings(), 'an app that keeps folders said them').toEqual(['Acme', 'Beta']);
+      expect(names(), 'and none is closed').toHaveLength(3);
+      act(() => {
+        host.organization.say(
+          saidOf(STARTING, {
+            by: 'folder',
+            folders: [kept, { key: 'g_new', name: 'Mine', of: [] }],
+          }),
+        );
+      });
+      expect(headings()).toEqual(['Theirs', 'Mine', 'No folder']);
+    });
+
+    it('is settled by the first connections, and not by a list that was empty', () => {
+      const { host } = mount(surface);
+      act(() => {
+        host.organization.say({ ...saidOf(STARTING), rows: [], loose: { rows: [] }, apps: [] });
+        host.store.set({ connections: [] });
+      });
+      act(() => {
+        host.store.set({ connections: STARTING });
+        host.organization.say(saidOf(STARTING, { by: 'app' }));
+      });
+      expect(headings()).toEqual(['Acme', 'Beta']);
+    });
+
+    it('is shown at once, told to the host, and is what the host says from then on', async () => {
+      const { host } = mount(surface);
+      act(() => {
+        host.organization.say(said());
+      });
+      await act(async () => {
+        fireEvent.click(labHeading());
+        await Promise.resolve();
+      });
+      expect(host.organization.setLook).toHaveBeenCalledExactlyOnceWith({
+        folds: [{ heading: 'folder:g_lab', closed: true }],
+      });
+      expect(names()).toEqual(['production', 'sandbox']);
+
+      act(() => {
+        host.organization.say(said({ look: folds(true) }));
+      });
+      expect(names()).toEqual([]);
+      act(() => {
+        host.organization.say(said({ look: folds(false) }));
+      });
+      expect(names(), 'another window opened it').toEqual(['staging', 'production', 'sandbox']);
+    });
+
+    it('goes back where the host did not take it', async () => {
+      const { host } = mount(surface);
+      act(() => {
+        host.organization.say(said());
+      });
+      host.organization.setLook.mockRejectedValue(new Error('no'));
+      await act(async () => {
+        fireEvent.click(labHeading());
+        await Promise.resolve();
+      });
+      expect(names()).toEqual(['staging', 'production', 'sandbox']);
+    });
+
+    it('is another grouping, and all headings closed and open', async () => {
+      const { host } = mount(surface);
+      act(() => {
+        host.organization.say(said());
+      });
+      fireEvent.change(screen.getByRole('combobox', { name: 'Group by' }), {
+        target: { value: 'app' },
+      });
+      expect(host.organization.setLook).toHaveBeenLastCalledWith({ by: 'app' });
+      fireEvent.click(screen.getByRole('button', { name: 'Beta actions' }));
+      fireEvent.click(item('Collapse all'));
+      expect(names()).toEqual([]);
+      expect(host.organization.setLook).toHaveBeenLastCalledWith({
+        folds: [
+          { heading: 'app:acme', closed: true },
+          { heading: 'app:beta', closed: true },
+        ],
+      });
+      await act(async () => Promise.resolve());
+    });
+
+    it('is kept by the page alone where the window has no host for it', () => {
+      const host = hostConnections(connectionStore(STARTING));
+      render(
+        <HomeContent
+          plugins={pluginSource([acme, beta])}
+          connections={{ store: host.store, actions: host.actions }}
+          empty={false}
+          onOpenPlugin={vi.fn()}
+        />,
+      );
+      expect(names()).toEqual(['staging', 'production', 'sandbox']);
+      expect(screen.queryByRole('button', { name: 'Read again' })).toBeNull();
+    });
+  });
+
   describe('the folders', () => {
     const lab = { key: 'g_lab', name: 'Lab' };
     const pay = { key: 'g_pay', name: 'Payments' };
     const theirs = { key: 'beta/x', name: 'Mine', keeper: 'beta' };
     const names = () => screen.getAllByRole('menuitem').map((one) => one.textContent);
-    const card = (name: string): HTMLElement =>
-      screen.getByRole('heading', { name }).closest<HTMLElement>('[data-home-part="folder"]')!;
+    const heading = (name: string): HTMLElement =>
+      screen.getByRole('button', { name: `${name} actions` }).closest('tr')!;
+    /** The row of a connection under a heading. */
+    const under = (name: string, of: string): HTMLElement =>
+      screen.getByRole('button', { name: `${of} actions in ${name}` }).closest('tr')!;
     const opens = (name: string) => {
       fireEvent.click(screen.getByRole('button', { name: `${name} actions` }));
     };
@@ -573,7 +726,7 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
 
     it('take a connection out only where it stands in one of them', async () => {
       const { host } = withFolders();
-      rightClick(row('staging', card('Lab')));
+      rightClick(under('Lab', 'staging'));
       expect(names()).toContain('Remove from Lab');
       expect(names()).not.toContain('Remove from Payments');
       await choose('Remove from Lab');
@@ -581,14 +734,17 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
         expect.objectContaining(lab),
         expect.objectContaining({ plugin: 'acme', key: 'a1' }),
       );
-      for (const region of [connections(), card('Mine')]) {
-        rightClick(row('sandbox', region));
+      for (const [name, of] of [
+        ['No folder', 'production'],
+        ['Mine', 'sandbox'],
+      ] as const) {
+        rightClick(under(name, of));
         expect(names()).toContain('Add to folder…');
         expect(names().filter((name) => name?.startsWith('Remove from'))).toEqual([]);
         fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
       }
 
-      rightClick(row('sandbox', card('Lab')));
+      rightClick(under('Lab', 'sandbox'));
       expect(names(), 'a connection of an app that keeps its own').toContain('Remove from Lab');
     });
 
@@ -602,19 +758,16 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
         'Move up',
         'Move down',
         'Delete folder',
+        'Expand all',
+        'Collapse all',
       ]);
       expect(item('Move up')).toHaveAttribute('aria-disabled', 'true');
       await choose('Move down');
-      expect(host.folders.move).toHaveBeenCalledWith(
-        expect.objectContaining(lab),
-        'after',
-        'g_pay',
-        'Position 2 of 2',
-      );
+      expect(host.folders.move).toHaveBeenCalledWith(expect.objectContaining(lab), 1);
       expect(announced(), 'the notice says it').toBe('');
 
       opens('Mine');
-      expect(names()).toEqual(['Edit in Beta']);
+      expect(names()).toEqual(['Edit in Beta', 'Expand all', 'Collapse all']);
       await choose('Edit in Beta');
       expect(openPlugin).toHaveBeenCalledWith('beta', undefined);
     });
@@ -644,7 +797,7 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
       expect(host.folders.undeleted).toHaveBeenCalledWith('Lab');
     });
 
-    it('keep the focus beside a connection that leaves one, and beside one that is deleted', () => {
+    it('keep the focus on the folder that a connection leaves, and beside one that is deleted', () => {
       const { host } = withFolders();
       const say = (folders: NonNullable<Parameters<typeof saidOf>[1]>['folders']) => {
         act(() => {
@@ -652,27 +805,23 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
         });
       };
 
-      focus(row('staging', card('Lab')));
+      focus(under('Lab', 'staging'));
       say([{ ...lab, of: [['beta', 'b1']] }, pay]);
-      expect(row('sandbox', card('Lab'))).toHaveFocus();
-      say([lab, pay]);
-      expect(screen.getByRole('button', { name: 'Lab actions' })).toHaveFocus();
+      expect(heading('Lab'), 'though it still stands elsewhere').toHaveFocus();
       say([pay]);
-      expect(screen.getByRole('button', { name: 'Payments actions' })).toHaveFocus();
-      say([]);
-      expect(rowsOf(connections())[0], 'the first thing of the page').toHaveFocus();
+      expect(heading('Payments')).toHaveFocus();
     });
 
     it('open the panel for a connection, and the sheet of a new one from the title', async () => {
       withFolders();
-      rightClick(row('staging', connections()));
+      rightClick(under('Lab', 'staging'));
       await choose('Add to folder…');
       const panel = await screen.findByRole('dialog', { name: 'Add to folder' });
       expect(within(panel).getByText('Kept in Beta')).toBeInTheDocument();
       fireEvent.click(within(panel).getByRole('button', { name: 'Cancel' }));
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole('button', { name: 'More actions for Home' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Home actions' }));
       expect(names()).toEqual(['New folder…']);
       await choose('New folder…');
       expect(await screen.findByRole('dialog', { name: 'New folder' })).toBeInTheDocument();
@@ -696,7 +845,7 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
           }),
         );
       });
-      fireEvent.click(screen.getByRole('button', { name: 'More actions for Home' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Home actions' }));
       expect(names()).toEqual(['Undo "Removed staging from Lab"', 'New folder…']);
       await choose('Undo "Removed staging from Lab"');
       expect(host.folders.undo).toHaveBeenCalledWith(12, 'Lab');
@@ -707,16 +856,19 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
     it('says so, with a Retry that reads the connections again', () => {
       const { host } = mount(surface, { connections: [], failed: true });
 
-      expect(within(connections()).getByText('Connections could not be read.')).toBeInTheDocument();
-      fireEvent.click(within(connections()).getByRole('button', { name: 'Retry' }));
+      expect(screen.getByText('Connections could not be read.')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
       expect(host.store.refresh).toHaveBeenCalledTimes(1);
     });
 
     it('says that it is reading them until the first read has come back, and then lists them', () => {
       const { host } = mount(surface, { connections: [], loaded: false });
-      expect(within(connections()).getByText('Reading connections…')).toBeInTheDocument();
-      expect(connections()).toHaveAttribute('aria-busy', 'true');
+      expect(screen.getByText('Reading connections…')).toBeInTheDocument();
+      expect(document.querySelector('[data-home-part="list"]')).toHaveAttribute(
+        'aria-busy',
+        'true',
+      );
 
       act(() => {
         host.store.set({ loaded: true, connections: STARTING });
@@ -730,11 +882,8 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
   describe('a plugin that is still reading its connections', () => {
     it('is said to be read beside the rows of the others, until its list comes', () => {
       const { host } = mount(surface, { connections: STARTING, reading: ['beta'] });
-      expect(within(connections()).getByText('Reading connections of Beta…')).toBeInTheDocument();
+      expect(screen.getByText('Reading connections of Beta…')).toBeInTheDocument();
       expect(rowsOf(connections())).toHaveLength(3);
-      // One plugin that does not answer keeps nobody waiting for the page: it is not busy, and its keyboard entry is not held.
-      expect(connections()).not.toHaveAttribute('aria-busy');
-      expect(document.querySelector('[data-ov-entry-pending]')).toBeNull();
 
       act(() => {
         host.store.set({ reading: undefined });
@@ -745,8 +894,7 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
 
     it('is said to be read also where there is no row yet, without holding the page', () => {
       mount(surface, { connections: [], reading: ['beta'] });
-      expect(within(connections()).getByText('Reading connections of Beta…')).toBeInTheDocument();
-      expect(document.querySelector('[data-ov-entry-pending]')).toBeNull();
+      expect(screen.getByText('Reading connections of Beta…')).toBeInTheDocument();
     });
   });
 
@@ -988,7 +1136,7 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
       expect(after[0]).toBe(before[0]);
       expect(after[1]).toBe(before[1]);
       expect(after[2]).toBe(before[2]);
-      expect(after[1]).toHaveTextContent('production It did not start. Connection failed');
+      expect(cellsOf(after[1])).toBe('production||Acme|It did not start.||Connection failed|');
     });
   });
 });

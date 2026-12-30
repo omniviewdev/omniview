@@ -528,7 +528,7 @@ describe("the glyph of a plugin's page header", () => {
 const HOST_GLYPHS: Readonly<
   Record<string, { readonly name: string; readonly glyph: string } | undefined>
 > = {
-  home: { name: 'Home', glyph: 'house' },
+  home: undefined,
   'new-tab': { name: 'New tab', glyph: 'grid-2x2' },
   extensions: undefined,
   credentials: { name: 'Credentials', glyph: 'key-round' },

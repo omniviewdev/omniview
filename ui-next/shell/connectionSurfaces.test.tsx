@@ -213,11 +213,19 @@ const homeWith = (part: 'groups' | 'favourites' | 'folders' | 'recent'): ReactEl
     <Home
       entries={[{ id: 'acme', label: 'Acme', icon: 'box', tone: 'blue', state: undefined }]}
       model={{
+        by: part === 'groups' ? 'none' : part === 'folders' ? 'folder' : 'app',
+        loose: none,
         asks: [],
         favourites: part === 'favourites' ? shelf : none,
         folders: part === 'folders' ? [{ ...shelf, key: 'f', name: 'Europe', icon: 'folder' }] : [],
         recent: part === 'recent' ? rows : [],
-        groups: part === 'groups' ? groups : [],
+        // The favorites have a heading where another one is closed.
+        groups:
+          part === 'groups'
+            ? groups
+            : part === 'favourites'
+              ? groups.map((group) => ({ ...group, closed: true }))
+              : [],
         notes: [],
       }}
       connections="ready"
@@ -225,6 +233,7 @@ const homeWith = (part: 'groups' | 'favourites' | 'folders' | 'recent'): ReactEl
       onOpenPlugin={quiet}
       onOpenConnection={quiet}
       onRetry={quiet}
+      onLook={quiet}
     />
   );
 };

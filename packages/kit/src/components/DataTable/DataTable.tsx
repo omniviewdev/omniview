@@ -48,6 +48,8 @@ const OVERSCAN = 8;
 const RANGE_STEP = 4;
 /** What a row is until the probe has been measured: the density tokens at 100% text size. */
 const ONE_LINE = 24;
+/** With a tile of 20 px in it (`rowGlyph`). */
+const TILE_LINE = 28;
 const TWO_LINES = 40;
 
 /** Controls inside a row keep their own clicks: a click on one of these is never a row activation. */
@@ -285,7 +287,11 @@ export function DataTable<TRow>({
   const nested = useNestRows({ rows, nest, getRowKey, columns, sort, rowsAreImmutable });
   const sorted: ReadonlyArray<SortedRow<TRow>> = nested ?? flat;
   const chosen = useVisibleColumns(columns, layout);
-  const rowHeight = useMeasure(probeRef, heightOf, lines === 2 ? TWO_LINES : ONE_LINE);
+  const rowHeight = useMeasure(
+    probeRef,
+    heightOf,
+    lines === 2 ? TWO_LINES : rowGlyph === 20 ? TILE_LINE : ONE_LINE,
+  );
   const width = useMeasure(regionRef, widthOf, initialFit?.width ?? 0);
   const viewHeight = useMeasure(regionRef, viewHeightOf, 0);
   const beside =

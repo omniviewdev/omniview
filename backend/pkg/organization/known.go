@@ -24,6 +24,8 @@ type known struct {
 	// standing is how each plugin runs, as the host said last. settled says that it started them all.
 	standing map[string]Standing
 	settled  bool
+	// look is how a person wants Home to look.
+	look look
 }
 
 // Standing is how a plugin runs.
@@ -71,7 +73,7 @@ type opened struct {
 // learn publishes what the host knows after a change of it. The caller holds mu.
 func (s *Service) learn(change func(*known)) {
 	was := s.around.Load()
-	next := &known{apps: maps.Clone(was.apps), opened: was.opened, laid: maps.Clone(was.laid), standing: maps.Clone(was.standing), settled: was.settled}
+	next := &known{apps: maps.Clone(was.apps), opened: was.opened, laid: maps.Clone(was.laid), standing: maps.Clone(was.standing), settled: was.settled, look: was.look}
 	change(next)
 	s.around.Store(next)
 	s.fresh = true

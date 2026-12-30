@@ -1,5 +1,5 @@
 import { Button, ListRows, SectionCard, Status, tip } from '@omniviewdev/kit';
-import { useLayoutEffect, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import { PlacementBoundary } from '../../../page/PlacementBoundary';
 import type { HomeProblems } from '../../../shell/panel/problems/hostProblems';
 import { ROLE_OF } from '../../../shell/panel/problems/words';
@@ -12,11 +12,7 @@ import { resolvedOf } from './resolved';
 /** The most rows of what resolved that Home lists, and the most connections its tip names; the rest are in Problems. */
 const ROWS = 5;
 
-type HomeResolvedProps = {
-  readonly problems: HomeProblems;
-  /** Told whether the section is on the page: it is not until its list was read. */
-  readonly onShown?: ((shown: boolean) => void) | undefined;
-};
+type HomeResolvedProps = { readonly problems: HomeProblems };
 
 /** The section, which is not there while its list cannot be drawn: the next list is tried again. */
 export default function HomeResolved(props: HomeResolvedProps) {
@@ -31,7 +27,6 @@ export default function HomeResolved(props: HomeResolvedProps) {
 
 function ResolvedCard({
   problems: { host: problems, open, showProblems },
-  onShown,
   found: { rows, total, gaps, since, unseen },
 }: HomeResolvedProps & { readonly found: ResolvedSnapshot }) {
   const list = resolvedOf(problems);
@@ -40,14 +35,7 @@ function ResolvedCard({
     showProblems();
   };
 
-  const isShown = total > 0;
-  useLayoutEffect(() => {
-    onShown?.(isShown);
-    return () => {
-      onShown?.(false);
-    };
-  }, [onShown, isShown]);
-  if (!isShown) {
+  if (total === 0) {
     return null;
   }
 

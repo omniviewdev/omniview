@@ -63,6 +63,13 @@ export function PutAway(plugin: string, connection: string, away: boolean): $Can
 }
 
 /**
+ * SetLook keeps what the person chose of how Home is shown. It changes nothing that they organized.
+ */
+export function SetLook(look: organization$0.Look): $CancellablePromise<void> {
+    return $Call.ByID(595680301, look);
+}
+
+/**
  * Undo takes back the change that made a revision. It is a change with an id of its own.
  */
 export function Undo(operation: string, revision: number): $CancellablePromise<organization$0.Result> {

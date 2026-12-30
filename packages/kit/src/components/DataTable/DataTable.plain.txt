@@ -51,7 +51,7 @@
 </tr>
 </thead>
 <tbody>
-<tr class="row" aria-rowindex="2" data-ov-index="0" data-ov-selected="true" aria-current="true" data-ov-menu="menu" data-ov-menu-key="one" data-ov-menu-mode="context">
+<tr class="row" aria-rowindex="2" data-ov-index="0" data-ov-selected="true" aria-current="true" data-ov-menu="menu" data-ov-menu-key="one" data-ov-menu-mode="context" data-ov-menu-label="Actions for one">
 <td class="cell" data-ov-kind="select" data-ov-pin="0">
 <input tabindex="0" class="check" aria-label="Select one" data-ov-select="" type="checkbox">
 </td>
@@ -76,7 +76,7 @@
 </div>
 </td>
 </tr>
-<tr class="row" aria-rowindex="3" data-ov-index="1" data-ov-selected="true" data-ov-menu="menu" data-ov-menu-key="four" data-ov-menu-mode="context">
+<tr class="row" aria-rowindex="3" data-ov-index="1" data-ov-selected="true" data-ov-menu="menu" data-ov-menu-key="four" data-ov-menu-mode="context" data-ov-menu-label="Actions for four">
 <td class="cell" data-ov-kind="select" data-ov-pin="0">
 <input tabindex="-1" class="check" aria-label="Select four" data-ov-select="" type="checkbox" checked="">
 </td>
@@ -127,7 +127,7 @@
 </tr>
 </thead>
 <tbody>
-<tr class="row" aria-rowindex="2" data-ov-index="0" tabindex="0" data-ov-nest="" aria-level="1" aria-setsize="2" aria-posinset="1" aria-expanded="true" aria-selected="false" data-ov-menu="menu" data-ov-menu-key="one" data-ov-menu-mode="context">
+<tr class="row" aria-rowindex="2" data-ov-index="0" tabindex="0" data-ov-nest="" aria-level="1" aria-setsize="2" aria-posinset="1" aria-expanded="true" aria-selected="false" data-ov-menu="menu" data-ov-menu-key="one" data-ov-menu-mode="context" data-ov-menu-label="Actions for one">
 <td class="cell" data-ov-kind="select" data-ov-pin="0">
 <input tabindex="0" class="check" aria-label="Select one" data-ov-select="" type="checkbox">
 </td>
@@ -162,7 +162,7 @@
 </div>
 </td>
 </tr>
-<tr class="row" aria-rowindex="3" data-ov-index="1" data-ov-selected="true" tabindex="-1" data-ov-nest="" aria-level="2" aria-setsize="2" aria-posinset="1" aria-selected="true" data-ov-menu="menu" data-ov-menu-key="two" data-ov-menu-mode="context">
+<tr class="row" aria-rowindex="3" data-ov-index="1" data-ov-selected="true" tabindex="-1" data-ov-nest="" aria-level="2" aria-setsize="2" aria-posinset="1" aria-selected="true" data-ov-menu="menu" data-ov-menu-key="two" data-ov-menu-mode="context" data-ov-menu-label="Actions for two">
 <td class="cell" data-ov-kind="select" data-ov-pin="0">
 <input tabindex="-1" class="check" aria-label="Select two" data-ov-select="" type="checkbox" checked="">
 </td>
@@ -195,7 +195,7 @@
 </div>
 </td>
 </tr>
-<tr class="row" aria-rowindex="4" data-ov-index="2" tabindex="-1" data-ov-nest="" aria-level="2" aria-setsize="2" aria-posinset="2" aria-expanded="true" aria-selected="false" data-ov-menu="menu" data-ov-menu-key="three" data-ov-menu-mode="context">
+<tr class="row" aria-rowindex="4" data-ov-index="2" tabindex="-1" data-ov-nest="" aria-level="2" aria-setsize="2" aria-posinset="2" aria-expanded="true" aria-selected="false" data-ov-menu="menu" data-ov-menu-key="three" data-ov-menu-mode="context" data-ov-menu-label="Actions for three">
 <td class="cell" data-ov-kind="select" data-ov-pin="0">
 <input tabindex="-1" class="check" aria-label="Select three" data-ov-select="" type="checkbox">
 </td>
@@ -253,7 +253,7 @@
 <td class="cell" data-ov-kind="menu">
 </td>
 </tr>
-<tr class="row" aria-rowindex="6" data-ov-index="4" data-ov-selected="true" tabindex="-1" data-ov-nest="" aria-level="1" aria-setsize="2" aria-posinset="2" aria-selected="true" data-ov-menu="menu" data-ov-menu-key="four" data-ov-menu-mode="context">
+<tr class="row" aria-rowindex="6" data-ov-index="4" data-ov-selected="true" tabindex="-1" data-ov-nest="" aria-level="1" aria-setsize="2" aria-posinset="2" aria-selected="true" data-ov-menu="menu" data-ov-menu-key="four" data-ov-menu-mode="context" data-ov-menu-label="Actions for four">
 <td class="cell" data-ov-kind="select" data-ov-pin="0">
 <input tabindex="-1" class="check" aria-label="Select four" data-ov-select="" type="checkbox" checked="">
 </td>

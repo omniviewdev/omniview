@@ -24,11 +24,15 @@ export type SaidRow = {
   readonly word?: string | undefined;
   /** Whether the word counts as production. Absent: nobody said so. */
   readonly production?: boolean | undefined;
+  /** The plugin that keeps the word cannot say it now: it is the one that was read last, or there is none. */
+  readonly unread?: boolean | undefined;
   /** The word was said of another system than the one that the connection reaches now, or nothing says that it is the same. */
   readonly doubt?: 'replaced' | 'unconfirmed' | undefined;
   readonly place: HomePlace;
   /** When it was listed last, where it is not now. */
   readonly asOf?: string | undefined;
+  /** When a person opened it last. Absent: never, or longer ago than the host noted. */
+  readonly opened?: string | undefined;
 };
 
 /** `waiting` and `unlisted` count the connections of which the host knows no name: their plugin has not listed them yet, or does not. */
@@ -36,6 +40,19 @@ export type SaidShelf = {
   readonly rows: readonly number[];
   readonly waiting?: number | undefined;
   readonly unlisted?: number | undefined;
+  /** Its heading is closed, by the person or because there are many. */
+  readonly closed?: boolean | undefined;
+};
+
+/** What Home is grouped by (`backend/pkg/organization/look.go`). */
+export type HomeBy = 'folder' | 'app' | 'none';
+
+/** What a person chooses of how Home looks: what it is grouped by, and which headings are closed. What it does not name stays. */
+export type HomeLook = {
+  readonly by?: HomeBy | undefined;
+  readonly folds?:
+    | ReadonlyArray<{ readonly heading: string; readonly closed: boolean }>
+    | undefined;
 };
 
 export type SaidFolder = SaidShelf & {
@@ -47,6 +64,8 @@ export type SaidFolder = SaidShelf & {
   readonly keeper?: string | undefined;
   /** How many connections the plugin's own page shows in it. Absent: not known, or the host keeps the folder. */
   readonly count?: number | undefined;
+  /** A rule adds connections to it. */
+  readonly ruled?: boolean | undefined;
   /** Why its rule does not say all: what it asks for is not known now, or a part of it is none that the host knows, and then it adds nobody. */
   readonly rule?: 'unknown' | 'unreadable' | undefined;
   /** The folder that it is shown in. */
@@ -105,6 +124,11 @@ export type SaidHome = {
   readonly asks: readonly SaidAsk[];
   readonly favourites: SaidShelf;
   readonly folders: readonly SaidFolder[];
+  /** The connections that are in no folder, app by app. */
+  readonly loose: SaidShelf;
+  readonly by: HomeBy;
+  /** What of the look a person chose: the rest the host worked out. An older host does not say it. */
+  readonly look: HomeLook | undefined;
   readonly recents: SaidShelf;
   readonly apps: readonly SaidApp[];
   readonly unread: readonly SaidUnread[];
@@ -188,6 +212,9 @@ export type SaidFolderCard = {
   readonly name: SaidField;
   readonly colour: SaidField;
   readonly icon: SaidField;
+  readonly note: SaidField;
+  readonly owner: SaidField;
+  readonly links: readonly SaidLink[];
 };
 
 /** One part of a change (`backend/pkg/organization/change.go`). `at` is the connection, `plugin/key`; `group` the folder; `beside` its neighbor; `was` the revision that the person saw. */
