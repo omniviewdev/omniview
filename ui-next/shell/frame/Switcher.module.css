@@ -15,7 +15,7 @@
     gap: var(--ov-spacing-8);
     box-sizing: border-box;
     inline-size: 238px;
-    block-size: 32px;
+    min-block-size: 32px;
     margin: 0;
     padding-block: 0;
     padding-inline: var(--ov-spacing-8);
@@ -48,7 +48,7 @@
 
   .popup {
     position: fixed;
-    inset: 74px auto auto var(--ov-spacing-6);
+    inset: calc(42px + max(32px, 2 * var(--ov-lh-16))) auto auto var(--ov-spacing-6);
     box-sizing: border-box;
     inline-size: min(500px, calc(100vw - 2 * var(--ov-spacing-6)));
     max-block-size: min(560px, calc(100vh - 110px));

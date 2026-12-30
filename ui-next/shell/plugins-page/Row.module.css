@@ -29,7 +29,7 @@
     box-sizing: border-box;
     inline-size: 100%;
     min-inline-size: 0;
-    block-size: var(--ov-height-40);
+    min-block-size: max(var(--ov-height-40), calc(2 * var(--ov-lh-16) + var(--ov-spacing-8)));
     margin: 0;
     padding: var(--ov-spacing-4) var(--ov-spacing-12);
     border: 0;
