@@ -621,7 +621,7 @@ export function Coverage({ page, actionsFor, onAdd, late, loadConnections }: Pro
   return (
     <div ref={ref} className={styles.split}>
       {narrow === undefined || (narrow && open !== undefined) ? null : (
-        <Scroller store={store} at="coverage" className={styles.page}>
+        <Scroller store={store} at="coverage" className={styles.page} scrolls="body">
           {body}
         </Scroller>
       )}

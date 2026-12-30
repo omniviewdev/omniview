@@ -326,7 +326,6 @@
     overflow: auto hidden;
     list-style: none;
     scroll-snap-type: x proximity;
-    scrollbar-width: thin;
   }
 
   .film li {
@@ -408,7 +407,6 @@
     flex-direction: column;
     gap: var(--ov-spacing-2);
     overflow: hidden auto;
-    scrollbar-width: thin;
   }
 
   .reel button,
@@ -572,7 +570,6 @@
     inset-block-start: var(--ov-spacing-12);
     max-block-size: min(696px, var(--_pane, 720px) - 2 * var(--ov-spacing-12));
     overflow: hidden auto;
-    scrollbar-width: thin;
   }
 
   .areas button > svg {

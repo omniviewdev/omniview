@@ -568,7 +568,7 @@ describe('the InspectorPanel stylesheet', () => {
     expect(rule('.root')['background-color']).toBeUndefined();
     expect(rule('.header').flex).toBe('0 0 auto');
     expect(rule('.footer').flex).toBe('0 0 auto');
-    expect(rule('.body')).toMatchObject({ flex: '1 1 auto', 'min-height': '0', overflow: 'auto' });
+    expect(rule('.body')).toMatchObject({ flex: '1 1 auto', 'min-height': '0' });
     expect(rule('.copyable > button')['margin-block']).toBe('calc(-1 * var(--ov-row-pad))');
   });
 });

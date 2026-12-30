@@ -1,4 +1,4 @@
-<div class="region" role="region" aria-label="Plain" data-ov-area="list" data-ov-scroll-region="" data-ov-chooser="" tabindex="0" data-ov-lines="1">
+<div class="region" role="region" aria-label="Plain" data-ov-area="list" data-ov-scroll-region="" data-ov-scrolls="view" data-ov-chooser="" tabindex="0" data-ov-lines="1">
 <span class="probe" aria-hidden="true">
 </span>
 <table class="table" style="--_table-width: 130px; --_pin-0: 0px; --_pin-1: 0px; --_pin-2: 0px; --_pin-3: 0px; --_pin-4: 0px;" role="grid" aria-label="Plain" aria-rowcount="3">
@@ -28,7 +28,7 @@
 </tbody>
 </table>
 </div>
-<div class="region" role="region" aria-label="Flat" data-ov-area="list" data-ov-scroll-region="" data-ov-chooser="" tabindex="0" data-ov-lines="1" data-ov-boxes="all" data-ov-menus="near" data-ov-ticked="">
+<div class="region" role="region" aria-label="Flat" data-ov-area="list" data-ov-scroll-region="" data-ov-scrolls="view" data-ov-chooser="" tabindex="0" data-ov-lines="1" data-ov-boxes="all" data-ov-menus="near" data-ov-ticked="">
 <span class="probe" aria-hidden="true">
 </span>
 <table class="table" style="--_table-width: 232px; --_pin-0: 0px; --_pin-1: 30px; --_pin-2: 0px; --_pin-3: 0px; --_pin-4: 0px;" role="grid" aria-label="Flat" aria-rowcount="3">
@@ -104,7 +104,7 @@
 </tbody>
 </table>
 </div>
-<div class="region" role="region" aria-label="Nested" data-ov-area="list" data-ov-scroll-region="" data-ov-chooser="" tabindex="0" data-ov-lines="1" data-ov-nest="" data-ov-boxes="all" data-ov-menus="near" data-ov-ticked="">
+<div class="region" role="region" aria-label="Nested" data-ov-area="list" data-ov-scroll-region="" data-ov-scrolls="view" data-ov-chooser="" tabindex="0" data-ov-lines="1" data-ov-nest="" data-ov-boxes="all" data-ov-menus="near" data-ov-ticked="">
 <span class="probe" aria-hidden="true">
 </span>
 <table class="table" style="--_table-width: 256px; --_pin-0: 0px; --_pin-1: 30px; --_pin-2: 0px; --_pin-3: 0px; --_pin-4: 0px;" role="treegrid" aria-label="Nested" aria-rowcount="6">

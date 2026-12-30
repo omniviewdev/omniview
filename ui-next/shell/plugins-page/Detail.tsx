@@ -653,7 +653,13 @@ function DetailPane({
   }
 
   return (
-    <section className={styles.pane} aria-label={name} tabIndex={-1} data-pl-part="detail">
+    <section
+      className={styles.pane}
+      data-ov-inset=""
+      aria-label={name}
+      tabIndex={-1}
+      data-pl-part="detail"
+    >
       {row !== undefined && !browse ? (
         <Header
           row={row}
@@ -750,7 +756,7 @@ function DetailPane({
         onSelect={setTab}
         data-pl-part="detail-tabs"
       />
-      <div className={styles.scroll} key={tab}>
+      <div className={styles.scroll} data-ov-scrolls="view" key={tab}>
         <TabPanel id={tabId} selected={tab}>
           {panel}
         </TabPanel>

@@ -21,6 +21,7 @@ import { createRoot } from 'react-dom/client';
 import { useThemeCatalog } from './themeCatalog';
 import { prepareFirstPaint } from './themeBootstrap';
 import { WindowAppearance } from './appearance';
+import { followScrollbars } from './shell/scrollbars';
 import { WindowLiveMetrics } from './shell/live-metrics/LiveMetrics';
 import { PlacementReportContext, type PlacementReport } from './page';
 import { TooltipStress } from './parts/TooltipStress';
@@ -59,6 +60,8 @@ const params = new URLSearchParams(window.location.search);
 const screen = params.get('screen');
 const container = document.getElementById('root')!;
 const firstPaint = prepareFirstPaint(container);
+const stopScrollbars = followScrollbars(document);
+import.meta.hot?.dispose(stopScrollbars);
 
 function CommitStandalonePaint() {
   useLayoutEffect(() => {

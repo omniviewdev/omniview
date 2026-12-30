@@ -12,8 +12,13 @@
     flex: 1 1 0;
     min-width: 0;
     min-height: 0;
-    padding: var(--ov-spacing-4);
-    overflow: auto;
+    padding-block: var(--ov-spacing-4);
+    padding-inline-start: var(--ov-spacing-4);
+  }
+
+  /* With a panel beside it the lane is its own. */
+  .split:has(> .beside) > .page {
+    --_ov-scroll-bleed: 0px;
   }
 
   .beside,

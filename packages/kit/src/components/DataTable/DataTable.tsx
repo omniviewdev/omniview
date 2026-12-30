@@ -904,6 +904,7 @@ export function DataTable<TRow>({
       aria-label={label}
       data-ov-area="list"
       data-ov-scroll-region=""
+      data-ov-scrolls="view"
       data-ov-chooser=""
       tabIndex={0}
       data-ov-lines={lines}

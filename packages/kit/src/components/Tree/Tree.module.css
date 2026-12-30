@@ -20,8 +20,6 @@
 
   .root[data-ov-height='fill'] {
     block-size: 100%;
-    overflow-x: hidden;
-    overflow-y: auto;
   }
 
   .root[data-ov-height='content'] {

@@ -6,7 +6,7 @@
     box-sizing: border-box;
     min-inline-size: 0;
     min-block-size: 0;
-    padding: var(--ov-spacing-12);
+    padding-block: var(--ov-spacing-12);
     overflow: hidden;
     container: plugin-detail / inline-size;
     color: var(--ov-fg);
@@ -20,7 +20,6 @@
     flex: 1 1 auto;
     min-block-size: 0;
     padding-block-start: var(--ov-spacing-12);
-    overflow: auto;
     overscroll-behavior: contain;
   }
 

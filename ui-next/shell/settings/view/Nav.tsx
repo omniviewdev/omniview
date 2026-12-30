@@ -425,6 +425,7 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
       <div
         key={needle === '' ? 'browse' : 'search'}
         className={styles.scroll}
+        data-ov-scrolls="rows"
         data-settings-part="tree-scroll"
       >
         {needle === '' ? (

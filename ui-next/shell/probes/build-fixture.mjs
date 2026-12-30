@@ -35,6 +35,7 @@ await build(
           'notices-fixture.html',
           'problems-operations-fixture.html',
           'activity-notice-fixture.html',
+          'view-edges-fixture.html',
         ].map((name) => path.join(here, name)),
       },
     },

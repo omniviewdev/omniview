@@ -591,7 +591,7 @@ function DataSourcesView({
   const beside = layout === 'workbench' && (sources.length > 0 || adding);
   /** A view that is a document: it scrolls, and is found where it was left. */
   const document_ = (at: string, children: ReactNode) => (
-    <Scroller store={store} at={at} className={styles.page}>
+    <Scroller store={store} at={at} className={styles.page} scrolls="body">
       {children}
     </Scroller>
   );

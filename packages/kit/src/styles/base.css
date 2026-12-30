@@ -175,4 +175,110 @@
   [data-ov-scroll-region]:focus-visible {
     outline: 0;
   }
+
+  /*
+   * The edges of a view. Its content stands `--ov-view-inset` off both sides, and the lane of a scrollbar lies within the right one, there before the bar, so that nothing moves when the bar comes. The frame of a view says it
+   * (`ViewFrame`, the page host, a pane beside another); a page or a part asks for it by the attribute and writes no gutter, width or inset of its own.
+   *   data-ov-inset           a frame that does not scroll itself: it keeps the inset, and tells what scrolls in it how far it may reach into the right one
+   *   data-ov-scrolls='pane'  what scrolls and is the frame at once
+   *   data-ov-scrolls='view'  what fills a frame and scrolls, with its rings inside its rows (a table, a list): its lane is the frame's right inset
+   *   data-ov-scrolls='body'  what fills a frame and holds parts with rings around them (cards, a text): the lane is that of a page
+   *   data-ov-scrolls='rows'  a list whose rows stand 6 px off its edges: the lane lies over what is empty there
+   */
+  [data-ov-inset] {
+    --_ov-scroll-bleed: var(--ov-scroll-lane-wide);
+
+    padding-inline: var(--ov-view-inset);
+  }
+
+  [data-ov-scrolls='pane'],
+  [data-ov-area='group'] {
+    --_ov-scroll-bleed: 0px;
+  }
+
+  [data-ov-scrolls='pane'] {
+    padding-inline: var(--ov-view-inset) var(--ov-view-inset-end);
+    overflow: auto scroll;
+  }
+
+  [data-ov-scrolls='view'],
+  [data-ov-scrolls='body'] {
+    margin-inline-end: calc(-1 * var(--_ov-scroll-bleed, 0px));
+    overflow: auto scroll;
+  }
+
+  [data-ov-scrolls='view'] {
+    --_ov-scroll-lane: var(--ov-scroll-lane-wide);
+  }
+
+  [data-ov-scrolls='body'] {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- what the lane leaves of the inset */
+    padding-inline-end: max(0px, calc(var(--_ov-scroll-bleed, 0px) - var(--ov-scroll-lane)));
+  }
+
+  [data-ov-scrolls='rows'] {
+    --_ov-scroll-lane: var(--ov-scroll-lane-narrow);
+
+    overflow: hidden scroll;
+  }
+
+  [data-ov-scrolls='rows'] > * {
+    margin-inline-end: calc(-1 * var(--ov-scroll-lane-narrow));
+  }
+
+  /* The one scrollbar of the app: slim, rounded, a transparent track, so it blends into whatever surface it sits on and into every theme. The lane is the one its scroller has (`--_ov-scroll-lane`), else that of a view. On a Mac whose bars are drawn over the content they are the system's, which come and go as the
+     person set it; a bar of the system that always stands takes 17 px, more than any inset, so there the app draws its own. The thumb is 6 px wide (4 in a narrow lane) and 1 px off the outer edge, whatever the lane; it paints from the theme's own greys, so
+     nothing here is a colour of its own (decision R21). A scroller that wants none writes `scrollbar-width: none` with its pseudo-element hidden, as before.
+     WebKit and Chromium draw `::-webkit-scrollbar`; the standard properties are written only where that selector is unknown (Firefox), because
+     WebKit ignores the pseudo-elements, and falls back to the platform's thick, light-painted rail, as soon as `scrollbar-width` or
+     `scrollbar-color` is anything but `auto`. It keeps the platform's width by `scrollbar-gutter` too, whatever is drawn, so a scroller keeps its lane by `overflow-y: scroll`. */
+  :root:not([data-ov-scrollbars='over']) {
+    & *:not([data-ov-scrollbars])::-webkit-scrollbar {
+      inline-size: var(--_ov-scroll-lane, var(--ov-scroll-lane));
+      block-size: var(--ov-scroll-lane);
+      background-color: transparent;
+    }
+
+    & *::-webkit-scrollbar-track,
+    & *::-webkit-scrollbar-corner {
+      background-color: transparent;
+    }
+
+    /* At rest the thumb is a softer mix of the theme's grey, still visible for a keyboard user; it takes the full grey while the pointer is over its scroller, and the lighter mix of the grey and the text colour
+       (so a high-contrast theme's white thumb does not fade) while the pointer is over the thumb. */
+    & *::-webkit-scrollbar-thumb {
+      min-block-size: var(--ov-spacing-24);
+      min-inline-size: var(--ov-spacing-24);
+      border: 1px solid transparent;
+      border-inline-start-width: max(
+        1px,
+        calc(var(--_ov-scroll-lane, var(--ov-scroll-lane)) - 7px)
+      );
+      border-radius: var(--ov-radius-pill);
+      /* stylelint-disable-next-line function-disallowed-list, declaration-property-value-allowed-list -- the one place a rest and a hover state of a theme grey are mixed, so no theme needs a role for each */
+      background-color: color-mix(in srgb, var(--ov-border-raised) 50%, transparent);
+      background-clip: content-box;
+    }
+
+    & *::-webkit-scrollbar-thumb:horizontal {
+      border-inline-start-width: 1px;
+    }
+
+    & *:hover::-webkit-scrollbar-thumb {
+      background-color: var(--ov-border-raised);
+    }
+
+    & *::-webkit-scrollbar-thumb:hover,
+    & *::-webkit-scrollbar-thumb:active {
+      /* stylelint-disable-next-line function-disallowed-list, declaration-property-value-allowed-list -- see the thumb above */
+      background-color: color-mix(in srgb, var(--ov-border-raised) 60%, var(--ov-fg));
+    }
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    :root * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--ov-border-raised) transparent;
+    }
+  }
 }

@@ -315,6 +315,7 @@ export function DataView<TRow>({
         role={region ? 'region' : undefined}
         aria-label={region ? label : undefined}
         data-ov-scroll-region={region ? '' : undefined}
+        data-ov-scrolls={region ? 'body' : undefined}
         tabIndex={region ? 0 : undefined}
       >
         {/* The loading and the ready table are one element in one place, so the region, its focus and a sort button survive the arrival of the rows. */}

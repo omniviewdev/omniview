@@ -1,11 +1,10 @@
 @layer ov.components {
-  /* One list, which scrolls as a whole. */
+  /* One list, which scrolls as a whole (`data-ov-scrolls='rows'`). */
   .root {
     flex: 1 1 auto;
     box-sizing: border-box;
     min-width: 0;
     min-height: 0;
-    overflow: hidden auto;
     overscroll-behavior: contain;
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);

@@ -20,6 +20,7 @@ import {
   GROUND_TOKENS,
   HEIGHTS,
   LAYOUT_TOKENS,
+  SCROLL_LANES,
   LEAVING_FILLS,
   LINE_HEIGHTS,
   LEAVING_RADII,
@@ -67,6 +68,8 @@ export function tokenNames(): readonly string[] {
     name('control-height'),
     ...Object.keys(FIELD_WIDTHS).map((role) => name(`field-width-${role}`)),
     ...Object.keys(LAYOUT_TOKENS).map((token) => name(token)),
+    ...Object.keys(SCROLL_LANES).map((token) => name(token)),
+    name('view-inset-end'),
     ...Object.keys(DURATIONS).map((role) => name(`duration-${role}`)),
     ...Object.keys(EASINGS).map((role) => name(`easing-${role}`)),
     ...Object.keys(SHADOWS).map((role) => name(`shadow-${role}`)),
@@ -326,6 +329,14 @@ export function renderTokensCss(
             name(token),
             px(size),
           ]),
+          ...Object.entries(SCROLL_LANES).map(([token, inset]): [string, string] => [
+            name(token),
+            `var(${name(inset)})`,
+          ]),
+          [
+            name('view-inset-end'),
+            `calc(var(${name('view-inset')}) - var(${name('scroll-lane')}))`,
+          ],
           ...Object.entries(DURATIONS).map(([role, ms]): [string, string] => [
             name(`duration-${role}`),
             `${ms}ms`,
@@ -335,6 +346,18 @@ export function renderTokensCss(
             curve,
           ]),
         ],
+        '    ',
+      ),
+      '  }',
+    ].join('\n'),
+  );
+
+  blocks.push(
+    [
+      '  /* The system draws its scrollbars over the content: they take no room of it. */',
+      "  :root[data-ov-scrollbars='over'] {",
+      declarations(
+        Object.keys(SCROLL_LANES).map((token): [string, string] => [name(token), '0px']),
         '    ',
       ),
       '  }',

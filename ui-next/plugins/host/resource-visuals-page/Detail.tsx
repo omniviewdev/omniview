@@ -242,6 +242,7 @@ export function Detail({
     <div
       ref={root}
       className={styles.detail}
+      data-ov-scrolls="pane"
       role="region"
       aria-label={item.name}
       data-ov-scroll-region=""

@@ -541,6 +541,7 @@ export function Home({
     <section
       ref={page}
       className={styles.home}
+      data-ov-inset=""
       aria-label="Home"
       data-home-part="page"
       onKeyDown={typeIntoField}
@@ -582,7 +583,7 @@ export function Home({
             <Notes notes={notes} unread={unread} onReadAgain={onReadAgain} />
           </div>
           {aside ? (
-            <div className={styles.side} data-home-part="side">
+            <div className={styles.side} data-home-part="side" data-ov-scrolls="view">
               <PartsColumn parts={parts} />
             </div>
           ) : null}

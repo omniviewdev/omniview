@@ -87,8 +87,6 @@
     min-inline-size: 0;
     min-block-size: 0;
     padding-block-end: var(--ov-spacing-8);
-    overflow-x: hidden;
-    overflow-y: auto;
     overscroll-behavior: contain;
   }
 

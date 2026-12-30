@@ -16,14 +16,6 @@
     min-height: 0;
     height: 100%;
     max-height: var(--_max-height, none);
-    /* The room of the scrollbar is kept before there is one, so that rows that come and fill the view move no column. */
-    overflow: auto;
-    scrollbar-gutter: stable;
-    /* The line under the header goes on over that room, which no cell reaches, to the edge where the line over a footer ends. */
-    background-image: linear-gradient(var(--ov-border-subtle), var(--ov-border-subtle));
-    background-position: 0 calc(var(--_head-height) - 1px);
-    background-size: 100% 1px;
-    background-repeat: no-repeat;
     /* The sticky header and pinned cells raise themselves inside the table only, so that a control beside it can raise its own ring over the whole of it. */
     isolation: isolate;
     scroll-padding-inline: var(--_cover-start, 0) var(--_cover-end, 0);
@@ -39,8 +31,7 @@
 
   /* A table in a card grows with its rows, unless it was given the most it may be high. */
   [data-ov-part='section-card'] .region:not([style*='--_max-height']) {
-    scrollbar-gutter: auto;
-    background-image: none;
+    overflow-y: auto;
   }
 
   .region[data-ov-lines='2'] {
