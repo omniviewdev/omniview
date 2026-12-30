@@ -103,16 +103,16 @@
 //      connections could not be read, a press on the plugin's entry opens no tab of the plugin, and Retry reads the list again (the line goes, Home lists both). A: the empty window is Home and lists both connections as the host says them (Disconnected: nothing
 //      was started), each with the plugin's description as the second line of its row (and the host lists it); rule R4: the plugin's entry, with two connections and none used, opens a Home tab and no Overview tab, and on Home it moves the focus to the plugin's
 //      connections; Home starts north (the start is held on its way: Connecting… on the row and no tab) and opens it in a tab (Overview, the plugin's home since HM3; the chip is named Connection: north and the rows of its table are north's) and says Connected; the chip's picker lists north (current,
-//      Connected) and south (Disconnected) with the description under each name, type-to-filter says `No matches for "zz"`, Enter on south says Connecting… on its row and then the picker closes with the focus on the page it led to, the chip and the rows are south's, no tab
-//      opened and Back does not return to north (the history entry was replaced). RECENT: Home's Recent lists south and then north, the connections opened last, most recent first, and Connections lists every one; after a reload of the page Recent says the same (the host
+//      Connected) and south (Disconnected) with the description under each name, type-to-filter says `No matches for "zz"`, Enter on south says Connecting… on its row and then the picker closes with the focus on the page it led to, the chip and the rows are south's, in
+//      a tab of its own that starts there, so Back is off, and north's tab is as it was. RECENT: Home's Recent lists south and then north, the connections opened last, most recent first, and Connections lists every one; after a reload of the page Recent says the same (the host
 //      keeps it, and a tab that the session brought back is no opening). THE ROW MENU (HM2): Shift+F10 on a focused row opens the kit's menu
 //      (Open, Open in new tab, Edit identity, Copy name); Copy name makes Home's live region say Copied <name>; Open in new tab opens a NEW tab in the connection (one more, on screen, its chip named after it); a row whose start is held is connecting and its Open and Open in new
 //      tab are refused on the items with the reason, Copy name is not. B: a Logs session started from a row of the Items list (opened from the overview by the link of a row) through the host's panel handle (decision A21) is still in the panel after south was opened, its card says Streaming and its lines
 //      keep coming, and closing it frees the plugin's feed. O (HM3, the overview): a connection chosen from Home lands on the plugin's home, which is the overview, in ONE tab titled Overview and named after the connection; its one heading is the connection's NAME and
 //      never its key, its path (above the heading and in the status bar) is the plugin and the connection, the sidebar's entry of the overview is the current one, and the page draws a section of each of the three kinds the plugin gave it (a list, a table, key and
-//      value pairs); the link of a row of the list is an anchor that opens the Items list in this tab, the sidebar's entry brings the overview back, the header's Refresh asks the plugin once, and the chip's choice of south keeps the page: the overview of south, with its own
-//      heading and table (SEAM_SHOTS=<dir> writes WebKit's `overview-landing`, `overview-items` and `overview-south` pictures, `-webkit-void-1440x900.png`). C: the palette has a row for each connection (`Connection: south, Seam Connections · Disconnected`), found by its name, `switch` and `connection`; Enter has the host start it (the row is inert
-//      meanwhile) and moves the tab on screen to it; the command Home ranks first for `home`, opens a Home tab, and shows that tab again when it is open. D: a start the host refuses (south, `unauthorized`) says Needs sign-in and the host's sentence on the picker's row, which has no
+//      value pairs); the link of a row of the list is an anchor that opens the Items list in this tab, the sidebar's entry brings the overview back, the header's Refresh asks the plugin once, and the chip's choice of south opens the overview of south in a tab of its own, with its own
+//      heading and table; from north's Items, searched, it opens the Items of south, north's tab keeps its search, and a second choice of south shows that tab again (SEAM_SHOTS=<dir> writes WebKit's `overview-landing`, `overview-items` and `overview-south` pictures, `-webkit-void-1440x900.png`). C: the palette has a row for each connection (`Connection: south, Seam Connections · Disconnected`), found by its name, `switch` and `connection`; Enter has the host start it (the row is inert
+//      meanwhile) and opens its page in a tab of its own; the command Home ranks first for `home`, opens a Home tab, and shows that tab again when it is open. D: a start the host refuses (south, `unauthorized`) says Needs sign-in and the host's sentence on the picker's row, which has no
 //      description then (the picker stays open, the tab stays on north, choosing north closes it), on Home's row (no tab opens) and in the palette (its footer names the row and the reason, the row is inert while the host works and not after, Escape closes it with
 //      the window as it was); the failure is every window's (HM2, PT2): another window, opened before and left on Home, says Needs sign-in and the host's sentence on the row of south with no action of its own and no StartConnection request, and Connected once
 //      the start works, and a window opened after the failure says the same from the host's list alone; with the file gone the same choice starts south and goes to it, and `unreachable` says Not responding with its sentence. Nothing in the window can stop a
@@ -458,7 +458,7 @@ const CONNECTIONS_CONTROLS = {
     /the picker lists the plugin's connections: north \(the current one, Connected\) and south \(Disconnected\)/,
   'chip-no-match': /type-to-filter with no match lists no connection/,
   'chip-focus': /the picker closes and the focus is on the page/,
-  'chip-replaced': /Back does not return to north/,
+  'chip-replaced': /the tab of south starts there, so Back has no earlier page/,
   'session-stays':
     /the Logs session started from north is still in the panel after south was opened/,
   'lines-grow': /the session's line count keeps growing after the switch/,
@@ -484,6 +484,9 @@ const CONNECTIONS_CONTROLS = {
   'overview-refresh': /the overview's own Refresh asks the plugin to read the page once/,
   'overview-keeps':
     /after the chip's choice of south the overview is on screen, and its heading says south/,
+  'chip-old-tab':
+    /the tab the chip was used in is as it was left: north's Items with what was searched for/,
+  'chip-again': /choosing south again shows its tab of this page, and opens no other/,
 };
 // The negative controls of scenario v, the Problems and Operations tools (PT1). Each plants a fault that ITS assertion must see, with its words and no other (`withPremises`). Where an act makes one assertion true (a report a plugin's process makes, a row chosen, a key pressed) the
 // fault is that the act has not been done when the assertion is tried; then the act is done and the assertion is the check. Where one act makes several true (the kill makes three, the refused choice and the connection that answers two each) what is not done yet is not done for any of them, so each has a fault of its
@@ -4975,6 +4978,20 @@ async function checkProcess(browser, engine, binary, work) {
   }
 }
 
+/** Adds a control's markup to the first element ON SCREEN that `selector` finds (an empty list is one: it has a box with no height). A tab the window kept holds its own page, hidden: a fault planted there is one that no person and no assertion sees. */
+async function plantIn(page, selector, html, where = 'beforeend') {
+  const found = page.locator(selector);
+  await found.first().waitFor({ state: 'attached' });
+  await found.evaluateAll(
+    (elements, [markup, place]) => {
+      const drawn = elements.find((element) => element.getClientRects().length > 0);
+      if (drawn === undefined) throw new Error('no element to plant the fault in is on screen');
+      drawn.insertAdjacentHTML(place, markup);
+    },
+    [html, where],
+  );
+}
+
 /**
  * The assertions of a scenario that has negative controls. `asserting(name, perturb, undo, assertion)` runs `assertion` as the check; under SEAM_CONTROL (the group's name or the control's own) it first makes the perturbation, runs the
  * assertion in a try (it must fail, and with ITS words) and undoes the perturbation. Under SEAM_REMOVE=<name> that assertion is left out altogether, so its perturbation must pass undetected: what shows that the control trips the assertion it is
@@ -7561,15 +7578,9 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       },
       [NORTH_KEY, SOUTH_KEY],
     );
-  /** What a control adds to a page: markup that is nothing of the product's (`data-decoy`), put in the first element `selector` finds (at its end, or at its start with `where`), and taken out again. */
+  /** What a control adds to a page: markup that is nothing of the product's (`data-decoy`), put in the first element on screen that `selector` finds (at its end, or at its start with `where`), and taken out again. */
   const plant = async (target, selector, html, where = 'beforeend') =>
-    target
-      .locator(selector)
-      .first()
-      .evaluate(
-        (element, [markup, place]) => element.insertAdjacentHTML(place, markup),
-        [html, where],
-      );
+    plantIn(target, selector, html, where);
   const unplant = async (target) =>
     target.evaluate(() =>
       document.querySelectorAll('[data-decoy]').forEach((element) => element.remove()),
@@ -8781,7 +8792,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       `${engine}: and the sections are still there after the refresh`,
     );
 
-    // 11. THE PAGE IS KEPT WHEN THE CONNECTION CHANGES: the chip's choice of south, which is connected, opens the overview of south in a tab of its own: the same page, with south's heading and south's table.
+    // 11. A TAB KEEPS ITS CONNECTION: the chip's choice of south, which is connected, opens the overview of south in a tab of its own: the same page, with south's heading and south's table.
     await openPicker(landed, 'north');
     await landed.keyboard.type('sou', { delay: 20 });
     await landed.keyboard.press('Enter');
@@ -8828,6 +8839,85 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       `${engine}: and the key of neither connection is in anything the overview draws`,
     );
     await shoot(landed, 'south');
+
+    // 12. THE TAB THE CHIP WAS USED IN STAYS AS IT WAS LEFT, with what was typed in it; and a second choice of the same connection shows the tab that has the page there, and opens no other.
+    await strip(landed).getByRole('tab', { name: 'Overview, north', exact: true }).click();
+    await chip(landed, 'north').waitFor({ timeout: 30_000 });
+    await landed.getByRole('treeitem', { name: 'Items', exact: true }).click();
+    const search = landed
+      .getByRole('searchbox', { name: 'Search Items', exact: true })
+      .filter({ visible: true });
+    await search.fill('ledger');
+    await search.press('Enter');
+    const found = northRows.filter((row) => row[0].includes('ledger'));
+    const listed = async (rows) =>
+      waitUntil(
+        `the list on screen to have the rows ${JSON.stringify(rows)}`,
+        async () => JSON.stringify(await itemsShown(landed)) === JSON.stringify(rows),
+        15_000,
+      );
+    await listed(found);
+    const chooseSouth = async () => {
+      await openPicker(landed, 'north');
+      await landed.keyboard.type('sou', { delay: 20 });
+      await landed.keyboard.press('Enter');
+      await picker(landed).waitFor({ state: 'detached', timeout: 30_000 });
+      await chip(landed, 'south').waitFor({ timeout: 30_000 });
+    };
+    await chooseSouth();
+    await listed(southRows);
+    assert.equal(
+      await search.inputValue(),
+      '',
+      `${engine}: the tab of south has a search of its own, which is empty`,
+    );
+    const three = await tabsOf(landed);
+    assert.deepEqual(
+      three
+        .map(({ name, selected }) => [name, selected])
+        .sort(([one], [other]) => (one < other ? -1 : 1)),
+      [
+        ['Items, north', false],
+        ['Items, south', true],
+        ['Overview, south', false],
+      ],
+      `${engine}: the chip's choice of south opened the Items of south in a tab of its own`,
+    );
+    await strip(landed).getByRole('tab', { name: 'Items, north', exact: true }).click();
+    await chip(landed, 'north').waitFor({ timeout: 30_000 });
+    await listed(found);
+    await asserting(
+      'chip-old-tab',
+      async () =>
+        search.evaluate((element) => {
+          element.value = 'relay';
+        }),
+      async () =>
+        search.evaluate((element) => {
+          element.value = 'ledger';
+        }),
+      async () => {
+        assert.deepEqual(
+          [await search.inputValue(), await itemsShown(landed)],
+          ['ledger', found],
+          `${engine}: the tab the chip was used in is as it was left: north's Items with what was searched for`,
+        );
+      },
+    );
+    await chooseSouth();
+    await listed(southRows);
+    await asserting(
+      'chip-again',
+      async () => plant(landed, '[role="tablist"][aria-label="Open tabs"]', DECOY_TAB),
+      async () => unplant(landed),
+      async () => {
+        assert.deepEqual(
+          tabShape(await tabsOf(landed)),
+          tabShape(three),
+          `${engine}: choosing south again shows its tab of this page, and opens no other`,
+        );
+      },
+    );
     await landed.close();
 
     // Window C: the palette. -------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -9566,7 +9656,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       `${engine}: the connections: the host lists each one's description and Home and the picker say it under the name; a plugin's entry and a link that name no connection wait for the list when it is unread and are answered with Home, a read that failed opens no plugin tab and Retry reads again; Home lists them, Recent is the connections used last (and survives a reload with the session kept), a rule for a plugin with two and none used, the chip's picker, Home and the palette start a connection and say how it went (a start refused for sign-in and for a server that does not answer is said on the row, in the picker, in Home and in the palette), the menu of a row opens, copies and opens in a new tab and refuses a connection that is connecting, a window that did nothing says a failure and the start that works from the host's events and one opened after the failure says it from the list, and a Logs session of the host's panel stays when the tab's connection changes`,
     );
     console.log(
-      `${engine}: the overview (HM3): a connection chosen from Home lands on the plugin's home, one tab titled Overview with the connection's name as its heading and never its key, its path, the sidebar's entry of the overview current, a section of each of the three kinds the plugin gave it, the link of a row opens the Items list in the tab and the sidebar's entry brings the overview back, Refresh asks the plugin once, and the chip's choice of another connection keeps the page`,
+      `${engine}: the overview (HM3): a connection chosen from Home lands on the plugin's home, one tab titled Overview with the connection's name as its heading and never its key, its path, the sidebar's entry of the overview current, a section of each of the three kinds the plugin gave it, the link of a row opens the Items list in the tab and the sidebar's entry brings the overview back, Refresh asks the plugin once, and the chip's choice of another connection opens the same page there in a tab of its own, leaves the old tab as it was with its search, and shows that tab again when it is chosen again`,
     );
     verdict(engine);
   } finally {
@@ -24476,12 +24566,8 @@ async function checkPorts(browser, engine, binary, work) {
     const settle = async (count = 45) => {
       for (let turn = 0; turn < count; turn += 1) await afterFrames(page);
     };
-    /** What a control adds to the page: markup that is nothing of the product's (`data-decoy`), put at the end of the first element `selector` finds, and taken out again. */
-    const plant = async (selector, html) =>
-      page
-        .locator(selector)
-        .first()
-        .evaluate((element, markup) => element.insertAdjacentHTML('beforeend', markup), html);
+    /** What a control adds to the page: markup that is nothing of the product's (`data-decoy`), put at the end of the first element on screen that `selector` finds, and taken out again. */
+    const plant = async (selector, html) => plantIn(page, selector, html);
     const unplant = async () =>
       page.evaluate(() =>
         document.querySelectorAll('[data-decoy]').forEach((element) => element.remove()),
@@ -26866,12 +26952,8 @@ async function checkExtensions(browser, engine, binary, work) {
         `${engine}: ${what}, and its stale offer draws no card: the point it is bound to has a definition that its contract does not`,
       );
     };
-    /** What a control adds to the page: markup that is nothing of the product's (`data-decoy`), put at the end of the first element `selector` finds, and taken out again. */
-    const plant = async (selector, html) =>
-      page
-        .locator(selector)
-        .first()
-        .evaluate((element, markup) => element.insertAdjacentHTML('beforeend', markup), html);
+    /** What a control adds to the page: markup that is nothing of the product's (`data-decoy`), put at the end of the first element on screen that `selector` finds, and taken out again. */
+    const plant = async (selector, html) => plantIn(page, selector, html);
     const unplant = async () =>
       page.evaluate(() =>
         document.querySelectorAll('[data-decoy]').forEach((element) => element.remove()),
