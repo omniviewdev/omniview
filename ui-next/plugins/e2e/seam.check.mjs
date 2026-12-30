@@ -10892,7 +10892,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     // One act makes two assertions true: the host asked again and refusing, with no tab and the row still there, and the toast that says so. So each has a fault of its own once the act is done (the row drawn as healthy; the toast no alert), and the other is tried with it in place.
     await afterwards(
       async () => {
-        await rowCell('Not responding').click();
+        await rowCell('Not responding').dblclick();
         await page.mouse.move(2, 2);
         await waitUntil(
           'the host to be asked once more, and to refuse',
@@ -11112,7 +11112,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     // 8. CHOOSING THE ROW OF A PLUGIN THAT STOPPED opens its page, which says why and offers Retry: one choice, one tab (the window had none open).
     await select('problems');
     await afterwards(async () => {
-      await rowCell('Stopped').click();
+      await rowCell('Stopped').dblclick();
       await page.mouse.move(2, 2);
       await waitUntil(
         'a tab of the plugin that stopped',
@@ -11320,7 +11320,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     await afterwards(
       async () => {
         await rm(modeFile, { force: true });
-        await rowCell('Not responding').click();
+        await rowCell('Not responding').dblclick();
         await page.mouse.move(2, 2);
         await waitUntil(
           'the page of south to open in a tab',
@@ -30779,7 +30779,7 @@ async function checkScope(browser, engine, binary, work) {
     await page.getByRole('option', { name: `Use "${zone}"`, exact: true }).click();
   };
   /** A zone of 24 characters: the most a face says whole (the host's rule for the text of a face). */
-  const LONG_ZONE = 'zone-of-twenty-four-char';
+  const LONG_ZONE = 'zone-named-with-24-marks';
   const lane = (target) => target.locator('[data-shell-part="lane"]');
   const faceOf = (target, label) =>
     lane(target).locator(`[data-shell-part="scopeFace"][data-scope-face="${label}"]`);
