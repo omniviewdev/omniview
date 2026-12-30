@@ -24,6 +24,7 @@ const hostFields = [
   'unanswered',
   'declined',
   'unfollowed',
+  'lender',
   'refused',
 ] as const;
 

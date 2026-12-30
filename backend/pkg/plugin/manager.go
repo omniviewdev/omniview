@@ -303,6 +303,9 @@ func NewManager(
 		rail:               nil, // made by railStore
 		railSettled:        atomic.Bool{},
 	}
+	pm.pidTracker.unsynced = func(err error) {
+		telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "the folder of the plugin process records could not be synced", err)
+	}
 	if source, ok := resourceController.(interface {
 		SetFatalTransportCallback(func(string, plugintypes.PluginBackend, func(func()) bool))
 	}); ok {

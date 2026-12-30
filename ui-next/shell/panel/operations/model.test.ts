@@ -490,12 +490,29 @@ describe('a row', () => {
       source: { id: 'alpha', name: 'Alpha Cloud' },
       target: 'north',
       connection: { kind: 'connection', plugin: 'alpha', connection: 'c-1' },
+      on: { plugin: 'alpha', key: 'c-1', name: 'north' },
       startedAt: T0 + 5000,
       cancel: 'available',
       unread: undefined,
       subject: { kind: 'connection', plugin: 'alpha', connection: 'c-1' },
       message: 'Scanning the second shard',
     });
+  });
+
+  it('says which connection it changes: one that it borrowed, one with no name here, or that nobody says it', () => {
+    const { push, row } = setup();
+    push([
+      {
+        ...task('t1', { source: { pluginID: 'beta' } }),
+        lender: { pluginID: 'alpha', connectionID: 'c-1' },
+      },
+      task('t2', { source: { pluginID: 'alpha', connectionID: 'c-9' } }),
+      task('t3', { source: { pluginID: 'alpha' } }),
+    ]);
+    expect(row('t1').connection).toBeUndefined();
+    expect(row('t1').on).toEqual({ plugin: 'alpha', key: 'c-1', name: 'north' });
+    expect(row('t2').on).toEqual({ plugin: 'alpha', key: 'c-9', name: 'Connection not known' });
+    expect(row('t3').on).toBeUndefined();
   });
 
   it('cleans the text of a producer: no terminal code, and nothing that turns the words around', () => {

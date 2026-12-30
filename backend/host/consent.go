@@ -4,6 +4,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/organization"
+	organizationhost "github.com/omniviewdev/omniview/backend/pkg/organization/host"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/quit"
@@ -20,10 +22,14 @@ func openAsking(
 	coreSettings *settingsservice.Service,
 	resourceController resource.Controller,
 	pluginManager *plugin.Manager,
+	organized **organization.Service,
 ) (consent.Presenter, func() int, *actions.Broker, *actions.Endings) {
 	presenter := consent.NewPresenter(app, func() consent.Theme {
 		return consent.ThemeOf(coreSettings.CategoryValues("appearance"), (*pluginManager).BuiltinTheme)
-	}, resource.ConnectionTiles(resourceController, visualAssets.Small))
+	}, consent.Connections{
+		Tile:        resource.ConnectionTiles(resourceController, visualAssets.Small),
+		Environment: organizationhost.Environments(func() *organization.Service { return *organized }),
+	})
 	presenter, openQuestions := quit.CountQuestions(presenter)
 	// A page's question names its plugin as the plugin manager knows it; without a name it says the id.
 	broker := actions.NewBroker(presenter, actions.WithPluginNames(func(id string) string {

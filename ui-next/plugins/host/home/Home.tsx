@@ -84,6 +84,8 @@ export type HomeConnectionRow = {
   readonly reason?: string | undefined;
   /** A start is under way: the row says so, and is not started again. */
   readonly busy?: boolean | undefined;
+  /** It can be disconnected (`canDisconnect`): its menu offers it. */
+  readonly runs?: boolean | undefined;
   /** Its login was refused, or is not done yet: what the button beside the row says. It signs in, and opens nothing. */
   readonly signIn?: string | undefined;
   /** Its environment. A label: nothing asks or blocks because of it. */
@@ -483,7 +485,7 @@ export function Home({
 }: HomeProps) {
   const page = useRef<HTMLDivElement>(null);
   const keepFocus = useKeptFocus(page);
-  const { wide, gone } = useRoom(page);
+  const { wide, gone, scale } = useRoom(page);
   const { asks, recent, notes } = model;
   const row = { menu, onOpen: onOpenConnection, onSignIn, onCancel };
   // One that comes late stands after those that are there: what a person is about to press keeps its place.
@@ -568,6 +570,7 @@ export function Home({
                 <HomeList
                   model={model}
                   gone={gone}
+                  scale={scale}
                   menu={menu}
                   parts={wide ? NO_PARTS : parts}
                   onOpenPlugin={onOpenPlugin}

@@ -28,7 +28,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ENGINES, normalizeFont } from '../../../packages/kit/probes/probe-lib.mjs';
+import { ENGINES, launch, normalizeFont } from '../../../packages/kit/probes/probe-lib.mjs';
 import {
   NATIVE_VIEWPORTS,
   buildFixtures,
@@ -724,9 +724,7 @@ const production = await serveFixtures(buildFixtures('production'));
 const SECTIONS = { names, titles, twins, memory };
 
 for (const engineName of engineNames) {
-  const browser = await (engineName === 'chromium'
-    ? ENGINES.chromium.launch({ args: ['--font-render-hinting=none'] })
-    : ENGINES[engineName].launch());
+  const browser = await launch(engineName);
   for (const viewportName of viewportNames) {
     const viewport = NATIVE_VIEWPORTS[viewportName];
     // A control runs the one section it is for; ONLY runs the one a developer names; otherwise every section runs.

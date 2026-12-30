@@ -5,6 +5,7 @@ import type { ActionConfirmProps } from '../../consent-ui/ConsentPage';
 import { useSafeFocus } from '../../consent-ui/safeFocus';
 import styles from './ActionConfirm.module.css';
 import { useArmed } from './armed';
+import { sameEnvironment } from '../shell/doubt';
 import { Tiled } from './Tile';
 import { useContentHeight } from './contentHeight';
 
@@ -14,12 +15,24 @@ type Props = Omit<ActionConfirmProps, 'request'> & {
 
 /** The question before an end of the app, a plugin or a connection cuts off running operations, and then the wait for them to stop. */
 export function EndOperations({
-  request: { title, label = '', operations, stopping, alsoEnds, unsaved, discards },
+  request: {
+    connectionEnvironment,
+    connectionName,
+    connectionTile,
+    title,
+    label = '',
+    operations,
+    stopping,
+    alsoEnds,
+    unsaved,
+    discards,
+  },
   onDecision,
   refusedNos,
   onContentHeight,
 }: Props) {
   const titleId = useId();
+  const placeId = useId();
   const root = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -63,12 +76,23 @@ export function EndOperations({
       data-ov-area="content"
       role="alertdialog"
       aria-labelledby={titleId}
+      aria-describedby={placeId}
     >
       <header ref={header} className={styles.header}>
         <div id={titleId} className={styles.title}>
           <Text as="h1" variant="heading">
             {visibleText(title)}
           </Text>
+        </div>
+        <div id={placeId}>
+          {/* What ends, which the title does not name. */}
+          <Tiled
+            tile={connectionName === '' ? undefined : connectionTile}
+            environment={connectionEnvironment}
+            name={connectionName}
+          >
+            {connectionName === '' ? null : <bdi>{visibleText(connectionName)}</bdi>}
+          </Tiled>
         </div>
       </header>
       <div
@@ -90,7 +114,7 @@ export function EndOperations({
                 id: String(index),
                 title: <bdi>{name}</bdi>,
                 detail:
-                  operation.tile === undefined ? (
+                  operation.tile === undefined && operation.environment === undefined ? (
                     <bdi>{source}</bdi>
                   ) : (
                     <span className={styles.source}>
@@ -100,7 +124,18 @@ export function EndOperations({
                           <span className={styles.between}> · </span>
                         </>
                       )}
-                      <Tiled tile={operation.tile} name={operation.where ?? ''}>
+                      <Tiled
+                        tile={operation.tile}
+                        // Said once, over the list, while it is the same of the same connection.
+                        environment={
+                          operation.where === connectionName &&
+                          sameEnvironment(operation.environment, connectionEnvironment)
+                            ? undefined
+                            : operation.environment
+                        }
+                        brief
+                        name={operation.where ?? ''}
+                      >
                         <bdi className={styles.line}>{visibleText(operation.where ?? '')}</bdi>
                       </Tiled>
                     </span>

@@ -213,9 +213,20 @@
     margin-block-start: calc((1lh - 16px) / 2);
   }
 
-  .tiled > :not([data-ov-part='avatar']) {
-    align-self: baseline;
+  /* The name is whole, on as many lines as it needs. The word of the environment goes to a line of its own before the name gets less. */
+  .named,
+  .beside {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--ov-spacing-6);
     min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* On one line with others the name is cut, and its tip has it whole. */
+  .beside {
+    flex-wrap: nowrap;
   }
 
   /* The plugin and the connection of an operation, on one line: each is cut, and neither goes. */

@@ -27,7 +27,7 @@ function asked(text = 'one\ntwo\nthree\nfour\nfive') {
   render(<PastePrompt guard={guard} />);
   expect(screen.queryByRole('alertdialog')).toBeNull();
   act(() => {
-    guard.ask({ text, name: 'zsh', send });
+    guard.ask({ text, name: 'zsh', of: undefined, send });
   });
   return { guard, send, dialog: screen.getByRole('alertdialog') };
 }
@@ -70,7 +70,7 @@ describe('the paste question', () => {
     const input = screen.getByRole('textbox');
     input.focus();
     act(() => {
-      guard.ask({ text: 'a\nb', name: 'zsh', send: vi.fn() });
+      guard.ask({ text: 'a\nb', name: 'zsh', of: undefined, send: vi.fn() });
     });
     await userEvent.setup().keyboard('{Enter}');
     expect(input).toHaveFocus();
@@ -149,8 +149,8 @@ describe('the paste question', () => {
     const guard = createPasteGuard();
     render(<PastePrompt guard={guard} />);
     act(() => {
-      guard.ask({ text: 'a\nb', name: 'one', send: vi.fn() });
-      guard.ask({ text: 'c\nd', name: 'two', send: vi.fn() });
+      guard.ask({ text: 'a\nb', name: 'one', of: undefined, send: vi.fn() });
+      guard.ask({ text: 'c\nd', name: 'two', of: undefined, send: vi.fn() });
     });
     expect(within(screen.getByRole('alertdialog')).getByText('one')).toBeDefined();
     await userEvent.click(

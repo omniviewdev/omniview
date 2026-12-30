@@ -122,8 +122,19 @@ function Row({
 }
 
 /** A value from outside the host, escaped. It is whole in the page, which holds it to two lines so that no one name takes the room of the other facts, and cuts the middle of one that is longer; the details draw it whole. */
-function Named({ text }: { readonly text: string }) {
+function Named({
+  text,
+  isWhole = false,
+}: {
+  readonly text: string;
+  /** The name of a connection: it may be told from another by any part of it. */
+  readonly isWhole?: boolean;
+}) {
   const shown = visibleText(text);
+  if (isWhole) {
+    return <bdi>{shown}</bdi>;
+  }
+
   if (shown.length <= NAME_ENDS.whole) {
     return (
       <span className={styles.clip}>
@@ -782,7 +793,7 @@ const FACT_ICONS: Readonly<Record<string, IconName>> = {
 /** One value of a row: an address is whole, and wraps after the dots of its host; a note, a warning and what only explains stand beside it. */
 function FactLine({
   label,
-  value: { text, was, note = '', help = '', warn = '', address, tile },
+  value: { text, was, note = '', help = '', warn = '', address, tile, environment },
 }: {
   readonly label: string;
   readonly value: HostFact['values'][number];
@@ -802,7 +813,7 @@ function FactLine({
           <bdi>{breakableAfterDots(visibleText(text))}</bdi>
         </span>
       ) : (
-        <Tiled tile={tile} name={text}>
+        <Tiled tile={tile} environment={environment} name={text}>
           <Text variant={label === 'Target' || label === 'Credential' ? 'title' : 'body'}>
             <bdi>{visibleText(text)}</bdi>
           </Text>
@@ -1217,10 +1228,13 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
               <Row icon="box" label="Target">
                 <Tiled
                   tile={targetKind === 'Connection' ? request.connectionTile : undefined}
+                  environment={
+                    targetKind === 'Connection' ? request.connectionEnvironment : undefined
+                  }
                   name={target}
                 >
                   <Text variant="title">
-                    <Named text={target} />
+                    <Named text={target} isWhole={targetKind === 'Connection'} />
                   </Text>
                 </Tiled>
                 {targetKind !== '' && (
@@ -1247,11 +1261,15 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
                 ? { icon: 'package', label: 'File' }
                 : { icon: 'server', label: 'Connection' })}
             >
-              <Tiled tile={request.connectionTile} name={connection}>
+              <Tiled
+                tile={request.connectionTile}
+                environment={request.connectionEnvironment}
+                name={connection}
+              >
                 {connection === connectionID ? (
                   <HostId id={connectionID} />
                 ) : (
-                  <Named text={connection} />
+                  <Named text={connection} isWhole />
                 )}
               </Tiled>
               {connection !== connectionID && connectionID !== '' && <HostId id={connectionID} />}

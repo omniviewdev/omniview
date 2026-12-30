@@ -3,7 +3,7 @@
 // Timings are observations, not machine-dependent pass/fail budgets.
 import { writeFileSync } from 'node:fs';
 import { buildEditorFixture } from './editor-fixture-build.mjs';
-import { ENGINES } from './probe-lib.mjs';
+import { ENGINES, launch } from './probe-lib.mjs';
 import { serve } from './serve.mjs';
 
 const fixture = 'packages/kit/probes/editor-fixture.html';
@@ -824,11 +824,7 @@ try {
   const { url, server } = await serve(output);
   listener = server;
   for (const engine of (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',')) {
-    const browser = await ENGINES[engine].launch(
-      engine === 'chromium'
-        ? { args: ['--font-render-hinting=none'], ignoreDefaultArgs: ['--hide-scrollbars'] }
-        : {},
-    );
+    const browser = await launch(engine);
     try {
       const defaultSizes = control ? '1440x900' : Object.keys(viewports).join(',');
       for (const size of (process.env.VIEWPORTS ?? defaultSizes).split(',')) {

@@ -23,6 +23,7 @@ import { fileManagerName } from './links/links';
 import { integrationWords } from './integration';
 import type { BellMarks } from './bells';
 import type { PasteGuard } from './pasteGuard';
+import { keyOf } from '../../organization/environment';
 import { readLayout, type KeyboardHost } from './layout';
 import type { PreferencesSource } from './preferences';
 import { loadXtermEngine } from './loadEngine';
@@ -338,7 +339,12 @@ function TerminalView({
         pastes === undefined
           ? undefined
           : (request) => {
-              pastes.ask({ ...request, name: label, owner: session.id });
+              pastes.ask({
+                ...request,
+                name: label,
+                of: keyOf(session.context),
+                owner: session.id,
+              });
             },
       platform,
       label: input,

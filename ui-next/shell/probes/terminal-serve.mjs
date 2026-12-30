@@ -16,6 +16,15 @@ import { fromBase64, toBase64 } from './terminal-host.mjs';
 export async function serveContext(context, host) {
   /** For each page: the load that is current (`windowId`), the streams it opened (by the page's own id), and the frames waiting to be handed to it. */
   const pages = new Map();
+  /** The streams of the page loads that are over, by load (`windowId`): the request that carries a page's farewell can come after the page was replaced, and the host is handed it then too. */
+  const gone = new Map();
+
+  /** A page load is over: its streams end. */
+  const end = (state) => {
+    for (const stream of state.streams.values()) stream.close();
+    gone.set(state.windowId, state.streams);
+    state.streams = new Map();
+  };
 
   const stateOf = (page) => {
     let state = pages.get(page);
@@ -51,18 +60,14 @@ export async function serveContext(context, host) {
     const state = pages.get(page);
     if (state === undefined) return;
     pages.delete(page);
-    for (const stream of state.streams.values()) stream.close();
-    state.streams.clear();
+    end(state);
   };
 
   await context.exposeBinding('__host', async ({ page }, windowId, method, args) => {
     const state = stateOf(page);
     if (method === 'hello') {
       // A page that loaded again is a new load of the same page: the streams of the old one end.
-      if (state.windowId !== undefined && state.windowId !== windowId) {
-        for (const stream of state.streams.values()) stream.close();
-        state.streams.clear();
-      }
+      if (state.windowId !== undefined && state.windowId !== windowId) end(state);
 
       state.windowId = windowId;
       state.path = new URL(page.url()).pathname;
@@ -150,6 +155,7 @@ export async function serveContext(context, host) {
       for (const state of pages.values()) {
         if (state.windowId === body.windowId) state.streams.get(body.id)?.send(frame);
       }
+      gone.get(body.windowId)?.get(body.id)?.send(frame);
 
       response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
     });

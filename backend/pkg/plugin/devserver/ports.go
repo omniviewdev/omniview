@@ -36,6 +36,8 @@ type PortAllocator struct {
 	sources    map[string]string
 	portPolicy devcontract.PortPolicy
 	supervised bool
+	// unsynced is told of records that are in place and whose folder could not be synced. It may be nil.
+	unsynced func(error)
 }
 
 func NewPortAllocator(root *appstate.ScopedRoot) *PortAllocator {
@@ -207,7 +209,20 @@ func (pa *PortAllocator) SavePIDs() error {
 	if err != nil {
 		return err
 	}
-	return pa.stateRoot.ReplaceFile(devserverPIDFileName, b)
+	return pa.replacePIDs(b)
+}
+
+// replacePIDs gives the file of the records new content. One that is in place and may not outlast a crash of the machine is written: no server outlasts
+// that crash either.
+func (pa *PortAllocator) replacePIDs(data []byte) error {
+	err := pa.stateRoot.ReplaceFile(devserverPIDFileName, data)
+	if errors.Is(err, appstate.ErrDirectoryNotSynced) {
+		if pa.unsynced != nil {
+			pa.unsynced(err)
+		}
+		return nil
+	}
+	return err
 }
 
 func (pa *PortAllocator) CleanupStaleProcesses(ctx context.Context, logger logging.Logger) {
@@ -246,7 +261,7 @@ func (pa *PortAllocator) CleanupStaleProcesses(ctx context.Context, logger loggi
 		delete(data, key)
 	}
 	if b, err = json.Marshal(data); err == nil {
-		if err = pa.stateRoot.ReplaceFile(devserverPIDFileName, b); err != nil {
+		if err = pa.replacePIDs(b); err != nil {
 			telemetryutil.LogError(ctx, logger, logging.LevelWarn, "persist retained Vite ownership records", err)
 		}
 	}

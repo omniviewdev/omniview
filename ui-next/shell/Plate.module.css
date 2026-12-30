@@ -5,7 +5,7 @@
     flex: 0 0 auto;
     box-sizing: border-box;
     block-size: 13px;
-    max-inline-size: min(120px, 100%);
+    max-inline-size: min(calc(120px * var(--ov-text-scale)), 100%);
     padding-inline: var(--ov-spacing-4);
     border: 1px solid var(--ov-border-control);
     border-radius: var(--ov-radius-small);
@@ -28,5 +28,20 @@
     border-color: var(--ov-fg);
     background-color: var(--ov-fg);
     color: var(--ov-fill);
+  }
+
+  .words {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--ov-spacing-4);
+    min-inline-size: 0;
+  }
+
+  .doubt {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-weight: 400;
+    line-height: var(--ov-lh-16);
   }
 }

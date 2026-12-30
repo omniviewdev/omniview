@@ -53,6 +53,7 @@ import (
 	leftopendesktop "github.com/omniviewdev/omniview/backend/pkg/leftopen/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/links"
 	"github.com/omniviewdev/omniview/backend/pkg/opener"
+	"github.com/omniviewdev/omniview/backend/pkg/organization"
 	organizationdesktop "github.com/omniviewdev/omniview/backend/pkg/organization/desktop"
 	organizationhost "github.com/omniviewdev/omniview/backend/pkg/organization/host"
 	organizationviews "github.com/omniviewdev/omniview/backend/pkg/organization/views"
@@ -504,7 +505,8 @@ func Run(cfg Config) {
 	actionTraceFilter := telemetrySvc.TraceExportFilter()
 	resourceController.SetTraceStageFilter(actionTraceFilter)
 	var pluginManager plugin.Manager
-	presenter, openQuestions, broker, endings := openAsking(app, visualAssets, coreSettings, resourceController, &pluginManager)
+	var organized *organization.Service // Opened below, before a plugin starts.
+	presenter, openQuestions, broker, endings := openAsking(app, visualAssets, coreSettings, resourceController, &pluginManager, &organized)
 	resourceController.SetBroker(broker)
 	resourceController.SetDerived(visualEngine)
 	// Before a plugin starts: the image store collects nothing until it knows which pictures connections have.
@@ -654,7 +656,7 @@ func Run(cfg Config) {
 		return metricController.BeginConnectionChange(pluginID, connectionID)
 	})
 	// Evidence of which system is behind each connection is kept from the first listing on.
-	organized := organizationhost.Open(stateDir.Root(), profile.Descriptor.Channel, settingsStore, organizationhost.Names{
+	organized = organizationhost.Open(stateDir.Root(), profile.Descriptor.Channel, settingsStore, organizationhost.Names{
 		App: func(id string) string {
 			name, _ := pluginName(id) // One that is not loaded has the name that it had.
 			return name

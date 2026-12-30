@@ -12,8 +12,9 @@ import type {
   HomeFolder,
   HomeShelf,
 } from './Home';
-import { environmentOf, sameEnvironment } from '../organization/environments';
-import { faceOf, loginActOf } from '../../../shell/connections/words';
+import { sameEnvironment } from '../../../shell/doubt';
+import { environmentOf } from '../organization/environments';
+import { canDisconnect, faceOf, loginActOf } from '../../../shell/connections/words';
 import { type HostConnection } from '../../../shell/connections/types';
 import { type ConnectionsState } from '../../../shell/connections/types';
 import { labelled, labelOf, type Labelled } from '../../../shell/connections/labels';
@@ -165,6 +166,7 @@ function rowOf(
         ? undefined
         : live.reason,
     busy: live.state === 'connecting',
+    ...(canDisconnect(live) ? { runs: true } : {}),
     signIn: live.busy === undefined && face.closed === undefined ? loginActOf(live) : undefined,
     ...(face.closed === undefined ? {} : { closed: true }),
   };

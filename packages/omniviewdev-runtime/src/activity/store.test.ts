@@ -47,6 +47,14 @@ function streamingAttempt(attempt: 1 | 2) {
 }
 
 describe('revisioned activity read model', () => {
+  it('takes the lender of a run, which is told after the run began at the same revision', () => {
+    const store = new ActivityStore();
+    const lender = { pluginID: 'beta', connectionID: 'north' };
+    store.applySnapshot({ revision: 2, records: [record('lent', 2)] });
+    store.applyChange({ revision: 2, records: [{ ...record('lent', 2), lender }] });
+    expect(store.getSnapshot().records[0]?.lender).toEqual(lender);
+  });
+
   it('takes a newer run of the same record revision, and never an older one', () => {
     const store = new ActivityStore();
     const at = (revision: number): ActivityRecord => ({

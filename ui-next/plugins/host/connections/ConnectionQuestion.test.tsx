@@ -15,6 +15,7 @@ const question: Question = {
   title: 'Remove connection',
   icon: 'trash',
   tone: 'danger',
+  of: { plugin: 'acme', key: 'c', name: 'c' },
   subject: { name: 'north', kind: 'Connection' },
   message: 'Nothing it points to is changed.',
   confirmLabel: 'Remove',

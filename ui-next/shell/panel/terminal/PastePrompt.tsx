@@ -1,5 +1,6 @@
 import { Button } from '@omniviewdev/kit';
 import { useId, useSyncExternalStore } from 'react';
+import { ConnectionInWords } from '../../organization/environment';
 import { useModalFocus } from '../../useModalFocus';
 import type { PasteGuard, PastePrompt as Prompt } from './pasteGuard';
 import styles from './PastePrompt.module.css';
@@ -18,6 +19,7 @@ function PromptDialog({ guard, prompt }: PromptDialogProps) {
   const ids = useId();
   const titleId = `${ids}-title`;
   const bodyId = `${ids}-body`;
+  const nameId = `${ids}-name`;
   const { preview } = prompt;
 
   return (
@@ -26,7 +28,7 @@ function PromptDialog({ guard, prompt }: PromptDialogProps) {
       className={styles.scrim}
       role="alertdialog"
       aria-labelledby={titleId}
-      aria-describedby={bodyId}
+      aria-describedby={`${nameId} ${bodyId}`}
       data-shell-part="pastePrompt"
       onCancel={(event) => {
         // Escape: the browser would close the dialog itself, and the guard would still be asking.
@@ -44,9 +46,12 @@ function PromptDialog({ guard, prompt }: PromptDialogProps) {
         <h2 id={titleId} className={styles.title}>
           {`Paste ${count(preview.total)} lines?`}
         </h2>
-        <p className={styles.name} dir="auto">
-          {prompt.name}
-        </p>
+        <div id={nameId} className={styles.who}>
+          <p className={styles.name} dir="auto">
+            {prompt.name}
+          </p>
+          <ConnectionInWords of={prompt.of} />
+        </div>
         <div id={bodyId}>
           <ul
             className={styles.preview}

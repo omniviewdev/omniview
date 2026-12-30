@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ActionConfirm } from '../ui-next/consent/ActionConfirm';
 import { ConsentPage } from './ConsentPage';
@@ -204,6 +204,94 @@ describe('the question before an end', () => {
         name: 'Disable plugin “Tools⟦U+202E⟧” and stop 1 running operation?',
       }),
     ).toBeVisible();
+  });
+
+  it('says that the connection which ends is production, and each connection that something runs on', async () => {
+    const production = { word: 'Production', production: true };
+    ask({
+      ...question,
+      connectionEnvironment: production,
+      operations: [
+        { ...question.operations[0], environment: production },
+        {
+          title: 'Copy',
+          state: 'Running',
+          plugin: 'Charts',
+          where: 'gone',
+          environment: production,
+        },
+        question.operations[1],
+      ],
+    });
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveAccessibleDescription('Production');
+    expect(dialog.querySelectorAll('[data-shell-part="plate"]')).toHaveLength(3);
+  });
+
+  it('names the connection that ends beside its tile and its environment, and says that it is production once', async () => {
+    const production = { word: 'Production', production: true };
+    ask({
+      ...question,
+      connectionName: 'orders',
+      connectionTile: { letters: 'OR', tone: 'teal' },
+      connectionEnvironment: production,
+      operations: [{ ...question.operations[0], environment: production }],
+    });
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveAccessibleDescription('orders Production');
+    expect(dialog.querySelectorAll('[data-shell-part="plate"]')).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      'of another connection',
+      { where: 'prod-cluster', environment: { word: 'Production', production: true } },
+      undefined,
+    ],
+    [
+      'of another connection that is production too',
+      { where: 'prod-cluster', environment: { word: 'Production', production: true } },
+      { word: 'Production', production: true },
+    ],
+    [
+      'marked after the question opened',
+      { where: 'orders', environment: { word: 'Production', production: true } },
+      undefined,
+    ],
+    [
+      'with a doubt that came later',
+      { where: 'orders', environment: { word: 'Production', production: true, doubt: 'unread' } },
+      { word: 'Production', production: true },
+    ],
+  ])('says the environment of an operation %s', async (_name, operation, environment) => {
+    ask({
+      ...question,
+      connectionName: 'orders',
+      connectionEnvironment: environment,
+      operations: [{ ...question.operations[0], ...operation }],
+    });
+    const list = within(await screen.findByRole('alertdialog')).getByRole('list');
+    expect(list.querySelectorAll('[data-shell-part="plate"]')).toHaveLength(1);
+  });
+
+  it('keeps an operation on its line: why its mark may not hold is in the tip', async () => {
+    const doubted = { word: 'Production', production: true, doubt: 'unread' };
+    ask({ ...question, operations: [{ ...question.operations[0], environment: doubted }] });
+    const plate = (await screen.findByRole('alertdialog')).querySelector(
+      '[data-shell-part="plate"]',
+    );
+    expect(plate).toHaveTextContent('Production?');
+    expect(screen.queryByText('Cannot be read now')).toBeNull();
+  });
+
+  it('says in words why the mark of the connection which ends may not hold', async () => {
+    ask({
+      ...question,
+      connectionEnvironment: { word: 'Production', production: true, doubt: 'unread' },
+    });
+    expect(await screen.findByRole('alertdialog')).toHaveAccessibleDescription(
+      'Production? Cannot be read now',
+    );
   });
 
   it('stops only by its command', async () => {

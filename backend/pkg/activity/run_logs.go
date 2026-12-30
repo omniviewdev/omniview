@@ -17,7 +17,17 @@ func (s *Service) LendOwnedTask(owner, id, lender, connectionID string) {
 	defer s.mu.Unlock()
 	if _, err := s.ownedLocked(owner, id); err == nil {
 		s.setRunLogLocked(id, runLog{lender: sdk.Source{PluginID: lender, ConnectionID: connectionID, Resource: nil}, ended: false})
+		// The windows heard of the run as it began, before this was said of it.
+		held := s.state.Records[id]
+		s.publishWithdrawnLocked(&held)
 	}
+}
+
+func (s *Service) lenderLocked(id string) *sdk.Source {
+	if lender := s.runLogs[id].lender; lender.PluginID != "" {
+		return &lender
+	}
+	return nil
 }
 
 // EndRunLogs drops the log lines of the runs of a connection that ended, of every run of a plugin when it names no connection, and of all

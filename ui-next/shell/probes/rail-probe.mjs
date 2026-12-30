@@ -25,7 +25,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ENGINES, normalizeFont } from '../../../packages/kit/probes/probe-lib.mjs';
+import { ENGINES, launch, normalizeFont } from '../../../packages/kit/probes/probe-lib.mjs';
 import { NATIVE_VIEWPORTS, buildFixtures, open, serveFixtures, sleep } from './harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -308,9 +308,7 @@ async function states(browser, engine, viewportName, viewport, origin) {
 // ---------------------------------------------------------------------------------------------------------------------------
 const production = await serveFixtures(buildFixtures('production'));
 for (const engineName of engineNames) {
-  const browser = await (engineName === 'chromium'
-    ? ENGINES.chromium.launch({ args: ['--font-render-hinting=none'] })
-    : ENGINES[engineName].launch());
+  const browser = await launch(engineName);
   for (const viewportName of viewportNames) {
     const viewport = NATIVE_VIEWPORTS[viewportName];
     await geometry(browser, engineName, viewportName, viewport, production.origin);

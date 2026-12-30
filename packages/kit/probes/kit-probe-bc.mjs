@@ -19,6 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ENGINES,
+  launch,
   VIEWPORTS,
   deviations,
   measure,
@@ -347,7 +348,7 @@ const { server, partsUrl: url } = await serve(dist);
 const timings = {};
 try {
   for (const engineName of engineNames) {
-    const browser = await ENGINES[engineName].launch();
+    const browser = await launch(engineName);
     for (const vpName of viewportNames) {
       const t = Date.now();
       const where = `${engineName} ${vpName}`;

@@ -547,6 +547,7 @@ export function ChecksSettings({ level, form, api }: ChecksSettingsProps) {
       {check === undefined ? null : (
         <CheckSheet
           key={check.id}
+          of={selected && { plugin: selected.plugin, key: selected.connection }}
           check={check}
           running={running}
           refused={refused}

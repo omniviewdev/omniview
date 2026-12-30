@@ -6,10 +6,10 @@ import {
   Notice,
   SectionCard,
   Select,
-  Sheet,
   TextInput,
   type KeyValueRow,
 } from '@omniviewdev/kit';
+import { ConnectionSheet } from '../organization/environment';
 import { useEffect, useRef, useState } from 'react';
 import { ConnectionLabel } from '../ConnectionLabel';
 import { boundTo } from './core/bindings';
@@ -262,7 +262,8 @@ function SuggestedSheet({ accepted, snapshot, store, onClose }: SheetProps) {
 
   const settled = made === undefined ? undefined : SUGGESTED.named;
   return (
-    <Sheet
+    <ConnectionSheet
+      of={{ plugin: row.plugin, key: row.connection }}
       title={binds ? BIND.bind.title : ISSUED.title}
       icon={binds ? 'plug' : 'key-round'}
       size="standard"
@@ -345,6 +346,6 @@ function SuggestedSheet({ accepted, snapshot, store, onClose }: SheetProps) {
         <Notice tone="warning">{SUGGESTED.made}</Notice>
       )}
       {failure === undefined ? null : <Notice tone="error">{failure}</Notice>}
-    </Sheet>
+    </ConnectionSheet>
   );
 }

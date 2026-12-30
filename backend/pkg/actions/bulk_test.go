@@ -1103,8 +1103,8 @@ func TestTrackedActionCannotInjectBatchParent(t *testing.T) {
 	require.Empty(t, f.activity.Snapshot().Records)
 }
 
-// What a batch had sent when its window closed runs to its end; the rest of it is not sent.
-func TestABatchSentBeforeItsWindowClosedRunsToItsEnd(t *testing.T) {
+// The person's yes was to the whole batch: it goes on when the window that asked closes.
+func TestABatchOutlivesTheWindowThatAsked(t *testing.T) {
 	for _, streaming := range []bool{false, true} {
 		t.Run(fmt.Sprintf("streaming=%t", streaming), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -1149,7 +1149,7 @@ func TestABatchSentBeforeItsWindowClosedRunsToItsEnd(t *testing.T) {
 				require.NoError(t, sent.Err(), "the window's close cut what was sent")
 				close(release)
 				f.terminal(t, parent)
-				require.Equal(t, map[string]string{"deployment-0": "succeeded", "deployment-1": "cancelled"}, f.childStates(parent.ID))
+				require.Equal(t, map[string]string{"deployment-0": "succeeded", "deployment-1": "succeeded"}, f.childStates(parent.ID))
 			})
 		})
 	}

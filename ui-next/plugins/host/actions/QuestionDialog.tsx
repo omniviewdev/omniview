@@ -219,9 +219,9 @@ export function QuestionDialog({
               ))}
             </dl>
           )}
-          {names === undefined ? null : <ActionPlace items={items} names={names} />}
         </Stack>
       }
+      place={names === undefined ? undefined : <ActionPlace items={items} names={names} />}
       onConfirm={() => {
         dialog.answer(true, typedName);
       }}

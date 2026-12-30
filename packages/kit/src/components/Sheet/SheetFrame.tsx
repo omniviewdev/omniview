@@ -20,6 +20,8 @@ type SheetFrameProps = {
   readonly icon: IconName | undefined;
   readonly meta: string | undefined;
   readonly identity?: IdentityRef | undefined;
+  readonly markId: string;
+  readonly mark: ReactNode;
   readonly actions?: ReactNode;
   readonly footer: ReactNode;
   /** The user asks to close: the Close control. */
@@ -40,6 +42,8 @@ export function SheetFrame({
   icon,
   meta,
   identity,
+  markId,
+  mark,
   actions,
   footer,
   onClose,
@@ -80,6 +84,11 @@ export function SheetFrame({
           </div>
         ) : (
           heading
+        )}
+        {mark === undefined ? null : (
+          <span id={markId} className={styles.mark} data-ov-part="mark">
+            {mark}
+          </span>
         )}
         {actions}
         <IconButton

@@ -35,6 +35,7 @@ function rig(questions: Record<string, CloseQuestion | undefined> = {}): Rig {
   );
   const guard = createCloseGuard({
     questionOf: asked,
+    whereOf: () => undefined,
     nameOf: (id) => store.selectors.sessionItem(store.getSnapshot(), id)?.name ?? id,
   });
   return { store, guard, guarded: guard.guard(store), ids, asked };
@@ -62,7 +63,12 @@ describe('a close with a question', () => {
     const result = guarded.closeSession(ids[1] ?? '');
     expect(result.status).not.toBe('done');
     expect(store.getSnapshot().sessions[ids[1] ?? '']).toBeDefined();
-    expect(guard.getSnapshot()).toEqual({ session: ids[1], name: 'two', question: QUESTION });
+    expect(guard.getSnapshot()).toEqual({
+      session: ids[1],
+      name: 'two',
+      of: undefined,
+      question: QUESTION,
+    });
   });
 
   it('closes the session when the person confirms, through the store, and answers where the strip went', () => {
@@ -98,7 +104,12 @@ describe('a close with a question', () => {
     expect(guarded.closeSession(ids[2] ?? '').status).toBe('refused');
     expect(guard.getSnapshot()).toBe(first);
     guard.cancel();
-    expect(guard.getSnapshot()).toEqual({ session: ids[2], name: 'three', question: QUESTION });
+    expect(guard.getSnapshot()).toEqual({
+      session: ids[2],
+      name: 'three',
+      of: undefined,
+      question: QUESTION,
+    });
     expect(store.getSnapshot().sessions[ids[2] ?? '']).toBeDefined();
     guard.cancel();
     expect(guard.getSnapshot()).toBeNull();
@@ -189,6 +200,7 @@ function asyncRig(options: { readonly focused?: boolean } = {}) {
   const askedAbout: Array<string | undefined> = [];
   const guard = createCloseGuard({
     questionOf,
+    whereOf: () => undefined,
     nameOf: (id) => store.selectors.sessionItem(store.getSnapshot(), id)?.name ?? id,
     focused: (session) => {
       sampled.push(Object.keys(store.getSnapshot().sessions).length);
@@ -235,7 +247,12 @@ describe('a close whose question is asked of the producer first', () => {
     guard.subscribe(heard);
     guarded.closeSession(ids[1] ?? '');
     await answer(0, QUESTION);
-    expect(guard.getSnapshot()).toEqual({ session: ids[1], name: 'two', question: QUESTION });
+    expect(guard.getSnapshot()).toEqual({
+      session: ids[1],
+      name: 'two',
+      of: undefined,
+      question: QUESTION,
+    });
     expect(heard).toHaveBeenCalledTimes(1);
     expect(store.getSnapshot().sessions[ids[1] ?? '']).toBeDefined();
     expect(closedLater).not.toHaveBeenCalled();
@@ -328,7 +345,7 @@ describe('a close whose question is asked of the producer first', () => {
     guarded.closeSession(ids[1] ?? '');
     await answer(1, QUESTION);
     const onScreen = guard.getSnapshot();
-    expect(onScreen).toEqual({ session: ids[1], name: 'two', question: QUESTION });
+    expect(onScreen).toEqual({ session: ids[1], name: 'two', of: undefined, question: QUESTION });
     // The answer for the first session arrives while the second is asked about, and changes nothing the person sees.
     await answer(0, { ...QUESTION, body: 'Something else.' });
     expect(guard.getSnapshot()).toBe(onScreen);
@@ -348,6 +365,7 @@ describe('a close whose question is asked of the producer first', () => {
     expect(guard.getSnapshot()).toEqual({
       session: ids[0],
       name: 'one',
+      of: undefined,
       question: { ...QUESTION, body: 'Something else.' },
     });
     expect(guard.confirm()).toMatchObject({ status: 'done', closed: ids[0] });
@@ -435,6 +453,7 @@ describe('a close whose question is asked of the producer first', () => {
         asks += 1;
         return asks === 1 ? Promise.resolve(undefined) : QUESTION;
       },
+      whereOf: () => undefined,
       nameOf: () => 'one',
       focused: () => {
         looks += 1;

@@ -84,7 +84,7 @@ func exactSourceState(state, continuity string) bool {
 // both the view count and the action refresh claim.
 func (s *sourceSession) canCoverWindowLocked(window string) bool {
 	held := s.ownerSet()[window]
-	return held.window && held.views > 0 && !s.runQueued && s.runTimer == nil && len(s.runKeys) == 0
+	return held.window && held.views > 0 && !s.runQueued && s.runOwedFrom.IsZero() && len(s.runBatches) == 0
 }
 
 // coverUsableLocked says that the session can serve the reader now: it holds a snapshot, has not failed, reads under the reader's binding, and follows its source or has read it
