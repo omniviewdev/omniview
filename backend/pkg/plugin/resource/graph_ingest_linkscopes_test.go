@@ -549,27 +549,33 @@ func TestAWaitThatIsOverSettlesBeforeAnotherBegins(t *testing.T) {
 	})
 }
 
+// answersAs has the catalog of the connection name another environment, or say more or less of the same one, and waits for the source that follows the pods then.
+func (z *zonesRig) answersAs(revision string, environment []resourcev2.EnvironmentIdentity) {
+	z.t.Helper()
+	catalog := z.provider.currentCatalog()
+	z.provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		result, err := catalog(ctx, req)
+		for i := range result.Types {
+			result.Types[i].Environment = environment
+		}
+		return result, err
+	})
+	z.provider.mu.Lock()
+	z.provider.revision = revision
+	z.provider.mu.Unlock()
+	z.ctrl.Registry().Invalidate("p1", "conn-1")
+	z.ingest.catalogObserved("p1", resourcev2.AccessRoute{Connection: "conn-1"}, revision)
+	z.opened()
+	synctest.Wait()
+}
+
 // The same connection answers as another cluster or account: nothing of the one before is a resource of it, and a wait that ran for that one is none of the new one's.
 func TestAnotherEnvironmentKeepsNothingOfTheOneBefore(t *testing.T) {
 	bothWays(t, func(t *testing.T, recorded bool) {
 		z := newZonesRig(t, recorded)
 		z.lists(listedPart, z.pod("old", "a"))
 		z.pass(graphKeysUnsureBound - time.Minute)
-		catalog := z.provider.currentCatalog()
-		z.provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-			result, err := catalog(ctx, req)
-			for i := range result.Types {
-				result.Types[i].Environment = ingestTestEnvironment("uid-2")
-			}
-			return result, err
-		})
-		z.provider.mu.Lock()
-		z.provider.revision = "r2"
-		z.provider.mu.Unlock()
-		z.ctrl.Registry().Invalidate("p1", "conn-1")
-		z.ingest.catalogObserved("p1", resourcev2.AccessRoute{Connection: "conn-1"}, "r2")
-		z.opened()
-		synctest.Wait()
+		z.answersAs("r2", ingestTestEnvironment("uid-2"))
 		assert.Empty(t, groupHits(z.index, groupA))
 
 		z.lists(listedPart, z.pod("one", "a"), z.pod("two", "b"))
@@ -580,6 +586,26 @@ func TestAnotherEnvironmentKeepsNothingOfTheOneBefore(t *testing.T) {
 		z.finds(false, "one", "two")
 		z.pass(time.Minute)
 		z.finds(false, "one")
+	})
+}
+
+// A cluster that says one more thing of what it is stays the same one, and one that shares the authority of another, as clusters made on one machine do, is another.
+func TestTheSameEnvironmentThatSaysMoreOfItselfKeepsItsLinks(t *testing.T) {
+	identities := func(cluster string) []resourcev2.EnvironmentIdentity {
+		return []resourcev2.EnvironmentIdentity{
+			{Scheme: "cluster", ID: cluster, Strength: resourcev2.EnvironmentStrong, Exclusive: true},
+			{Scheme: "authority", ID: "shared", Strength: resourcev2.EnvironmentStrong},
+		}
+	}
+	bothWays(t, func(t *testing.T, recorded bool) {
+		z := newZonesRig(t, recorded)
+		z.lists(listedWhole, z.pod("one", "a"))
+		z.answersAs("r2", identities("uid-1"))
+		z.finds(false, "one")
+		z.lists(listedWhole, z.pod("one", "a"))
+		z.finds(true, "one")
+		z.answersAs("r3", identities("uid-2"))
+		assert.Empty(t, groupHits(z.index, groupA))
 	})
 }
 
