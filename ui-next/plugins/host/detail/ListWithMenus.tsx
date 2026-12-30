@@ -549,21 +549,12 @@ export function ListWithMenus<TRow>({
           // Ask the provider once for the items of this opening that declare its access arm, and let the answer go when the menu closes.
           let stopAccess = store.requestAccess(target);
           preloadDialogPart();
-          const redraw = (hold = false) => {
+          const redraw = () => {
             // An answer from the provider, or a newer version of the object, changes why an item is disabled and nothing else about the menu.
             const next = store.items(target);
-            // What is shown of a newer version of the object stays (`hold`) while the provider is asked about it.
-            const asking = (index: number) =>
-              hold &&
-              next[index]?.disabledReason === ACCESS_CHECKING &&
-              shown[index] !== undefined &&
-              shown[index].disabledReason !== ACCESS_CHECKING;
             if (
               next.length !== shown.length ||
-              next.some(
-                (item, index) =>
-                  item.disabledReason !== shown[index]?.disabledReason && !asking(index),
-              )
+              next.some((item, index) => item.disabledReason !== shown[index]?.disabledReason)
             ) {
               const waited = shown.some(({ disabledReason }) => disabledReason === ACCESS_CHECKING);
               shown = next;
@@ -599,7 +590,7 @@ export function ListWithMenus<TRow>({
               const release = stopAccess;
               stopAccess = store.requestAccess(target);
               release();
-              redraw(true);
+              redraw();
             }
           };
 
@@ -612,7 +603,7 @@ export function ListWithMenus<TRow>({
             }
 
             if (armed) {
-              redraw(true);
+              redraw();
             }
           });
           const stopExtension = extension?.subscribe((next) => {
