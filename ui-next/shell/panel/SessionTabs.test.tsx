@@ -69,6 +69,30 @@ const part = (root: ParentNode, name: string): HTMLElement | null =>
 
 afterEach(cleanup);
 
+// WebKit reports every tab whose panel holds the focus as selected.
+it('lets the selected tool and the selected session alone control the body', () => {
+  render(
+    <StaticShell
+      registration={registration}
+      panel={staticPanel({
+        tools: [
+          { id: 'terminal', label: 'Terminal', icon: 'terminal', order: 10 },
+          { id: 'logs', label: 'Logs', icon: 'scroll-text', order: 20 },
+        ],
+        open: true,
+        sessions: [session('one'), session('two')],
+      })}
+    />,
+  );
+  for (const strip of ['Panel tools', 'Terminal sessions']) {
+    const tabs = within(screen.getByRole('tablist', { name: strip })).getAllByRole('tab');
+    expect(tabs).toHaveLength(2);
+    for (const tab of tabs) {
+      expect(tab.hasAttribute('aria-controls')).toBe(tab.getAttribute('aria-selected') === 'true');
+    }
+  }
+});
+
 describe('the name of a session tab: the head gives way, the tail stays whole', () => {
   /** The end that stays whole where the name is cut. */
   const kept = (tab: HTMLElement) =>

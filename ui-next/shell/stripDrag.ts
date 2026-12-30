@@ -358,13 +358,15 @@ export function bindStripDrag(
         ? undefined
         : { id, face, home };
     },
-    // The page is the one the tab controls, where the strip can take a tab out.
-    begin: ({ face }, { layer }) => {
+    // The page is the one the tab on screen controls, where the strip can take a tab out.
+    begin: (_pressed, { layer }) => {
       const page =
         onDragOut === undefined
           ? null
           : document.getElementById(
-              face.querySelector('[role="tab"]')?.getAttribute('aria-controls') ?? '',
+              scroller
+                .querySelector('[role="tab"][aria-controls]')
+                ?.getAttribute('aria-controls') ?? '',
             );
       const zone = page === null ? undefined : outline(page);
       if (zone !== undefined) {
