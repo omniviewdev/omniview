@@ -393,6 +393,12 @@ it('counts each kind of character as wide as it is', () => {
   expect(widthOf('🚀'.repeat(10))).toBeGreaterThanOrEqual(30);
 });
 
+it('gives no column more than ordinary cells need, whatever marks stand in one', () => {
+  const columns = new Columns(1);
+  columns.add(`| a |\n|--|\n| ${'`'.repeat(990)}a |`);
+  expect(columns.widths()).toEqual([120]);
+});
+
 it('asks for no more than a line of text where a line can end between the characters', () => {
   const columns = new Columns(1);
   columns.add(`| a |\n|--|\n| ${'漢字'.repeat(15)} |`);

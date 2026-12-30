@@ -46,6 +46,8 @@ const NO_WIDTH = /[\p{M}\p{Cf}]/u;
 
 /** What a column of text has at the least: a line of a few words. */
 const LEAST_TEXT = 24;
+/** What a column asks for at the most. No cell of ordinary words comes near it. */
+const MOST = 120;
 function widthOf(character: string): number {
   const known = WIDTHS.get(character);
   if (known !== undefined || character < '\u0080') {
@@ -92,7 +94,7 @@ export class Columns {
    */
   readonly widths = (): readonly number[] =>
     (this.#widths ??= this.#rooms.map(({ length, text, word }) =>
-      Math.ceil(length <= LONGEST_WHOLE ? text : Math.max(word, LEAST_TEXT)),
+      Math.min(MOST, Math.ceil(length <= LONGEST_WHOLE ? text : Math.max(word, LEAST_TEXT))),
     ));
 
   /** The column that takes the room that is left. */
@@ -141,10 +143,14 @@ export class Columns {
         inCode ? sizeOf(piece, true) + EDGES * Math.max(1, ticks / 2) : sizeOf(piece, false) * wide;
       const size = drawn.length > LONGEST_WHOLE ? LEAST_TEXT : sizeIn(drawn);
       const pieces = drawn.split(BREAKS);
-      word = Math.max(
-        word,
-        pieces.length > 1 ? Math.min(size, Math.max(...pieces.map(sizeIn))) : size,
-      );
+      if (pieces.length > 1) {
+        for (const piece of pieces) {
+          word = Math.max(word, Math.min(size, sizeIn(piece)));
+        }
+      } else {
+        word = Math.max(word, size);
+      }
+
       length += drawn.length + pieces.length;
       text += size + 1;
     }
