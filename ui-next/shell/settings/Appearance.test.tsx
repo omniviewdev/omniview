@@ -423,7 +423,7 @@ describe('Glass', () => {
 
   it.each([
     ['the system has none', { glass: false, forcedOpaque: false }, /macOS 26/],
-    ['the window is solid for contrast', { glass: true, forcedOpaque: true }, /contrast/],
+    ['the window is solid for contrast', { glass: true, forcedOpaque: true }, /Off while/],
   ])('is locked and says why where %s, and keeps the choice', async (_, state, words) => {
     Object.assign(capabilities, state);
     const m = await mount();

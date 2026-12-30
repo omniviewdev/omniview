@@ -1,7 +1,8 @@
 import { Icon, IconButton, Notice } from '@omniviewdev/kit';
-import { useContext } from 'react';
+import { useContext, useState } from 'react';
 import { TEXT_SIZE_UNSAVED, TextSizeFailures } from '../../../textSizeFailures';
 import { SettingsWindowShown } from '../context';
+import { platformOf } from '../../core/chords';
 import type { PageMemory } from '../host';
 import type { SettingsSession } from '../model/session';
 import { useSettingsWindowChord } from '../useSettingsChords';
@@ -20,13 +21,14 @@ export type WindowSurfaceProps = {
 };
 
 /**
- * Settings as the content of its own window, the original application's: no shell around it (no rail, tabs or panel), a 41 px caption that moves the window and holds the title and Close, and the one `Body` under it. The window has
- * no operating-system controls (the host hides them: macOS keeps a hidden title bar, the others are frameless), so Close is drawn here; Escape and the close chord (Cmd+W, Ctrl+W) do the same, and a key that something in the page has
+ * Settings as the content of its own window, the original application's: no shell around it (no rail, tabs or panel), a 41 px caption that moves the window and holds the title and Close, and the one `Body` under it. On a Mac the system draws the buttons of
+ * the window in the caption; elsewhere the window is frameless, so Close is drawn here. Escape and the close chord (Cmd+W, Ctrl+W) do the same, and a key that something in the page has
  * already used (an open picker, a field) is not taken from it. Closing hides the window and keeps this page (its drafts too, as the original did).
  */
 export function WindowSurface({ session, page, onClose, request, visible }: WindowSurfaceProps) {
   useSettingsWindowChord(onClose, visible);
   const unsavedTextSize = useContext(TextSizeFailures);
+  const [mac] = useState(() => platformOf(navigator) === 'mac');
 
   return (
     <div
@@ -37,12 +39,18 @@ export function WindowSurface({ session, page, onClose, request, visible }: Wind
     >
       {/* One row of the window: the caption, and under it what the window has to tell. */}
       <div>
-        <header className={styles.caption} data-settings-part="caption">
+        <header
+          className={styles.caption}
+          data-native-controls={mac ? '' : undefined}
+          data-settings-part="caption"
+        >
           <h1 className={styles.title}>
             <Icon name="settings" />
             Settings
           </h1>
-          <IconButton icon="close" label="Close" variant="ghost" size="row" onClick={onClose} />
+          {mac ? null : (
+            <IconButton icon="close" label="Close" variant="ghost" size="row" onClick={onClose} />
+          )}
         </header>
         {unsavedTextSize === 0 ? null : (
           <Notice tone="warning" title={TEXT_SIZE_UNSAVED} live="alert" />

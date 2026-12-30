@@ -85,9 +85,11 @@ describe('the values of the tokens', () => {
     );
   });
 
+  const derived: ReadonlySet<string> = new Set(['border-subtle', 'focus-ring']);
   test('every colour role of every theme is in the file, and as the theme writes it', () => {
     for (const [group, roles] of Object.entries(COLOR_ROLE_GROUPS)) {
-      for (const role of roles) {
+      // What follows from the grounds is read in the kit's own tests.
+      for (const role of roles.filter((name) => !derived.has(name))) {
         const token = find(`--ov-${role}`);
         assert.equal(token.by, 'theme', role);
         for (const { id, colors } of THEME_DEFINITIONS)
@@ -107,7 +109,8 @@ describe('the values of the tokens', () => {
       value: '12px',
       usedBy: [],
     });
-    assert.equal(valueOf('--ov-radius-popup'), '8px');
+    assert.equal(valueOf('--ov-radius-floating'), '12px');
+    assert.equal(valueOf('--ov-radius-popup'), '12px', 'a name that leaves is its role');
     assert.equal(valueOf('--ov-fs-13'), '13px');
     assert.deepEqual(valuesOf('--ov-row-height'), { comfortable: '24px', compact: '22px' });
     assert.equal(valuesOf('--ov-surface-chrome').void, THEME_DEFINITIONS[0]!.colors['bg-window']);
@@ -206,11 +209,13 @@ describe('the scales', () => {
     assert.deepEqual(
       scales.radii.map(({ role, px }) => [role, px]),
       [
-        ['mark', 2],
-        ['control', 4],
-        ['tab', 6],
-        ['popup', 8],
-        ['island', 10],
+        ['mark', 3],
+        ['control', 6],
+        ['group', 10],
+        ['floating', 12],
+        ['sheet', 12],
+        ['window', 18],
+        ['pill', 999],
       ],
     );
     assert.deepEqual(

@@ -25,7 +25,9 @@ import {
   HEIGHTS,
   LEAVING_FILLS,
   LINE_HEIGHTS,
+  NESTED_RADII,
   RADII,
+  radiiOf,
   SHADOWS,
   SPACING,
   TEXT_SIZES,
@@ -108,7 +110,8 @@ export const SCALE_GROUPS: readonly {
     id: 'radii',
     label: 'Radii',
     pattern: /^--ov-radius-/,
-    description: 'Corner radii by owner: mark, control, group, popup and island.',
+    description:
+      'Corner radii by what the corner belongs to: a mark, a control, a group, what floats, a sheet, a window. `row` and `inner` follow from the area.',
   },
   {
     id: 'field-widths',
@@ -226,7 +229,9 @@ function scaleValues(): Map<string, TokenValues> {
   for (const size of FONT_SIZES) constant(`fs-${size}`, px(size));
   for (const size of LINE_HEIGHTS) constant(`lh-${size}`, px(size));
   for (const step of SPACING) constant(`spacing-${step}`, px(step));
-  for (const [role, size] of Object.entries(RADII)) constant(`radius-${role}`, px(size));
+  for (const [role, size] of radiiOf('default')) constant(`radius-${role}`, px(size));
+  // What follows from the area an element stands in, as it is where no area is set.
+  for (const role of NESTED_RADII) constant(`radius-${role}`, px(RADII.control));
   for (const height of HEIGHTS) constant(`height-${height}`, px(height));
   constant('control-height', px(CONTROL_HEIGHT));
   // The width a field names is the width of its box, so the scale is what a column of fields is made of.

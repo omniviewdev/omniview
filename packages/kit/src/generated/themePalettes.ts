@@ -1473,6 +1473,6 @@ export const THEME_COLOR_DERIVATIONS = [
 export const THEME_RADII = {
   sharp: { 'mark': 1.5, 'control': 3, 'group': 5, 'floating': 6, 'sheet': 6, 'window': 18, 'pill': 999, 'tab': 3, 'popup': 6, 'island': 6 },
   default: { 'mark': 3, 'control': 6, 'group': 10, 'floating': 12, 'sheet': 12, 'window': 18, 'pill': 999, 'tab': 6, 'popup': 12, 'island': 12 },
-  round: { 'mark': 4.5, 'control': 9, 'group': 15, 'floating': 18, 'sheet': 12, 'window': 18, 'pill': 999, 'tab': 9, 'popup': 18, 'island': 12 },
+  round: { 'mark': 4.5, 'control': 9, 'group': 15, 'floating': 18, 'sheet': 13, 'window': 18, 'pill': 999, 'tab': 9, 'popup': 18, 'island': 13 },
 } as const;
 export const THEME_TOKEN_PREFIX = '--ov-';

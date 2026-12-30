@@ -9,7 +9,6 @@
 // drag overlay, toolbar and window buttons for the entire window lifetime.
 @interface OVWindowMaterialState : NSObject
 @property(nonatomic, weak) WKWebView *web;
-@property(nonatomic, strong) NSColor *solidBackground;
 @property(nonatomic, strong) NSColor *underPageColor;
 @property(nonatomic, strong) NSVisualEffectView *vibrancy;
 @end
@@ -59,9 +58,10 @@ static void restoreSolid(NSWindow *window, OVWindowMaterialState *state) API_AVA
 static void restoreSolid(NSWindow *window, OVWindowMaterialState *state) {
     // Wails marks even MacBackdropNormal windows nonopaque at construction.
     window.opaque = YES;
+    // Seen before the first paint and at the edge of a resize: the system's own ground, light or dark with the window's scheme.
+    window.backgroundColor = NSColor.windowBackgroundColor;
     if (!state) return;
     [state.vibrancy removeFromSuperview];
-    window.backgroundColor = state.solidBackground;
     webBackground(state.web, @YES);
 #if MAC_OS_X_VERSION_MAX_ALLOWED >= 120000
     state.web.underPageBackgroundColor = state.underPageColor;
@@ -98,7 +98,6 @@ OVGlassResult ovApplyGlass(void *pointer, bool wanted, bool highContrast) {
         if (!state) {
             state = [OVWindowMaterialState new];
             state.web = web;
-            state.solidBackground = window.backgroundColor;
 #if MAC_OS_X_VERSION_MAX_ALLOWED >= 120000
             state.underPageColor = web.underPageBackgroundColor;
 #endif
@@ -114,6 +113,7 @@ OVGlassResult ovApplyGlass(void *pointer, bool wanted, bool highContrast) {
     }
     // No undocumented WK call on older macOS.
     window.opaque = YES;
+    window.backgroundColor = NSColor.windowBackgroundColor;
     return (OVGlassResult){ false, false, OVUnsupported };
 }
 

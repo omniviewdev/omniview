@@ -169,11 +169,10 @@ func (h *wailsWindowHost) optionsOf(spec windowSpec) application.WebviewWindowOp
 			// Wails skips native titles for frameless macOS windows. Retain the
 			// native frame for accessibility, but draw content behind its chrome.
 			options.Frameless = false
-			options.Mac.TitleBar = application.MacTitleBarHidden
-			options.MinimiseButtonState = application.ButtonHidden
-			options.MaximiseButtonState = application.ButtonHidden
-			options.CloseButtonState = application.ButtonHidden
-			options.FullscreenButtonState = application.ButtonHidden
+			// The system draws the buttons in the caption, as in the main window. This window is put away, not minimised or zoomed.
+			options.Mac.TitleBar = MacTitleBar()
+			options.MinimiseButtonState = application.ButtonDisabled
+			options.MaximiseButtonState = application.ButtonDisabled
 		}
 		options.MinWidth = min(960, spec.Width)
 		options.MinHeight = min(600, spec.Height)

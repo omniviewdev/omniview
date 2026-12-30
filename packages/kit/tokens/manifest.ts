@@ -406,7 +406,7 @@ export const DEFAULT_TEXT_SIZE: TextSize = '100';
 export const SPACING = [2, 4, 6, 8, 12, 16, 20, 24] as const;
 
 /** The room between the edge of a window and its sheets, in pixels. */
-export const FRAME_GAP = 6;
+export const FRAME_GAP = 5;
 
 /**
  * Radii by what the corner belongs to, in pixels (`--ov-radius-<role>`); `50%` (dots, avatars, rings) is a keyword, not a token.

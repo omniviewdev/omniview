@@ -453,7 +453,9 @@ describe('committed window appearance', () => {
 
   it('keeps a not-ready window solid and recovers a missed native transition when shown again', async () => {
     const fx = client();
-    fx.read.mockResolvedValueOnce(snapshot(1, {}, { available: true, reason: 'not-ready' }));
+    fx.read.mockResolvedValueOnce(
+      snapshot(1, {}, { glass: false, available: true, reason: 'not-ready' }),
+    );
     render(
       <WindowAppearance source={fx.source}>
         <Consumer />

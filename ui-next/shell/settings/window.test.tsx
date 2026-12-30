@@ -80,6 +80,13 @@ describe('the window', () => {
     ).toBeGreaterThan(3);
   });
 
+  it("leaves the buttons to the system on a Mac, whose close is the host's to hear", async () => {
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    await mountWindow();
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+    platform.mockRestore();
+  });
+
   it("puts the page's heading one level under the window's own title, which is the document's h1", async () => {
     await mountWindow({ requestId: 1, target: '/settings?category=terminal', visible: true });
     expect(screen.getByRole('heading', { level: 2, name: 'Terminal' })).toBeInTheDocument();
