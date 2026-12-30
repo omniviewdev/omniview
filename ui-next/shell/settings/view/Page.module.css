@@ -8,7 +8,7 @@
     min-block-size: 100%;
     min-inline-size: 0;
     padding-block: 0 var(--ov-spacing-16);
-    padding-inline: var(--ov-page-pad);
+    padding-inline: var(--ov-page-pad) calc(var(--ov-page-pad) - var(--ov-scroll-lane));
   }
 
   /* A page whose slot replaces its rows is exactly as high as the pane, so the list in the slot scrolls by itself; any other page grows with its rows and keeps its end inset below them. */

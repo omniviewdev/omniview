@@ -27,7 +27,7 @@ export function Setup({
 
   return (
     <div className={styles.setup}>
-      <Scroller store={page.store} at={`adding:${step}`} className={styles.body}>
+      <Scroller store={page.store} at={`adding:${step}`} className={styles.body} scrolls="pane">
         <div className={styles.head}>
           {product === undefined ? (
             <Icon name="circle-dashed" size={20} />

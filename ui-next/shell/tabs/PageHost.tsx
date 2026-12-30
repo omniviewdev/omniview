@@ -329,6 +329,7 @@ function Layer({
       className={styles.layer}
       data-page-layer={layer}
       data-layout={layout}
+      data-ov-inset={layout === 'pane' ? '' : undefined}
       inert={layer !== 'shown'}
       aria-hidden={staged ? true : undefined}
     >
@@ -385,6 +386,7 @@ function PageSlot({ id, visible, layout, held, release, renderPage, pageKey }: S
             ref={root}
             className={styles.content}
             data-layout={shown}
+            data-ov-inset={shown === 'pane' ? '' : undefined}
             data-page-slot=""
             data-tab-id={id}
             data-holding={held === null ? undefined : ''}
@@ -493,7 +495,13 @@ export function PageHost({
         />,
       )}
       {hosted ? null : (
-        <div ref={emptyEntry} className={styles.content} data-layout={layout} data-page-empty="">
+        <div
+          ref={emptyEntry}
+          className={styles.content}
+          data-layout={layout}
+          data-ov-inset={layout === 'pane' ? '' : undefined}
+          data-page-empty=""
+        >
           <SearchShortcutProvider keys={searchKeys} root={emptyEntry}>
             {empty}
           </SearchShortcutProvider>

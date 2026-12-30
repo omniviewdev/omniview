@@ -406,6 +406,7 @@ export function EventList({
         ref={scroller}
         className={styles.scroller}
         role="listbox"
+        data-ov-scrolls="view"
         data-ov-chooser=""
         aria-label={label}
         aria-activedescendant={active < 0 ? undefined : `${uid}-${String(active)}`}

@@ -1221,12 +1221,9 @@ describe('the DataView stylesheet', () => {
     expect(rule('.body')).toMatchObject({
       'min-width': '0',
       'min-height': '0',
-      overflow: 'hidden',
+      'overflow-y': 'clip',
     });
-    expect(rule(".body[role='region']")).toMatchObject({
-      overflow: 'auto',
-      'overscroll-behavior': 'contain',
-    });
+    expect(rule(".body[role='region']")).toMatchObject({ 'overscroll-behavior': 'contain' });
   });
 
   it("keeps the table's header over the empty line: a grid of the header as tall as it is and the line under it", () => {

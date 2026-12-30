@@ -4,7 +4,7 @@
   .seat {
     /* What opens from the cell inherits it too: a press in the list moves nothing. */
     --wails-draggable: no-drag;
-    flex: 0 0 calc(238px + var(--_bar-lane, 0px));
+    flex: 0 0 238px;
     min-inline-size: 0;
   }
   /* stylelint-enable property-disallowed-list */

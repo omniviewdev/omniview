@@ -495,6 +495,19 @@ const themeNames = lookRule(
   (decl) => THEME_NAMES.has(decl.prop),
 );
 
+// (xiii) The inset of a view and the lane of its scrollbar have one owner: the frame of the view, and the few parts that fill one.
+const LANE_NAME = /var\(--(?:ov-scroll-lane|ov-view-inset-end|_ov-scroll-)/;
+const scrollLane = lookRule(
+  'ov/scroll-lane',
+  "the frame of a view keeps the lane of its scrollbar within the view's right inset (ViewFrame, the page host): say what your part is with `data-ov-scrolls` (styles/base.css), and write no gutter, width or inset for a scrollbar of your own. (`scrollbar-width: none` is for a strip that shows none.)",
+  (decl) =>
+    decl.prop === 'scrollbar-gutter' ||
+    (decl.prop === 'scrollbar-width' && decl.value.trim() !== 'none') ||
+    (OVERFLOW.test(decl.prop) && /\bscroll\b/.test(decl.value)) ||
+    decl.prop.startsWith('--_ov-scroll-') ||
+    LANE_NAME.test(decl.value),
+);
+
 export default [
   createPlugin(noRingName, noRing),
   createPlugin(pageName, page),
@@ -508,4 +521,5 @@ export default [
   smallCorner,
   singleCorner,
   themeNames,
+  scrollLane,
 ];

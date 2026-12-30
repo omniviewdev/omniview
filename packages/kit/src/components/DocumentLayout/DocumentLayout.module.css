@@ -13,13 +13,17 @@
     grid-template-columns: minmax(0, 1fr) clamp(224px, 20%, 336px);
   }
 
+  /* It scrolls in the lane that is there before it is needed (`data-ov-scrolls='body'`), so that a text that grows keeps its width. */
   .text {
     min-inline-size: 0;
     padding-block-end: var(--ov-spacing-24);
-    padding-inline-end: var(--ov-spacing-8);
-    /* The lane of the scrollbar is there before it is needed, so that a text that grows keeps its width. Not `scrollbar-gutter`: WebKit keeps no room by it on a Mac whose scrollbars are drawn over the page. */
-    overflow-y: scroll;
   }
+
+  /* Beside the outline the lane lies in the gap before it. */
+  .root[data-ov-wide] > .text {
+    --_ov-scroll-bleed: var(--ov-scroll-lane-wide);
+  }
+
   .text > .facts {
     padding-block-end: var(--ov-spacing-16);
   }

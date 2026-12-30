@@ -8,7 +8,13 @@ import {
   RADII,
   SPACING,
 } from './tokens/manifest.ts';
-import { ACCENTS, CLOSED_LINES, HEIGHTS_BY_HAND, SMALL_AND_MUTED } from './stylelint/known.mjs';
+import {
+  ACCENTS,
+  CLOSED_LINES,
+  HEIGHTS_BY_HAND,
+  LANE_OWNERS,
+  SMALL_AND_MUTED,
+} from './stylelint/known.mjs';
 
 // Depth math: a calc() that multiplies by a literal pixel length (`calc(var(--_depth) * 16px)`). Unit casts (`* 1px`) are not depth.
 const DEPTH_MATH =
@@ -36,11 +42,13 @@ const WINDOW_QUESTION =
 const spacing = `var\\(--ov-spacing-(?:${alternatives(SPACING)})\\)`;
 // The layout tokens (the indentation scale and the page padding) and calc() of them and of a part's private depth, with unitless numbers only: no literal length gets in.
 const layoutName =
-  'var\\(--ov-(?:indent-step|indent-gap|row-inset|page-pad|disclosure-size|glyph-size)\\)';
+  'var\\(--ov-(?:indent-step|indent-gap|row-inset|page-pad|view-inset|view-inset-end|scroll-lane|scroll-lane-narrow|disclosure-size|glyph-size)\\)';
 const layoutCalc = `calc\\((?:${layoutName}|var\\(--_depth\\)|[\\d.\\s*+/-])+\\)`;
 const layout = `(?:${layoutName}|${layoutCalc})`;
 // A negative step of the scale: a part bleeds past its container's edge, or takes its focus gutter back from the layout around it.
 const bleed = `calc\\(-1 \\* ${spacing}\\)`;
+// What fills a view reaches into its right inset with the lane of its scrollbar; the frame says how far.
+const laneBleed = `calc\\(-1 \\* (?:${spacing} - )?var\\(--_ov-scroll-bleed, 0px\\)\\)`;
 const radius = `var\\(--ov-radius-(?:${alternatives([...Object.keys(RADII.default), ...NESTED_RADII])})\\)`;
 // One to four values of a shorthand, each a step of the scale (or one of the extras).
 // Any white space between two values: the formatter wraps a long shorthand onto a second line.
@@ -94,7 +102,7 @@ const ALLOWED_VALUES = {
   'font-family': [UI_FACE, 'inherit'],
   '/^(?:gap|row-gap|column-gap)$/': [sides(`(?:${spacing}|${layout}|0)`)],
   [spacingProperties('padding')]: [sides(`(?:${spacing}|${layout}|0)`)],
-  [spacingProperties('margin')]: [sides(`(?:${spacing}|${layout}|${bleed}|0|auto)`)],
+  [spacingProperties('margin')]: [sides(`(?:${spacing}|${layout}|${bleed}|${laneBleed}|0|auto)`)],
   '/^border(?:-(?:top|bottom)-(?:left|right)|-(?:start|end)-(?:start|end))?-radius$/': [
     sides(`(?:${radius}|50%|0)`),
     // The shape of an area that joins its sheet (`data-ov-joins`), where a part has given the element corners of its own.
@@ -158,6 +166,7 @@ export default {
     'ov/state-fill': true,
     'ov/accent-place': [true, { known: ACCENTS }],
     'ov/height-scale': [true, { known: HEIGHTS_BY_HAND }],
+    'ov/scroll-lane': [true, { known: LANE_OWNERS }],
     'ov/small-muted': [true, { known: SMALL_AND_MUTED }],
     'ov/small-corner': true,
     'ov/single-corner': true,
@@ -219,6 +228,8 @@ export default {
       rules: {
         // The one focus ring is written here.
         'ov/focus-ring': null,
+        // And the one scrollbar.
+        'ov/scroll-lane': null,
         // It paints the areas, for every part.
         'selector-disallowed-list': [['/^\\*/', '/^(?:html|body)(?![\\w-])/']],
         'property-disallowed-list': refuse(
@@ -256,6 +267,7 @@ export default {
       files: ['src/generated/**/*.css'],
       rules: {
         'ov/theme-names': null,
+        'ov/scroll-lane': null,
         'color-no-hex': null,
         'function-disallowed-list': colourFunctions.filter(
           (fn) => fn !== 'rgb' && fn !== 'color-mix',

@@ -439,7 +439,7 @@ function Listing({
   }
 
   return (
-    <div className={styles.scroll}>
+    <div className={styles.scroll} data-ov-scrolls="pane">
       <Finder model={model} state={state} say={say} />
       {state.request.view === 'explore' ? (
         <Filters model={model} state={state} />

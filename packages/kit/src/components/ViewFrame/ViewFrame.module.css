@@ -19,10 +19,9 @@
     flex: none;
     box-sizing: border-box;
     min-inline-size: 0;
-    padding-inline: var(--ov-spacing-12);
-    /* It keeps the lane that the body under it keeps for its scrollbar, as wide as the system makes it, so that both end at one edge. */
+    /* The body's edges, right as left. */
+    padding-inline: var(--ov-view-inset);
     overflow: hidden;
-    scrollbar-gutter: stable;
     /* What stands out of its first and its last line, the mark of the selected tab and a ring, is inside its clip. */
     margin-block: calc(-1 * var(--ov-spacing-4));
     padding-block: var(--ov-spacing-4);
@@ -77,7 +76,7 @@
     }
   }
 
-  /* The one scroll region. The room of its scrollbar is kept before there is one, so content never shifts when a tab is longer than the viewport. Both keep the 12 px inset the parent does not give.
+  /* The one scroll region (`data-ov-scrolls='pane'`, styles/base.css: the inset, and the lane of the scrollbar within the right one).
      The 12 px under the last line are inside it, for a scrolling body and a filling one alike: the pane gives its page no bottom inset (a data view's footer is its own).
      This frame alone owns the space above and under what a view draws: a tab body adds no outer inset.
      It is a scroll region (`data-ov-scroll-region`): a Tab stop that draws no ring. Its padding is the focus gutter: 4 px at the top (under a header the header row gives the other 8 of
@@ -89,9 +88,6 @@
     min-inline-size: 0;
     min-block-size: 0;
     padding-block: var(--ov-spacing-4) var(--ov-spacing-12);
-    padding-inline: var(--ov-spacing-12);
-    overflow: auto;
-    scrollbar-gutter: stable;
     overscroll-behavior: contain;
   }
 
@@ -122,12 +118,12 @@
     pointer-events: none;
   }
 
-  /* A body whose child fills it and decides what scrolls inside it. The lane of the scrollbar is that child's. The child does not clip: a ring at its edge is drawn into the body's padding, and what a child
+  /* A body whose child fills it and decides what scrolls inside it. The lane of the scrollbar is that child's, in the right inset (`data-ov-inset`). The child does not clip: a ring at its edge is drawn into the body's padding, and what a child
      with no scroller of its own holds past its end is scrolled by the body. */
   .body[data-ov-fill] {
     display: flex;
     flex-direction: column;
-    scrollbar-gutter: auto;
+    overflow: auto;
   }
 
   .body[data-ov-fill] > * {

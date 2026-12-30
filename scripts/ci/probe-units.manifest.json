@@ -717,5 +717,9 @@
       "twin-hidden",
       "memory-lost"
     ]
+  },
+  "ui-next/shell/probes/view-edges-probe.mjs": {
+    "probe": true,
+    "controls": ["padded-body", "late-bar", "system-bar", "wide-row-lane"]
   }
 }

@@ -266,6 +266,7 @@ export function InspectorPanel({
         ref={body}
         className={styles.body}
         data-ov-part="body"
+        data-ov-scrolls="pane"
         role={scrolls ? 'group' : undefined}
         aria-labelledby={scrolls ? titleId : undefined}
         data-ov-scroll-region={scrolls ? '' : undefined}

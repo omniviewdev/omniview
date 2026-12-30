@@ -23,7 +23,7 @@ export type ViewFrameProps = {
  * The frame of a large view: a fixed chrome region (`header`, `tabs`) over ONE scroll region (`children`). The chrome never scrolls away, and its layout does not change when the body's length does or when the
  * tab changes. While the body is scrolled a 1 px rule shows at the chrome's bottom edge (drawn over its own air, so nothing moves). The frame fills its parent and shrinks inside it (a pane:
  * the host's `layout: 'pane'`, or a flex column with a definite height); the min-height chain is the kit's, so a view never writes it. The frame owns its 12 px inline inset and
- * the scrollbar's 8 px lane (the shell's one slim scrollbar, always on): the chrome reserves the same lane as the body, so their content ends at the same edge. The parent adds no inline inset (the host's `frame` layout).
+ * the lane of the scrollbar lies within the right one, so the chrome, a body that scrolls, one that does not and one that is filled all end at one edge, as far from the right as they begin from the left. The parent adds no inline inset (the host's `frame` layout).
  * The header has 12 px under it, or 2 when a strip follows: the strip's own 6 px of air make the 8 px between the header's last line and the faces.
  * The frame alone owns the space between the chrome and the body and under the body: under a strip the content stands 8 px below it, filling or scrolling, and under the body there are 12 px. A view adds no outer inset of its own.
  *
@@ -181,6 +181,8 @@ export function ViewFrame({
         className={styles.body}
         data-ov-part="view-frame-body"
         data-ov-fill={fill === true ? '' : undefined}
+        data-ov-inset={fill === true ? '' : undefined}
+        data-ov-scrolls={fill === true ? undefined : 'pane'}
         data-ov-view={resetKey}
         role="region"
         aria-label={label}

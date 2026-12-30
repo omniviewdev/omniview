@@ -8,7 +8,6 @@
     box-sizing: border-box;
     min-block-size: 0;
     min-inline-size: 0;
-    padding-inline: var(--ov-spacing-12);
   }
 
   .grid {
@@ -45,7 +44,7 @@
     gap: var(--ov-spacing-12);
     min-block-size: 0;
     min-inline-size: 0;
-    overflow: hidden auto;
+    overflow-x: hidden;
     overscroll-behavior: contain;
     padding-block: var(--ov-spacing-4) var(--ov-spacing-12);
   }

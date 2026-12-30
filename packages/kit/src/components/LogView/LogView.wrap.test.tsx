@@ -1130,8 +1130,7 @@ describe('the rules of a view with wrap', () => {
 
   it('does not scroll sideways, and keeps the room of the scrollbar so that its coming does not change the columns', async () => {
     const list = await wrapped();
-    expect(list['overflow-x']).toBe('hidden');
-    expect(list['scrollbar-gutter']).toBe('stable');
+    expect(list.overflow).toBe('hidden scroll');
     expect((await wrapped(' .canvas')).width).toBe('100%');
   });
 

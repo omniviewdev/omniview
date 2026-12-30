@@ -94,13 +94,13 @@ export function Catalogue({
     case 'idle':
     case 'loading':
       return (
-        <div className={styles.scroll}>
+        <div className={styles.scroll} data-ov-scrolls="pane">
           <Status role="progress">{CATALOGUE.loading}</Status>
         </div>
       );
     case 'failed':
       return (
-        <div className={styles.scroll}>
+        <div className={styles.scroll} data-ov-scrolls="pane">
           <Screen
             compact
             description={`${CATALOGUE.failed.description} ${problemLine(catalog.problem)}`}
@@ -123,7 +123,7 @@ export function Catalogue({
         ...pane.notes.map(markOf),
       ];
       return (
-        <div className={styles.scroll}>
+        <div className={styles.scroll} data-ov-scrolls="pane">
           {marks.length === 0 ? null : (
             <div className={styles.catalogueMarks} data-graph-part="catalogue-marks">
               {marks.map((mark) => (

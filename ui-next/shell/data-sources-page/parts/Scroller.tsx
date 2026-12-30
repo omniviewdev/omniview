@@ -6,11 +6,14 @@ export function Scroller({
   store,
   at,
   className,
+  scrolls,
   children,
 }: {
   readonly store: PageStore;
   readonly at: string;
   readonly className: string | undefined;
+  /** What it is at the edges of its view (`data-ov-scrolls`, the kit's base styles). */
+  readonly scrolls?: 'pane' | 'body' | 'rows' | undefined;
   readonly children: ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -22,6 +25,7 @@ export function Scroller({
       ref={root}
       className={className}
       data-kept-scroll=""
+      data-ov-scrolls={scrolls}
       onScroll={(event) => {
         store.scrolls.set(at, event.currentTarget.scrollTop);
       }}

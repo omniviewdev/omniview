@@ -728,6 +728,7 @@ export function Tree<Node extends TreeNode = TreeNode>({
       data-ov-chooser=""
       tabIndex={rows.length === 0 ? -1 : undefined}
       data-ov-height={height}
+      data-ov-scrolls={height === 'fill' ? 'rows' : undefined}
       data-ov-surface={surface}
       data-ov-area={surface === 'bordered' ? 'group' : undefined}
       onMouseDown={onMouseDown}

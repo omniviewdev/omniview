@@ -512,7 +512,8 @@ export const CONTROL_HEIGHT = 28;
 export const FIELD_WIDTHS = { short: 112, normal: 280, wide: 320 } as const;
 
 /**
- * The one indentation scale and the settings page measures, in pixels (`--ov-<name>`). A row of a hierarchical list starts at
+ * The one indentation scale and the settings page measures, in pixels (`--ov-<name>`). `view-inset` is what stands between the edge of a view and its content, the same on the left and on the right; the lane of its scrollbar lies within
+ * the right one (`SCROLL_LANES`). A row of a hierarchical list starts at
  * `row-inset + depth * indent-step`; `indent-step` is the disclosure slot plus `indent-gap`, so a child's chevron sits under its parent's
  * glyph and a leaf's label aligns with its siblings' (kit README, "Indentation"). Nothing writes depth math with a literal: the
  * stylelint config refuses it.
@@ -526,6 +527,18 @@ export const LAYOUT_TOKENS = {
   'settings-label-col': 200,
   'settings-control-max': 420,
   'page-pad': 24,
+  'view-inset': 12,
+} as const;
+
+/**
+ * The lane of a scrollbar (`--ov-<name>`), which lies within the inset of what it scrolls, so that content ends as far from the right as it begins from the left, whether it scrolls or not. `scroll-lane` is that of a view: `view-inset-end` is
+ * what it leaves of the inset, the 4 px in which a focus ring is drawn. A table that fills a view draws its rings inside its rows and takes the whole inset (`scroll-lane-wide`), and a list whose rows stand 6 px off its edges takes those
+ * (`scroll-lane-narrow`). Where the system draws its bars over the content (`data-ov-scrollbars='over'` on the root) a lane is nothing.
+ */
+export const SCROLL_LANES = {
+  'scroll-lane': 'spacing-8',
+  'scroll-lane-wide': 'view-inset',
+  'scroll-lane-narrow': 'spacing-6',
 } as const;
 
 /**
