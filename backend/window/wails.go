@@ -156,6 +156,8 @@ func (h *wailsWindowHost) optionsOf(spec windowSpec) application.WebviewWindowOp
 		options.Title = "Report a problem"
 		options.EnableFileDrop = false
 		// The page draws a caption behind the system's buttons on a Mac, as Settings does; elsewhere the window has the system's own frame.
+		// Where the shell's windows are frameless no window shows the menu bar, this one with its native title bar included.
+		options.UseApplicationMenu = !options.Frameless
 		options.Frameless = false
 		options.Mac.TitleBar = MacTitleBar()
 	}

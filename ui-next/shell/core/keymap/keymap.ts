@@ -348,12 +348,6 @@ function entriesOf(input: KeymapInput): {
   }
 
   const entries: Entry[] = [];
-  for (const [command, held] of defaults) {
-    if (!(input.commands?.has(command) ?? false)) {
-      entries.push(...held);
-    }
-  }
-
   for (const [command, choice] of input.commands ?? []) {
     const contexts = new Set(
       choice.contexts ??
@@ -372,7 +366,18 @@ function entriesOf(input: KeymapInput): {
     }
   }
 
-  return { entries, defaults };
+  // What a person bound to a key stays theirs when the host has a use for that key later. An action is asked after the tabs, so there the host's row would win.
+  const actions = new Set((input.actions ?? []).map(({ command }) => command));
+  const taken = (row: Entry): boolean =>
+    entries.some(
+      ({ chord, command, context }) =>
+        resolveChord(chord, input.platform) === resolveChord(row.chord, input.platform) &&
+        (overlaps(row.context, context, chord) || (actions.has(command) && row.context === 'tabs')),
+    );
+  const kept = [...defaults]
+    .filter(([command]) => !(input.commands?.has(command) ?? false))
+    .flatMap(([, held]) => held.filter((row) => !taken(row)));
+  return { entries: [...kept, ...entries], defaults };
 }
 
 /** The chord a row list shows: in the app's window the first native one, and in a browser tab the first alternate, each falling back to the other kind. */

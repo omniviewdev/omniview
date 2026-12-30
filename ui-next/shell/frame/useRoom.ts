@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useState, useSyncExternalStore } from 'react';
-import { isFullscreenWindow, isNativeWindow } from '../core/native';
+import { isFramelessWindow, isFullscreenWindow, isNativeWindow } from '../core/native';
 
 const onResize = (listener: () => void): (() => void) => {
   window.addEventListener('resize', listener);
@@ -11,10 +11,11 @@ const onResize = (listener: () => void): (() => void) => {
 /** The width of the window. */
 export const useWindowWidth = (): number => useSyncExternalStore(onResize, () => window.innerWidth);
 
-/** Whether the system draws the window's own controls over the row (`TopRow`). */
+/** Whether the system draws the window's own controls over the row (`TopRow`). The app's window on Windows has none of the system's: the row ends with its own (`WindowControls`). */
 export function useWindowControls(): boolean {
   const [native] = useState(
-    () => isNativeWindow() && !window.navigator.platform.startsWith('Linux'),
+    () =>
+      isNativeWindow() && !isFramelessWindow() && !window.navigator.platform.startsWith('Linux'),
   );
   return !useSyncExternalStore(onResize, isFullscreenWindow) && native;
 }

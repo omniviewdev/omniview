@@ -320,4 +320,70 @@ describe('the side buttons of a mouse', () => {
     expect(at()).toBe(3);
     expect(h.state().order).toHaveLength(2);
   });
+
+  it('leave a page that holds an edit where it is, also while its save runs: the page before it opens beside it', () => {
+    const { h, first, at } = walked();
+    act(() => {
+      h.store.setUnsaved(first, true);
+    });
+    side(3);
+    expect(at()).toBe(3);
+    const beside = h.active();
+    expect(beside).not.toBe(first);
+
+    // The save ends while the other tab is on screen: nothing moves.
+    act(() => {
+      h.store.setUnsaved(first, false);
+    });
+    expect(h.active()).toBe(beside);
+    expect(at()).toBe(3);
+  });
+
+  it('do nothing behind an open popover', () => {
+    const { at } = walked();
+    const popover = document.createElement('div');
+    popover.setAttribute('popover', 'manual');
+    document.body.append(popover);
+    side(3);
+    popover.remove();
+
+    expect(at()).toBe(3);
+  });
+});
+
+describe('a swipe over the shell', () => {
+  const swipe = () => {
+    for (const [phase, dx] of [
+      ['begin', 6],
+      ['move', 200],
+      ['end', 200],
+    ]) {
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent('omniview:swipe', { detail: { phase, dx, x: 0.5, y: 0.5 } }),
+        );
+      });
+    }
+  };
+
+  it('goes back, and waits for the page that is on its way: what is on screen is not the one it would leave', () => {
+    document.elementFromPoint = () => document.body;
+    const { at } = walked();
+    const layer = document.createElement('div');
+    layer.dataset.pageLayer = 'held';
+    document.body.append(layer);
+    swipe();
+    expect(at()).toBe(3);
+
+    layer.remove();
+    swipe();
+    expect(at()).toBe(2);
+  });
+});
+
+it('says that an arrow with pages has a list', () => {
+  walked();
+
+  expect(back()).toHaveAttribute('aria-haspopup', 'menu');
+  expect(forward()).not.toHaveAttribute('aria-haspopup');
 });

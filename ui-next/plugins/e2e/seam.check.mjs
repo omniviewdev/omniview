@@ -428,7 +428,7 @@ const CONNECTIONS_CONTROLS = {
   'recent-restored':
     /after a reload with the session kept Home still lists south first in Recent, and north after it: the host keeps the list/,
   'menu-items':
-    /Shift\+F10 on a focused row opens the menu of that connection: Open, Open in new tab, Edit identity and Copy name/,
+    /Shift\+F10 on a focused row opens the menu of that connection: Open, Open in new tab, Disconnect, Edit identity and Copy name/,
   'menu-copy': /Copy name says what it did: the live region of Home says Copied north/,
   'menu-new-tab':
     /Open in new tab opens a NEW tab in that connection: one tab more, on screen, and the chip is named after the connection/,

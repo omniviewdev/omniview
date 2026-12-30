@@ -23,8 +23,8 @@ const (
 	commandForward = "host.tab.forward"
 )
 
-// goCommands: no accelerator. An editor indents with Cmd+[ and a terminal keeps the key, and the menu would take it from both,
-// so the page answers the chord.
+// goCommands: no accelerator, so the menu shows no key. The page is given a key first and the menu gets what it leaves: with an
+// accelerator, Cmd+[ in a terminal would go back.
 func goCommands() []commandRow {
 	return []commandRow{
 		{label: "Back", id: commandBack, legacy: ""},

@@ -17,6 +17,11 @@ beforeEach(() => {
     shown.remove();
   };
 });
+vi.mock('@omniviewdev/runtime/runtime', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  Window: { IsMaximised: async () => false },
+}));
+
 afterEach(cleanup);
 
 const place = (name: string): Place => ({
@@ -111,6 +116,21 @@ describe('the rows at the top of the window', () => {
     });
     expect(screen.getByRole('button', { name })).toBeVisible();
     expect(document.querySelector('[data-shell-part="plate"]')?.textContent).toBe(plate);
+  });
+
+  it('end with the caption buttons in the window on Windows, which has none of the system, and with the tools elsewhere', () => {
+    mount({ units: [alone('us')] });
+    const row = () => screen.getByRole('banner', { name: 'Window' });
+    expect(row().lastElementChild).toHaveAccessibleName('Window actions');
+    cleanup();
+    Object.assign(window, { chrome: { webview: { postMessage: () => undefined } } });
+    try {
+      mount({ units: [alone('us')] });
+      expect(row().lastElementChild).toHaveAccessibleName('Window controls');
+      expect(row().querySelector('[data-shell-part="safeArea"]')).toBeNull();
+    } finally {
+      Reflect.deleteProperty(window, 'chrome');
+    }
   });
 
   it('go to a place on the press of a mouse and by the keyboard, once each', async () => {

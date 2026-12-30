@@ -9,7 +9,7 @@ const SIDE: Readonly<Record<number, 'back' | 'forward' | undefined>> = { 3: 'bac
 
 /**
  * Back and Forward by the hand alone: a swipe of two fingers (`../swipe.ts`), with an arrow at the edge that follows them, and the side buttons of a mouse, once for each press, when the button is let go. They run what the
- * arrows of the top row run, for the tab on screen, and do nothing behind a dialog or a menu.
+ * arrows of the top row run, for the tab on screen, and do nothing while something is open above the page (`isCovered`).
  */
 export function HistoryGestures() {
   const store = useTabs();
@@ -26,7 +26,9 @@ export function HistoryGestures() {
         const { active, tabs } = store.getSnapshot();
         return active === null ? null : tabs[active]?.location;
       },
-      can,
+      // While the page that the tab goes to is on its way, the one that is left is still on screen (`PageHost`): the pointer is over what no swipe is about.
+      can: (direction) =>
+        document.querySelector('[data-page-layer="held"]') === null && can(direction),
       go,
       show: setSwipe,
     });

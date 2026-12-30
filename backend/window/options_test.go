@@ -23,3 +23,15 @@ func TestEveryWindowOnAMacHasTheAppsOwnTitleBar(t *testing.T) {
 		assert.Equal(t, MacTitleBar(), options.Mac.TitleBar, kind)
 	}
 }
+
+func TestTheReportWindowKeepsItsTitleBarAndShowsNoMenuBarWhereWindowsAreFrameless(t *testing.T) {
+	report := windowSpec{Name: ReportWindowName, Kind: KindReport, Width: 600, Height: 700}
+
+	frameless := (&wailsWindowHost{template: application.WebviewWindowOptions{Frameless: true}}).optionsOf(report)
+	assert.False(t, frameless.Frameless)
+	assert.False(t, frameless.UseApplicationMenu)
+
+	framed := (&wailsWindowHost{}).optionsOf(report)
+	assert.False(t, framed.Frameless)
+	assert.True(t, framed.UseApplicationMenu)
+}

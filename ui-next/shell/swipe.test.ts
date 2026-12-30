@@ -191,6 +191,27 @@ describe('over a table that can scroll sideways', () => {
 });
 
 describe('behind something that is open', () => {
+  it.each([
+    '<div popover="manual" role="dialog"><input value="typed"></div>',
+    '<div popover="manual"><ul role="listbox"></ul></div>',
+    '<div popover="auto"></div>',
+  ])('does nothing over a page with an open popover: %s', (html) => {
+    document.body.innerHTML = html;
+    swipe(FAR);
+
+    expect(go).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    '<div popover="manual" role="tooltip"></div>',
+    '<div popover="manual" role="dialog" data-ov-part="hover-card"></div>',
+  ])('goes on under what only the pointer opened: %s', (html) => {
+    document.body.innerHTML = html;
+    swipe(FAR);
+
+    expect(go).toHaveBeenCalledOnce();
+  });
+
   it.each(['<dialog open></dialog>', '<div aria-modal="true"></div>', '<div role="menu"></div>'])(
     'does nothing: %s',
     (html) => {
@@ -212,6 +233,43 @@ describe('behind something that is open', () => {
 
   it('goes on over a page whose dialog is in a tab that is not on screen', () => {
     document.body.innerHTML = '<div hidden><div aria-modal="true"></div></div>';
+    swipe(FAR);
+
+    expect(go).toHaveBeenCalledOnce();
+  });
+});
+
+describe('while a button of the mouse is down', () => {
+  const pointer = (type: string, buttons: number) => {
+    window.dispatchEvent(new MouseEvent(type, { buttons }));
+  };
+
+  it('does nothing: something is dragged', () => {
+    pointer('pointerdown', 1);
+    swipe(FAR);
+    say('begin', 6);
+    pointer('pointerup', 0);
+    say('move', FAR);
+    say('end', FAR);
+    expect(go).not.toHaveBeenCalled();
+
+    swipe(FAR);
+    expect(go).toHaveBeenCalledOnce();
+  });
+
+  it('ends when one goes down in the middle', () => {
+    say('begin', 6);
+    pointer('pointerdown', 1);
+    say('move', FAR);
+    pointer('pointerup', 0);
+    say('end', FAR);
+
+    expect(go).not.toHaveBeenCalled();
+  });
+
+  it('is not held by a button that was let go outside the window', () => {
+    pointer('pointerdown', 1);
+    pointer('pointermove', 0);
     swipe(FAR);
 
     expect(go).toHaveBeenCalledOnce();

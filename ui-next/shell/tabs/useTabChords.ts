@@ -5,7 +5,7 @@ import { enterPage } from './pageFocus';
 
 /**
  * The tab chords, on the document for as long as the shell is mounted (ch16 S41, S47, S52): Command or Control T opens an empty tab, Command or Control W closes the tab on screen, each once for a key that is held, 1 to 8 jump to the Nth tab and 9 to the
- * last, Command Shift T reopens the tab closed last (Control Option Shift T alone in the app's own window on Windows and Linux, whose menu owns Control Shift T), Command [ and Command ] go back and forward on a Mac, Control Tab and Control Shift Tab show the next and the previous, and the web alternates (Control Option) do the same where a browser keeps the first for itself. `core/chords.ts` holds the rules. A key something else already took, in a
+ * last, Command Shift T reopens the tab closed last (Control Option Shift T alone in the app's own window on Windows and Linux, whose menu owns Control Shift T), Command with [ and ], where a key makes them, go back and forward on a Mac, one page for a key that is held, Control Tab and Control Shift Tab show the next and the previous, and the web alternates (Control Option) do the same where a browser keeps the first for itself. `core/chords.ts` holds the rules. A key something else already took, in a
  * text field or a page, is theirs. A close that would discard unsaved changes asks before closing. With no tab on screen it does
  * nothing: the window is closed by the Close Window item of the app menu (Command Shift W).
  * A chord that changed the tab, or asked for the one on screen, is the person's own move: the keyboard goes to the page with them (`enterPage`).
@@ -35,10 +35,10 @@ export function useTabChords(store: TabsStore, panel?: PanelStore, onNewTab?: ()
       action === 'reopen' ||
       action === 'next' ||
       action === 'previous' ||
-      action === 'last' ||
-      action === 'back' ||
-      action === 'forward'
+      action === 'last'
     ) {
+      went = store[action]().status;
+    } else if ((action === 'back' || action === 'forward') && !event.repeat) {
       went = store[action]().status;
     }
 

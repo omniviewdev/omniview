@@ -29,9 +29,16 @@ func TestBackAndForwardAreDimmedByTheWindowInFront(t *testing.T) {
 }
 
 func TestGoMenuTakesNoKeyFromThePage(t *testing.T) {
-	for _, goos := range []string{darwin, windows, linux} {
-		menu := application.NewMenu()
-		addCommands(menu, goCommands(), &recordedEvents{}, goos, newFollower(keymap.New(nil)))
-		require.Equal(t, []menuRow{{Label: "Back"}, {Label: "Forward"}}, rowsOf(menu), goos)
+	// Also not the key a person gave Back: the menu and the page would both go, two pages for one press.
+	own := "Mod+Alt+B"
+	for _, keys := range []keymap.Keymap{keymap.New(nil), keymap.New(keymap.Bound{commandBack: &own})} {
+		for _, goos := range []string{darwin, windows, linux} {
+			menu, bound := application.NewMenu(), boundKeys{}
+			follow := newFollower(keys)
+			follow.bindings = bound
+			addCommands(menu, goCommands(), &recordedEvents{}, goos, follow)
+			require.Equal(t, []menuRow{{Label: "Back"}, {Label: "Forward"}}, rowsOf(menu), goos)
+			require.Empty(t, bound, goos)
+		}
 	}
 }

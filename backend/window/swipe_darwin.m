@@ -43,7 +43,11 @@ static void follow(NSEvent *event) {
     if (phase & (NSEventPhaseBegan | NSEventPhaseChanged)) {
         across += event.scrollingDeltaX;
         down += event.scrollingDeltaY;
-        if (swipe == OVSwipeSideways) {
+        if (swipe == OVSwipeSideways && fabs(down) > fabs(across)) {
+            // It became a scroll, and stays one.
+            say(@"cancel", event);
+            swipe = OVSwipeNone;
+        } else if (swipe == OVSwipeSideways) {
             say(@"move", event);
         } else if (MAX(fabs(across), fabs(down)) >= decideAfter) {
             swipe = fabs(across) > 2 * fabs(down) ? OVSwipeSideways : OVSwipeNone;

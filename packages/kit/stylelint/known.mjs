@@ -227,7 +227,7 @@ export const SMALL_AND_MUTED = {
 /** The lane of a scrollbar (`ov/scroll-lane`): the page host, and the parts whose edges are not those of a view. */
 export const LANE_OWNERS = {
   'src/components/DocumentLayout/DocumentLayout.module.css': 1,
-  'src/components/LogView/LogView.module.css': 1,
+  'src/components/LogView/LogView.module.css': 2,
   'ui-next/shell/data-sources-page/coverage/Coverage.module.css': 1,
   'ui-next/shell/palette/Palette.module.css': 2,
   'ui-next/shell/settings/view/Body.module.css': 1,

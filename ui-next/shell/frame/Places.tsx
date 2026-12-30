@@ -16,11 +16,13 @@ import {
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import type { ChromeSeat } from '../chrome/types';
 import { platformOf } from '../core/chords';
+import { isFramelessWindow } from '../core/native';
 import { CutName } from '../CutName';
 import { useMaybePalette } from '../palette/context';
 import { Search } from '../palette/Search';
 import { useMaybeSettings } from '../settings/context';
 import { Gear } from '../settings/Gear';
+import { maximiseByDragRegion, WindowControls } from '../WindowControls';
 import { bindPlaceDrag } from './placeDrag';
 import { fitUnits } from './fit';
 import styles from './Places.module.css';
@@ -32,6 +34,8 @@ import { useTextWidth, useWindowControls, useWindowWidth } from './useRoom';
 // The metrics of the row, which the stylesheet draws and the fit counts with.
 const NARROW = 1100;
 const CONTROLS = 84;
+/** The buttons of the app's window on Windows, 46 px each (`WindowControls`). */
+const CAPTION = 138;
 const EDGE = 8;
 const TOOLS = 76;
 /** What stays free to move the window by. */
@@ -259,6 +263,7 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
   const lane = useRef<HTMLDivElement>(null);
   const width = useWindowWidth();
   const controls = useWindowControls();
+  const [frameless] = useState(isFramelessWindow);
   const { probe, own, width: textWidth } = useTextWidth();
   const [hands, setHands] = useState<ReadonlyMap<string, 'folded' | 'unfolded'>>(new Map());
   // What of the pages of the window waits for the person, whose buttons are in Home's menu here.
@@ -280,7 +285,7 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
       kept: held.some(({ kept }) => kept),
     })),
     {
-      width: width - (controls ? CONTROLS : EDGE) - own - TOOLS - DRAG,
+      width: width - (controls ? CONTROLS : EDGE) - (frameless ? CAPTION : 0) - own - TOOLS - DRAG,
       gap: GAP,
       more: MORE,
       slot: narrow ? 158 : 192,
@@ -346,7 +351,13 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
   }, [move]);
   const count = gone.reduce((sum, { places: held }) => sum + held.length, 0);
   return (
-    <header ref={row} className={styles.row} data-shell-region="topRow" aria-label="Window">
+    <header
+      ref={row}
+      className={styles.row}
+      data-shell-region="topRow"
+      aria-label="Window"
+      onDoubleClick={frameless ? maximiseByDragRegion : undefined}
+    >
       {controls ? <div className={styles.controls} data-shell-part="safeArea" /> : null}
       <nav
         ref={nav}
@@ -476,6 +487,7 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
         {palette === null ? null : <Search />}
         {settings === null ? null : <Gear />}
       </div>
+      {frameless ? <WindowControls /> : null}
     </header>
   );
 }

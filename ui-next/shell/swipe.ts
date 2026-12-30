@@ -19,10 +19,12 @@ export const SWIPE_DISTANCE = 120;
 /** A scroll this long before the window's first word belongs to the same gesture: the web view scrolls while that word is on its way. */
 const JUST_NOW = 200;
 
-const OPEN = 'dialog[open], [aria-modal="true"], [role="menu"]';
+/** A popover is open while it is there, but for the few that are always drawn: a tip and a card that the pointer rests on, which ask nothing of a person. */
+const OPEN =
+  'dialog[open], [aria-modal="true"], [role="menu"], [popover]:not([role="tooltip"], [data-ov-part="hover-card"])';
 const AWAY = '[hidden], [inert]';
 
-/** Whether something is open over the window that keeps it from the person: a dialog, the palette or a menu. */
+/** Whether something is open above the page: a dialog, the palette, a menu, a list or a popover. The one question for every way that is no key: what is open is what the person is at. */
 export const isCovered = (doc: Document): boolean =>
   [...doc.querySelectorAll(OPEN)].some((layer) => layer.closest(AWAY) === null);
 
@@ -47,6 +49,8 @@ function scrolls(element: Element | null, direction: SwipeDirection): boolean {
 
   return false;
 }
+
+const POINTER = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'] as const;
 
 type SwipeHost = {
   /** What is on screen: a swipe that ends somewhere else than it began goes nowhere. */
@@ -83,6 +87,15 @@ export function attachSwipe(scope: Window, { place, can, go, show }: SwipeHost):
     wheeled = performance.now();
   };
 
+  // The button that goes down first is told by a press, and one that was let go outside the window by the next move.
+  let down = false;
+  const onPointer = (event: PointerEvent) => {
+    down = event.buttons !== 0;
+    if (down) {
+      drop();
+    }
+  };
+
   const drop = () => {
     if (swipe !== undefined) {
       swipe = undefined;
@@ -97,7 +110,7 @@ export function attachSwipe(scope: Window, { place, can, go, show }: SwipeHost):
       const direction = dx > 0 ? 'back' : 'forward';
       const since = performance.now() - JUST_NOW;
       const under = doc.elementFromPoint(x * scope.innerWidth, y * scope.innerHeight);
-      if (can(direction) && !scrolls(under, direction)) {
+      if (!down && can(direction) && !scrolls(under, direction)) {
         swipe = { direction, place: place(), since };
       }
     }
@@ -128,7 +141,15 @@ export function attachSwipe(scope: Window, { place, can, go, show }: SwipeHost):
   scope.addEventListener(SWIPE_EVENT, onStep);
   scope.addEventListener('scroll', onScroll, { capture: true, passive: true });
   scope.addEventListener('wheel', onWheel, { capture: true, passive: true });
+  for (const type of POINTER) {
+    scope.addEventListener(type, onPointer, { capture: true, passive: true });
+  }
+
   return () => {
+    for (const type of POINTER) {
+      scope.removeEventListener(type, onPointer, { capture: true });
+    }
+
     scope.removeEventListener(SWIPE_EVENT, onStep);
     scope.removeEventListener('scroll', onScroll, { capture: true });
     scope.removeEventListener('wheel', onWheel, { capture: true });

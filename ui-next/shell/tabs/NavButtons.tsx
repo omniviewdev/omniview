@@ -64,6 +64,7 @@ function NavButton({ name, icon, direction, menu }: NavButtonProps) {
       aria-disabled={reason === undefined ? undefined : 'true'}
       aria-describedby={reason === undefined ? undefined : reasonId}
       {...tip(reason === undefined ? name : `${name}\n${reason}`)}
+      aria-haspopup={reason === undefined ? 'menu' : undefined}
       {...(reason === undefined ? menuTrigger(menu, direction, 'context') : {})}
       onPointerDown={(event) => {
         letGo();

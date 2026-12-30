@@ -406,6 +406,7 @@ import {
   type RailBadges,
 } from '../../shell/hostPages';
 import { HOST_PLUGIN, type RailBadge } from '../../shell/hostPages';
+import { HOST_PLUGIN as ACTIONS_HOST } from './actions/types';
 import { createLinkHandler } from './pages/links';
 import { createResourceLinks, resourceRoute } from './pages/resources';
 import { deferredPart, PartBoundary } from './pages/deferredPart';
@@ -622,6 +623,8 @@ export type PluginHostProps = {
   readonly inventory: 'loading' | 'ready' | 'failed';
   /** A plugin is installed, also where the window has none to show because each is turned off. Absent: the window has what is installed. */
   readonly installed?: boolean | undefined;
+  /** The installed plugins that are not turned off, one with no interface too. Absent: not known, and no plugin counts as gone. */
+  readonly pluginsOn?: ReadonlySet<string> | undefined;
   /**
    * What the page's address names (`#/<plugin>/<page>?connection=<id>`). The window never takes one (the native window loads `/`), so this is a request from outside: a deep link at
    * load and a hash a person or a check types later. It opens a tab through the model like any destination, and is never written back: where the window is, is the tabs'.
@@ -5656,6 +5659,7 @@ export function PluginHost({
   plugins,
   inventory,
   installed,
+  pluginsOn,
   link,
   onRetry,
   onRetryInventory,
@@ -7006,13 +7010,19 @@ export function PluginHost({
     [host, updates],
   );
   useSlotsChord(host.slots, slotGuards);
-  useActionChords(host.actions, (id) => {
-    void Promise.resolve(host.palette.run({ id })).then((outcome) => {
-      if (typeof outcome === 'object' && outcome.ok === false) {
-        host.notices.announcer.polite.announce(outcome.reason ?? 'It could not run.');
-      }
-    });
-  });
+  const pluginGone = (id: string) =>
+    pluginsOn !== undefined && id !== ACTIONS_HOST && !pluginsOn.has(id);
+  useActionChords(
+    host.actions,
+    (id) => {
+      void Promise.resolve(host.palette.run({ id })).then((outcome) => {
+        if (typeof outcome === 'object' && outcome.ok === false) {
+          host.notices.announcer.polite.announce(outcome.reason ?? 'It could not run.');
+        }
+      });
+    },
+    pluginGone,
+  );
   // The chord router gives focused terminal clearing priority over the palette.
   useLayoutEffect(() => terminals.takeKeys(), [terminals]);
   const bindings = useMemo<PanelBindings>(

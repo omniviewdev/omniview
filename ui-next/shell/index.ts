@@ -36,6 +36,7 @@ export type {
 } from './core/tabs';
 export type { ResourceIdentity } from './panel/resourceSubject';
 export { isNativeWindow } from './core/native';
+export { CaptionBar } from './WindowControls';
 export {
   activePageOf,
   createTabContextStore,

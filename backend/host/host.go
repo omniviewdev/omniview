@@ -1698,7 +1698,7 @@ func Run(cfg Config) {
 	app.RegisterService(application.NewService(windowService))
 	audit.verifyServiceTypes(append(registered, windowService)...)
 
-	installAppMenu(app, mainWindow, windowService, updateService, coreSettings, profile, &rebuildMenu, log)
+	installAppMenu(app, mainWindow, windowTemplate.Frameless, windowService, updateService, coreSettings, profile, &rebuildMenu, log)
 
 	// Run the application
 	perf.Mark("host.wails.run.entry")
@@ -2395,7 +2395,8 @@ func newWindowTemplate(
 	// Every window shares the main window's title and appearance; the window
 	// service overrides name, URL, size and position for secondary windows.
 	windowTemplate := application.WebviewWindowOptions{
-		Title: windowTitle,
+		Title:     windowTitle,
+		Frameless: window.FramelessWindows(runtime.GOOS),
 		BackgroundColour: application.NewRGBA(
 			backgroundRed,
 			backgroundGreen,
@@ -2450,7 +2451,7 @@ func guardUnsavedWork(
 
 // installAppMenu builds the native menu from the keyboard bindings and keeps the way to rebuild it.
 func installAppMenu(
-	app *application.App, mainWindow *application.WebviewWindow, windowService *window.Service, updateService *update.UpdateService,
+	app *application.App, mainWindow *application.WebviewWindow, frameless bool, windowService *window.Service, updateService *update.UpdateService,
 	coreSettings *settingsservice.Service, profile instance.Profile, rebuildMenu *atomic.Pointer[func(keymap.Selection)], log logging.Logger,
 ) {
 	// Install menus only after their backend window service is ready.
@@ -2461,7 +2462,8 @@ func installAppMenu(
 			telemetryutil.LogError(context.Background(), log, logging.LevelError, "failed to open settings", err)
 		}
 	}, menus.AppMenuOptions{
-		Reload: profile.Descriptor.Kind == "development",
+		Reload:               profile.Descriptor.Kind == "development",
+		WindowsHaveNoMenuBar: frameless,
 		OwnWindowMenus: func(add func() (*application.Menu, func())) {
 			window.SetWindowMenus(windowService, add)
 		},
