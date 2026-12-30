@@ -371,6 +371,15 @@ for (const [label, candidate, row] of [
   });
 }
 
+test('a candidate sample that only ties the slowest of the baseline still overlaps it', (t) => {
+  const result = invocation(t, {
+    baseline: output({ host: ['100', '101', '102', '103', '184'] }),
+    candidate: output({ host: ['184', '185', '186', '187', '188'] }),
+  })();
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^::warning .* 102 -> 186 .*, p=0\.016: the samples overlap/m);
+});
+
 test('a logs row that its own rule fails is not also warned as passed', (t) => {
   const result = invocation(t, {
     baseline: logsOutput(),

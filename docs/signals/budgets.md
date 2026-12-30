@@ -65,7 +65,7 @@ fails when its candidate median is slower and the five samples are slower than t
 two-sided Mann-Whitney test, the test benchstat applies), whatever the size of the change. Every other row fails when
 its median is more than 10% up and each of its five samples is slower than each of the baseline's; one that is more than
 10% up at p < 0.05 with samples that overlap passes with a warning on the run. Because the five-and-five test at
-p < 0.05 gives a false alarm on about one run in forty for each logs row when the code under test differs, and about
+p < 0.05 gives a false alarm on about one run in sixty for each logs row when the code under test differs, and about
 sixty logs rows are listed, expect a spurious failure on most nights in which a logs package changed. Whether to keep
 p < 0.05 for the logs rows, to require the failure on two nights, or to take the gate's rows from the quiet ones, is for
 Joshua [open question].

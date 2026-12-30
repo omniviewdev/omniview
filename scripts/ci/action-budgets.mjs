@@ -10,7 +10,7 @@ const MCP_PROJECTION = 'github.com/omniviewdev/omniview/internal/mcprelay Benchm
 // A row fails when its median is more than 10% above the baseline's AND every one of its samples is slower than every
 // sample of the baseline: five samples on a shared runner can move a median by much more than 10% with nothing changed,
 // and among some ninety rows overlapping samples reach benchstat's p < 0.05 (its Mann-Whitney U test) by chance on many
-// nights: p = 0.016 to 0.048, where samples that do not overlap give p = 0.008. Such a row passes with a warning on the
+// nights: p = 0.016 or 0.032, where samples that do not overlap give p = 0.008. Such a row passes with a warning on the
 // run, because the next night's baseline holds the change and no later run compares it. Logs rows allow no regression at
 // all, not +10%: logs v2 is deleted only when signals is no slower on any of them (docs/signals/budgets.md), so a logs row
 // that is slower at p < 0.05 fails however small the difference. A row the baseline does not have yet (main as it was a
