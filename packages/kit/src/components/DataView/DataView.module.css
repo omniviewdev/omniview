@@ -93,11 +93,25 @@
     min-height: 36px;
   }
 
+  /* The same with no page's header in it: the strip and the toolbar stand as ever. */
+  .free {
+    display: contents;
+  }
+
+  .free > [data-ov-line-seat] {
+    display: none;
+  }
+
+  .across {
+    flex-basis: 100%;
+  }
+
   .lane > .compactToolbar {
     flex: 1 1 0;
   }
 
-  .header[data-ov-line] > .top:has(> header:only-child, > :only-child > header:only-child) {
+  .header[data-ov-line]
+    > .top:has(> [data-ov-line='']:only-child, > :only-child > [data-ov-line='']:only-child) {
     position: absolute;
   }
 

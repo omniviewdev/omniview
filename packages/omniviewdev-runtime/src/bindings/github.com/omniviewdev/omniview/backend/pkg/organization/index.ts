@@ -15,6 +15,7 @@ export {
     Doubt,
     Folder,
     FolderCard,
+    KeptWord,
     Last,
     Place,
     Result,

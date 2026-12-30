@@ -25,6 +25,11 @@ export type OverflowSubmenu = Pick<MenuSubmenu, 'id' | 'label' | 'icon' | 'disab
 /** One entry of the header's overflow menu: one that runs, or one that opens a submenu. */
 export type OverflowEntry = OverflowAction | OverflowSubmenu;
 
+/** An entry of the menu of a line. The one that destroys can have targets there: it is last and red as every other. */
+export type LineEntry =
+  | OverflowEntry
+  | (Omit<OverflowSubmenu, 'destructive'> & { readonly destructive: true });
+
 /** Whether an entry cannot be used: the Menu reads `true` and any reason the same way. */
 export const isDisabled = (entry: Pick<OverflowEntry, 'disabled'>): boolean =>
   entry.disabled === true || typeof entry.disabled === 'string';
@@ -34,7 +39,7 @@ export const isDisabled = (entry: Pick<OverflowEntry, 'disabled'>): boolean =>
  * destructive ones last, behind one separator; no separator at the start of the menu and none twice in a row.
  */
 export function overflowItems(
-  entries: readonly OverflowEntry[],
+  entries: readonly LineEntry[],
   visible: ReadonlySet<string>,
   select: (id: string) => void,
 ): MenuItem[] {
@@ -67,6 +72,7 @@ export function overflowItems(
             label: entry.label,
             icon: entry.icon,
             disabled: entry.disabled ?? false,
+            ...(entry.destructive === true ? { destructive: true } : {}),
             items: entry.items,
           },
     );
@@ -80,7 +86,7 @@ export const LAST_GROUP = 'last:separator';
 
 /** The items of the menu of a header that is a line: those that destroy are behind a separator of their own, by which what a caller adds is put before them. */
 export function lineItems(
-  entries: readonly OverflowEntry[],
+  entries: readonly LineEntry[],
   visible: ReadonlySet<string>,
   select: (id: string) => void,
 ): MenuItem[] {

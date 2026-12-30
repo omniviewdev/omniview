@@ -5,7 +5,9 @@ import (
 	"encoding/json/jsontext"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -140,11 +142,14 @@ func TestAHostRunsWithoutAFileThatItCannotOpen(t *testing.T) {
 }
 
 type savedData struct {
+	mu     sync.Mutex
 	values map[string]any
 	failed map[string]bool
 }
 
 func (s *savedData) GetSnapshot(_, key string) (data.Snapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.failed[key] {
 		return data.Snapshot{}, os.ErrPermission
 	}
@@ -179,6 +184,60 @@ func TestHomeFollowsWhatTheKubernetesPluginSaves(t *testing.T) {
 
 	(&Kept{}).read("kubernetes")
 	(*Kept)(nil).read("kubernetes")
+}
+
+func TestAReadThatFailedIsMadeAgainAndLosesNoMark(t *testing.T) {
+	service := Open(t.TempDir(), "stable", nil, Names{}, logging.NewNop())
+	require.NotNil(t, service)
+	defer service.Close()
+	saved := &savedData{values: map[string]any{
+		"identities.v1": map[string]any{"version": 1.0, "entries": map[string]any{"a": map[string]any{"environment": "production"}}},
+	}, failed: map[string]bool{}}
+	kept := NewKept(service, logging.NewNop())
+	kept.pause = 10 * time.Millisecond
+	kept.ReadFrom(saved)
+	says := func() organization.KeptWord { return *service.Card("kubernetes", "a").Says }
+	require.Equal(t, "Production", says().Word)
+
+	saved.fail("identities.v1", true)
+	kept.Changed(data.Changed{PluginID: "kubernetes", Key: "folders.v1"})
+	assert.Equal(t, "Production", says().Word)
+	assert.True(t, says().Unread)
+	saved.fail("identities.v1", false)
+	assert.Eventually(t, func() bool { return !says().Unread }, 5*time.Second, 5*time.Millisecond, "nobody writes, and it is read again")
+	assert.Equal(t, "Production", says().Word)
+}
+
+func TestACardThatCannotBeReadIsNotShownAsUnmarked(t *testing.T) {
+	service := Open(t.TempDir(), "stable", nil, Names{}, logging.NewNop())
+	require.NotNil(t, service)
+	defer service.Close()
+	saved := &savedData{values: map[string]any{}, failed: map[string]bool{}}
+	kept := &Kept{service: service, data: saved, log: logging.NewNop()}
+	says := func(cards map[string]any, key string) organization.KeptWord {
+		saved.values["identities.v1"] = map[string]any{"version": 1.0, "entries": cards}
+		kept.read("kubernetes")
+		return *service.Card("kubernetes", key).Says
+	}
+	broken := map[string]any{"environment": 7.0}
+	assert.Equal(t, organization.KeptWord{Unread: true}, says(map[string]any{"a": broken}, "a"), "nobody knows")
+	assert.Equal(t, organization.KeptWord{}, says(map[string]any{"a": broken}, "b"), "the others are read")
+
+	says(map[string]any{"a": map[string]any{"environment": "production"}, "b": map[string]any{"environment": "edge"}}, "a")
+	both := map[string]any{"a": broken, "b": "text"}
+	for range 2 {
+		was := says(both, "a")
+		assert.Equal(t, "Production", was.Word, "the last that was read of it stays")
+		assert.True(t, was.Unread)
+		assert.Equal(t, organization.KeptWord{Word: "edge", Unread: true}, says(both, "b"), "with a word that no card has any more")
+	}
+	assert.Equal(t, organization.KeptWord{}, says(map[string]any{"a": map[string]any{}}, "a"), "a good read that has none takes it away")
+}
+
+func (s *savedData) fail(key string, failed bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failed[key] = failed
 }
 
 type ranPlugins map[string]plugintypes.PluginInfo

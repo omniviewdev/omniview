@@ -1880,7 +1880,8 @@ describe('the examples of PageHeader', () => {
       const { container } = render(<Example />);
       expect(screen.getAllByRole('heading')).toHaveLength(1);
       expect(container.querySelector('[title]')).toBeNull();
-      expect(container.querySelector('header')).not.toBeNull();
+      // In the line of a frame its parts are the frame's, and it leaves no empty landmark.
+      expect(container.querySelector('header, [data-ov-line=""]')).not.toBeNull();
     });
   }
 });

@@ -231,11 +231,16 @@ type Kept struct {
 	// reading keeps the last read the last one that is shown.
 	reading sync.Mutex
 	told    string
+	// pause is how long a read that failed waits for the next one, and again is that one. Nobody may write for hours, and what is shown is in doubt until then.
+	pause time.Duration
+	again *time.Timer
 }
+
+const pauseAfterFailure = 10 * time.Second
 
 // NewKept shows it in service, which may be nil. It reads nothing before ReadFrom.
 func NewKept(service *organization.Service, log logging.Logger) *Kept {
-	return &Kept{service: service, data: nil, log: log, reading: sync.Mutex{}, told: ""}
+	return &Kept{service: service, data: nil, log: log, reading: sync.Mutex{}, told: "", pause: pauseAfterFailure, again: nil}
 }
 
 // ReadFrom reads what is saved now. Changed is told of what is saved from here on.
@@ -259,11 +264,19 @@ func (k *Kept) read(pluginID string) {
 	}
 	k.reading.Lock()
 	defer k.reading.Unlock()
-	documents := map[string]imports.Document{}
+	documents, failed := map[string]imports.Document{}, false
 	for _, key := range imports.KubernetesKeys() {
 		if stored, err := k.data.GetSnapshot(pluginID, key); err != nil || stored.Revision != "" {
 			documents[key] = imports.Document{Value: stored.Value, Unreadable: err != nil}
+			failed = failed || err != nil
 		}
+	}
+	if k.again != nil {
+		k.again.Stop()
+		k.again = nil
+	}
+	if failed && k.pause > 0 {
+		k.again = time.AfterFunc(k.pause, func() { k.read(pluginID) })
 	}
 	rows, report := imports.Read(documents)
 	k.service.Lay(pluginID, rows, report)

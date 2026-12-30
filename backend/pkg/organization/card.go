@@ -16,6 +16,8 @@ type Card struct {
 	Revision uint64 `json:"revision"`
 	// Kept says that the plugin keeps the cards of its connections itself, so this one is empty and is not changed here.
 	Kept bool `json:"kept,omitempty"`
+	// Says is what the plugin that keeps it says of the environment. It is said of every connection of the plugin, on Home or not.
+	Says *KeptWord `json:"says,omitempty"`
 	// Locked says why nothing can be changed now, if it cannot.
 	Locked string `json:"locked,omitempty"`
 
@@ -29,6 +31,16 @@ type Card struct {
 	Links []CardLink `json:"links"`
 	// Words are those that an environment can be: the usual ones, and then those of the person.
 	Words []CardWord `json:"words"`
+}
+
+// KeptWord is the word of a connection for its environment, by the plugin that keeps the card. No word: the plugin has none for it.
+type KeptWord struct {
+	Word string `json:"word,omitempty"`
+	// Production says whether the word counts as production. Nothing says it of a word of the plugin's own.
+	Production *bool `json:"production,omitempty"`
+	Doubt      Doubt `json:"doubt,omitempty"`
+	// Unread says that the card, or all of the plugin's, cannot be read now. The word is the one that was read last, and without one nobody knows whether there is any.
+	Unread bool `json:"unread,omitempty"`
 }
 
 // CardField is one value of a card. One that was cleared says who cleared it and when.
@@ -179,11 +191,11 @@ func (s *Service) Card(plugin, connection string) Card {
 	if s.readOnly() {
 		card.Locked = ErrNewer.Error()
 	}
+	key := AddressKey{Plugin: plugin, Connection: connection}
 	if s.keeps(plugin) {
-		card.Kept = true
+		card.Kept, card.Says = true, s.around.Load().says(key, doc.Addresses[key])
 		return card
 	}
-	key := AddressKey{Plugin: plugin, Connection: connection}
 	id, there := doc.at[key]
 	if !there {
 		return card
