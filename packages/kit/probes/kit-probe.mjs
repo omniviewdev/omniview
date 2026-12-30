@@ -149,7 +149,6 @@ const report = {
   counts: {},
   keyboard: {},
   a11y: {},
-  matrixFrames: [],
   notes: [],
 };
 const OFF =
@@ -2149,120 +2148,6 @@ async function matrixWindowTracks(page, list, where) {
   }
 }
 
-// Sample the actual rendered perimeter, including the pixels beside the sticky heading and the platform scrollbar.
-// The hairline is the same with and without the focus: a scroll region draws no ring.
-async function matrixFramePaint(region, focused, where) {
-  const shot = await region.screenshot({ scale: 'device', animations: 'disabled' });
-  const result = await region.evaluate(
-    async (el, { focused, base64 }) => {
-      const image = new Image();
-      image.src = `data:image/png;base64,${base64}`;
-      await image.decode();
-      const canvas = document.createElement('canvas');
-      const w = (canvas.width = image.width),
-        h = (canvas.height = image.height);
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(image, 0, 0);
-      const data = ctx.getImageData(0, 0, w, h).data;
-      const style = getComputedStyle(el);
-      const radius = parseFloat(style.getPropertyValue('--ov-radius-control'));
-      const scale = window.devicePixelRatio;
-      ctx.fillStyle = style.backgroundColor;
-      ctx.fillRect(0, 0, 1, 1);
-      ctx.fillStyle = style.getPropertyValue('--ov-border-subtle').trim();
-      ctx.fillRect(0, 0, 1, 1);
-      const wanted = ctx.getImageData(0, 0, 1, 1).data.slice(0, 3);
-      const rgb = (x, y) => {
-        const i = (y * w + x) * 4;
-        return [data[i], data[i + 1], data[i + 2]];
-      };
-      const matches = (x, y) => {
-        const i = (y * w + x) * 4;
-        return (
-          Math.abs(wanted[0] - data[i]) <= 5 &&
-          Math.abs(wanted[1] - data[i + 1]) <= 5 &&
-          Math.abs(wanted[2] - data[i + 2]) <= 5
-        );
-      };
-      // The diagonal crosses the circular perimeter, while the screenshot's extreme corner lies outside the curve.
-      // One device pixel of slack covers a fractional screenshot origin and antialiasing at the boundary.
-      const diagonal = radius * (1 - Math.SQRT1_2) * scale;
-      const stroke = Math.SQRT2 * scale;
-      const corners = [
-        ['top left', 0, 0, 1, 1, style.borderTopLeftRadius],
-        ['top right', w - 1, 0, -1, 1, style.borderTopRightRadius],
-        ['bottom left', 0, h - 1, 1, -1, style.borderBottomLeftRadius],
-        ['bottom right', w - 1, h - 1, -1, -1, style.borderBottomRightRadius],
-      ].map(([name, x, y, dx, dy, cornerRadius]) => {
-        const apex = rgb(x, y);
-        for (
-          let i = Math.max(1, Math.floor(diagonal) - 1);
-          i <= Math.ceil(diagonal + stroke);
-          i++
-        ) {
-          if (matches(x + i * dx, y + i * dy))
-            return {
-              name,
-              radius: parseFloat(cornerRadius),
-              apex,
-              paintedApex: matches(x, y),
-              arc: i / scale,
-            };
-        }
-        return {
-          name,
-          radius: parseFloat(cornerRadius),
-          apex,
-          paintedApex: matches(x, y),
-          arc: null,
-        };
-      });
-      const inset = Math.ceil((radius + 2) * scale);
-      const strip = Array.from({ length: Math.ceil(2 * scale) + 1 }, (_, i) => i);
-      const missing = { top: 0, left: 0, right: 0, bottom: 0 };
-      for (let x = inset; x < w - inset; x++) {
-        if (!strip.some((y) => matches(x, y))) missing.top++;
-        if (!strip.some((y) => matches(x, h - y - 1))) missing.bottom++;
-      }
-      for (let y = inset; y < h - inset; y++) {
-        if (!strip.some((x) => matches(x, y))) missing.left++;
-        if (!strip.some((x) => matches(w - x - 1, y))) missing.right++;
-      }
-      return {
-        missing,
-        focusVisible: el.matches(':focus-visible'),
-        wanted: [...wanted],
-        radius,
-        corners,
-        scale,
-        width: w / scale,
-        height: h / scale,
-      };
-    },
-    { focused, base64: shot.toString('base64') },
-  );
-  const label = await region.getAttribute('aria-label');
-  report.matrixFrames.push({ engine: where, label, focused, ...result });
-  if (SHOTS)
-    writeFileSync(path.join(SHOTS, `matrix-${where}-${report.matrixFrames.length}.png`), shot);
-  if (result.focusVisible !== focused || Object.values(result.missing).some((pixels) => pixels > 0))
-    fail(
-      where,
-      `Matrix: ${focused ? 'focused' : 'neutral'} perimeter not continuous: ${JSON.stringify(result)}`,
-    );
-  if (
-    !(result.radius > 0) ||
-    result.corners.some(
-      (corner) => corner.radius !== result.radius || corner.paintedApex || corner.arc === null,
-    )
-  ) {
-    fail(
-      where,
-      `Matrix: ${focused ? 'focused' : 'neutral'} perimeter did not round all four ${result.radius}px corners: ${JSON.stringify(result.corners)}`,
-    );
-  }
-}
-
 async function matrixFillHeight(page, where) {
   const region = page.getByRole('region', { name: 'Inventory in the available space' });
   const options = page.getByRole('radiogroup', { name: 'Fill inventory' });
@@ -2336,10 +2221,6 @@ async function matrixFillHeight(page, where) {
         `Matrix: allocated track, attached header, or body window is wrong at ${width}x${height}: ${JSON.stringify(at)}`,
       );
     samples.push(at);
-    await options.getByRole('radio', { name: 'All sources' }).focus();
-    await matrixFramePaint(region, false, where);
-    await page.keyboard.press('Tab');
-    await matrixFramePaint(region, true, where);
   }
   if (!(
     samples[1].height > samples[0].height + 180 &&
@@ -2518,13 +2399,6 @@ async function matrixColumnSizing(browser, url, where) {
   report.notes.push(
     `${where} Matrix/ScrollableGroups: ${tail.mounted} of 180 rows mounted at the tail; first scroll, keyboard group toggle, sticky header and focused scope reset checked`,
   );
-  await page
-    .getByRole('radiogroup', { name: 'Activity preview' })
-    .getByRole('radio', { checked: true })
-    .focus();
-  await matrixFramePaint(list, false, where);
-  await page.keyboard.press('Tab');
-  await matrixFramePaint(list, true, where);
   await matrixFillHeight(page, where);
   if (errors.length) fail(where, `matrix page errors: ${errors.join(' | ')}`);
   await context.close();

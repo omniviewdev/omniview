@@ -474,7 +474,8 @@ const commits: Array<{ readonly phase: string; readonly actualDuration: number }
 Reflect.set(window, '__commits', commits);
 
 createRoot(document.getElementById('root')!).render(
-  <ThemeProvider>
+  // The mock that the probes read against is drawn in this theme.
+  <ThemeProvider themeId="void">
     <Profiler
       id="shell"
       onRender={(_id, phase, actualDuration) => {

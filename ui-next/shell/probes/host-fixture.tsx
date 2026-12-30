@@ -419,7 +419,8 @@ provideKeymapBindings(
 );
 
 createRoot(document.getElementById('root')!).render(
-  <ThemeProvider>
+  // The mock that the probes read against is drawn in this theme.
+  <ThemeProvider themeId="void">
     <Profiler
       id="host"
       onRender={(_id, phase, actualDuration) => {

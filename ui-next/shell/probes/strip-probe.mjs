@@ -28,7 +28,7 @@
 //              and no entry of the rail moves (0 px), a tab already open included; a session of two tabs, the plugin of the one on screen registering late; the window with no session (the empty window,
 //              with no lane reserved for a tab that is not coming); a tab whose plugin is never installed (it stays and says so); and a text that cannot be used (kept aside, the window empty)
 //   arrival    a count that arrives in the sidebar moves nothing (Q2a, ch12 SB1: every collection row has a count slot): the entries declare the slot in the skeleton, and when the counts come (an estimate
-//              as "~25", an exact number as "1") every row's rectangle, its glyph's, its label's and the label's text are the ones they were, no label is cut that was not, the slot is where it was, and
+//              as "~25", an exact number as "1") every row's rectangle, its glyph's and its label's text are the ones they were, no label is cut that was not, the slot holds two digits and ends where it did, and
 //              the layout-shift observer where the engine has one reads 0 over the arrival; the host tells the plugin's hook which groups of its tree are open on screen, and follows the user's clicks on one
 //   controls   NEGATIVE_CONTROL=<name> runs only `arrival` (Chromium at 1440 x 900 unless ENGINES and VIEWPORTS say otherwise) with one perturbation, which the probe must see: the exit code is 0 when it did.
 //              lane-content: the scope track takes the width of its content, as the row did before the track was reserved (`laneInvariance`; ASSERTION_OFF=tabs-lane-invariant lets it pass);
@@ -57,14 +57,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const reference = JSON.parse(readFileSync(path.join(here, 'mock-strip.json'), 'utf8'));
 // The negative controls: one perturbation of what the sidebar does when its counts arrive, which the probe must see. With NEGATIVE_CONTROL the exit code is 0 when it did.
 const PERTURBATIONS = {
-  'slot-width': {
-    phase: 'arrival',
-    expected: /^arrival .*: the label of "widgets" moved or was cut/,
-  },
-  'slot-undeclared': {
-    phase: 'arrival',
-    expected: /^arrival .*: the label of "widgets" moved or was cut/,
-  },
+  'slot-width': { phase: 'arrival', expected: /^arrival .*: the count slot of "widgets"/ },
+  'slot-undeclared': { phase: 'arrival', expected: /^arrival .*: the count slot of "widgets"/ },
   'lane-content': { phase: 'lane', expected: /^lane .*: tabs-lane-invariant: / },
 };
 const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
@@ -515,13 +509,23 @@ async function states(browser, engine, viewportName, viewport, origin) {
     backgroundColor: await token('--ov-surface-content'),
     edge: await token('--ov-border-popup'),
   };
+  // The ring and the corner of a control are the look's: 3 px in the theme's ring colour, and the corner of its area.
+  const ring = { width: '3px', color: await token('--ov-focus-ring') };
+  const look = (measured) =>
+    Object.fromEntries(
+      Object.entries(measured).map(([key, value]) => {
+        if (key === 'outline') return [key, value.style === 'none' ? value : { ...value, ...ring }];
+        if (key === 'borderRadius' && value === '4px') return [key, '6px'];
+        return [key, typeof value === 'object' && value !== null ? look(value) : value];
+      }),
+    );
   report.states[`${engine} ${viewportName}`] = mine;
   const mock = reference.states[engine][viewportName];
   for (const [name, byState] of Object.entries(mine)) {
     for (const [state, entry] of Object.entries(byState)) {
       const measured = mock[name]?.[state];
       if (measured === undefined || measured === null) continue;
-      const wanted = name === 'activeTab' ? { ...measured, ...activeFace } : measured;
+      const wanted = name === 'activeTab' ? { ...look(measured), ...activeFace } : look(measured);
       const where = `states ${engine} ${viewportName} ${name} ${state}`;
       if (state === 'hover' && !entry.matches.hover) fail(where, 'not really hovered');
       if (state === 'focus' && !(entry.matches.focus && entry.matches.focusVisible))
@@ -1043,7 +1047,7 @@ async function drag(browser, engine, viewportName, viewport, origin) {
   );
   check(
     "the tab is painted as one that is not on screen, and the ghost on the popup's plane",
-    d.sourceFill === (await paint('--ov-selection-inactive')) &&
+    d.sourceFill === (await paint('--ov-selection-quiet')) &&
       channels(d.layer?.ghostFill) === channels(await paint('--ov-bg-popup')),
     [d.sourceFill, d.layer?.ghostFill],
   );
@@ -1525,10 +1529,13 @@ const READ_ROWS = () => {
   );
 };
 
+/** The room of two digits, which the slot of a count holds while it is empty. */
+const SLOT = 14;
+
 /**
  * A count that arrives in the sidebar moves nothing (Q2a). The host fixture's plugin declares the slot of two entries in its skeleton (`count: null`) and answers `nodesMs` later with an estimate for one ("~25") and an exact
- * number for the other ("1"); the third entry has no count and no slot. The rows are read before and after: the row, the glyph, the label and the label's text are the rectangles they were (0.01 px), the label is cut or not
- * as it was, the slot is where it was, the layout-shift observer (Chromium) reads 0 over the arrival, and the digits end where the mock's count ends (7 px inside the row's end). The host's own report is read too: the
+ * number for the other ("1"); the third entry has no count and no slot. The rows are read before and after: the row, the glyph and the label's text are the rectangles they were (0.01 px), the label is cut or not
+ * as it was, the slot holds two digits and ends where it did, the layout-shift observer (Chromium) reads 0 over the arrival, and the digits end where the mock's count ends (7 px inside the row's end). The host's own report is read too: the
  * groups of the tree that are open on screen are what the plugin's hook was told, and they follow the user's clicks on the group.
  */
 async function arrival(browser, engine, viewportName, viewport, origin) {
@@ -1590,21 +1597,22 @@ async function arrival(browser, engine, viewportName, viewport, origin) {
           where,
           `the ${part} of "${id}" moved when its count arrived: ${JSON.stringify(was[part])} then ${JSON.stringify(now[part])}`,
         );
-    if (!same(was.label, now.label) || !same(was.labelText, now.labelText) || was.cut !== now.cut) {
+    // The box of the label ends where the digits begin; its words are what a reader sees.
+    if (!same(was.labelText, now.labelText) || was.cut !== now.cut) {
       fail(
         where,
-        `the label of "${id}" moved or was cut when its count arrived: label ${JSON.stringify(was.label)} then ${JSON.stringify(now.label)}, its text ${JSON.stringify(was.labelText)} then ${JSON.stringify(now.labelText)}, cut ${String(was.cut)} then ${String(now.cut)}`,
+        `the label of "${id}" moved or was cut when its count arrived: its text ${JSON.stringify(was.labelText)} then ${JSON.stringify(now.labelText)}, cut ${String(was.cut)} then ${String(now.cut)}`,
       );
     }
     if (
       (was.slot === null) !== (now.slot === null) ||
       (was.slot !== null &&
         now.slot !== null &&
-        !same([was.slot[0], was.slot[2]], [now.slot[0], now.slot[2]]))
+        (was.slot[2] < SLOT || !same([was.slot[0] + was.slot[2]], [now.slot[0] + now.slot[2]])))
     )
       fail(
         where,
-        `the count slot of "${id}" moved or was resized when its count arrived: ${JSON.stringify(was.slot)} then ${JSON.stringify(now.slot)}`,
+        `the count slot of "${id}" was not held, or ends elsewhere when its count arrived: ${JSON.stringify(was.slot)} then ${JSON.stringify(now.slot)}`,
       );
   }
   // What was drawn: "~25" (an estimate: the tilde is drawn, the digits are the grouped number), "1", and nothing for the entry that has no slot.

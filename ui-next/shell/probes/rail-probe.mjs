@@ -7,7 +7,7 @@
 //   geometry   an entry is the whole cell: as wide as the track (40 px, the mock's 37 x 40 target with a 30 x 30 face inset 5 px before and 2 px after is gone) and 40 px high, so the cells touch and the
 //              target and the paint are one box; the glyph is 24 px (the mock's 20) and sits in the middle of the cell, with the same room on both sides.
 //   selection  the open entry keeps its normal colours and a persistent accent bar; other entries use the neutral hover fill.
-//   focus      the ring is drawn inside the cell (2 px, offset -2 px).
+//   focus      the ring is the theme's (`--ov-focus-ring`), drawn inside the cell (3 px, offset -3 px).
 //
 //   node ui-next/shell/probes/rail-probe.mjs        builds the fixture into a temp dir, serves it, probes it
 //
@@ -232,6 +232,13 @@ async function states(browser, engine, viewportName, viewport, origin) {
     mine[state] = await read();
   }
   await page.mouse.move(1, 1);
+  const ringColour = await page.evaluate(() => {
+    const el = document.body.appendChild(document.createElement('i'));
+    el.style.color = 'var(--ov-focus-ring)';
+    const { color } = getComputedStyle(el);
+    el.remove();
+    return color;
+  });
   report.states[`${engine} ${viewportName}`] = mine;
 
   const mock = reference.states[engine][viewportName];
@@ -262,16 +269,15 @@ async function states(browser, engine, viewportName, viewport, origin) {
         if (got.face.outline.style !== 'none')
           fail(where, `outline ${got.face.outline.style}, none is drawn in this state`);
       } else {
-        const colour = mock.focus.other.face.outline.color;
         if (
           got.face.outline.style !== 'solid' ||
-          got.face.outline.width !== '2px' ||
-          got.face.outline.offset !== '-2px' ||
-          got.face.outline.color !== colour
+          got.face.outline.width !== '3px' ||
+          got.face.outline.offset !== '-3px' ||
+          got.face.outline.color !== ringColour
         ) {
           fail(
             where,
-            `outline ${got.face.outline.style} ${got.face.outline.width} ${got.face.outline.color} at ${got.face.outline.offset}, wanted solid 2px ${colour} at -2px`,
+            `outline ${got.face.outline.style} ${got.face.outline.width} ${got.face.outline.color} at ${got.face.outline.offset}, wanted solid 3px ${ringColour} at -3px`,
           );
         }
       }

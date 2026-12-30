@@ -78,7 +78,7 @@ const ROWS = [
     page: 'fixture',
     root: '[data-bl-section] > [data-ov-part="lane"]',
     words: ['[data-ov-part="heading"]', '[data-ov-part="meta"]'],
-    height: 29,
+    height: 28,
   },
   {
     id: 'disclosure',
@@ -106,7 +106,7 @@ const ROWS = [
     page: 'fixture',
     root: '[data-bl-case="dev-plugins"] [data-dp-card] > [data-ov-part="lane"]',
     words: ['[data-ov-part="heading"]', '[data-ov-part="meta"]'],
-    height: 29,
+    height: 28,
   },
   {
     id: 'dev-stage',
