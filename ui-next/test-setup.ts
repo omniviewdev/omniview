@@ -2,7 +2,7 @@
 import type {} from '@testing-library/jest-dom/vitest';
 import * as matchers from '@testing-library/jest-dom/matchers';
 import { configure } from '@testing-library/dom';
-import { expect, vi } from 'vitest';
+import { afterAll, expect, vi } from 'vitest';
 
 // Node's native Web Storage can shadow DOM globals on newer Node releases.
 // Persistence belongs to this JSDOM origin, not the test runner's process.
@@ -91,6 +91,9 @@ if (typeof HTMLElement.prototype.showPopover !== 'function') {
     this.removeAttribute('data-test-popover-open');
   };
 }
+
+// A file ends when the code its tests asked for is there. A window loads parts of itself that nothing on screen waits for, and the runner closes with the file: an import that is under way then fails with no one to hear it, and the run goes red with every test green.
+afterAll(async () => vi.dynamicImportSettled());
 
 // jsdom runs no animations: an element has none.
 Element.prototype.getAnimations = () => [];
