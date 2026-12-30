@@ -3,6 +3,7 @@
   .place {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: var(--ov-spacing-4);
     min-width: 0;
   }

@@ -1,4 +1,5 @@
 import {
+  SheetMarkProvider,
   EmptyState,
   ErrorBody,
   LinkProvider,
@@ -267,6 +268,14 @@ import { createCards } from './organization/cards';
 import { createFolders } from './organization/folders';
 import { createRemoveFromHome } from './organization/removeFromHome';
 import { createEnvironments } from './organization/environments';
+import {
+  ConnectionInWords,
+  EnvironmentsContext,
+  keyOf,
+  useEnvironment,
+  type ConnectionKey,
+} from '../../shell/organization/environment';
+import type { EnvironmentSource } from '../../shell/organization/contracts';
 import { createOrganization } from './organization/store';
 import type { OrganizationState } from '../../shell/organization/types';
 import {
@@ -5590,14 +5599,39 @@ function WindowActionDialogs({
   return <ActionDialogs runner={runner} pluginName={pluginName} names={names} />;
 }
 
+/** What the dialogs of a page say of the connection that the page is read in, or is about: those that a plugin draws have it from here. */
+function PageEnvironment({
+  entries,
+  tabs,
+  tab,
+}: {
+  readonly entries: readonly PluginEntry[];
+  readonly tabs: TabsStore;
+  readonly tab: PageTab;
+}) {
+  const context = useSyncExternalStore(
+    tabs.subscribe,
+    () => tabs.selectors.face(tabs.getSnapshot(), tab.id)?.context,
+  );
+  return <ConnectionInWords of={areaConnectionOf(entries, tab.location.route) ?? keyOf(context)} />;
+}
+
+/** Has the environment of the connection on screen read before anybody asks about it. */
+function FollowedEnvironment({ of }: { readonly of: ConnectionKey | undefined }) {
+  useEnvironment(of);
+  return null;
+}
+
 function WindowProviders({
   actions,
+  environments,
   pageContext,
   commands,
   navigation,
   children,
 }: {
   readonly actions: ActionHost;
+  readonly environments: EnvironmentSource | undefined;
   readonly pageContext: PageContextSource;
   readonly commands: () => readonly BindableCommand[];
   readonly navigation: ExtensionMenuNavigation;
@@ -5608,7 +5642,9 @@ function WindowProviders({
       <PageContextSourceContext value={pageContext}>
         <HostCommandsContext value={commands}>
           <ExtensionMenuNavigationContext.Provider value={navigation}>
-            <TabAddressContext value={tabAddressOf}>{children}</TabAddressContext>
+            <EnvironmentsContext value={environments}>
+              <TabAddressContext value={tabAddressOf}>{children}</TabAddressContext>
+            </EnvironmentsContext>
           </ExtensionMenuNavigationContext.Provider>
         </HostCommandsContext>
       </PageContextSourceContext>
@@ -6955,7 +6991,6 @@ export function PluginHost({
       },
       badges: host.toolBadges,
       marks: terminals.marks,
-      environments: host.connections?.environments,
       newSessionOf: (toolId) => {
         if (toolId === TERMINAL_TOOL_ID) {
           return terminals.newSession;
@@ -7139,6 +7174,7 @@ export function PluginHost({
       <UpdatesContext value={updatesShell}>
         <WindowProviders
           actions={host.actions}
+          environments={host.connections?.environments}
           pageContext={host.pageContext}
           commands={host.palette.commands}
           navigation={menuNavigation}
@@ -7216,86 +7252,91 @@ export function PluginHost({
             around={around}
             pageKey={(tab: PageTab) => pageKeyOf(entries, tab)}
             renderPage={(tab: PageTab) => (
-              <StartContext value={start}>
-                <DraftPlace value={draftPlaceOf(tab)}>
-                  <RouteTile
-                    store={host.connections?.store}
-                    frames={frames}
-                    route={tab.location.route}
-                    entries={entries}
-                    plugin={tab.location.route.plugin}
-                    face={
-                      tabs.selectors.location(tabs.getSnapshot(), tab.id) === tab.location
-                        ? tabs.selectors.face(tabs.getSnapshot(), tab.id)
-                        : undefined
-                    }
-                  >
-                    {tab.location.route.kind === 'extension-view' ? (
-                      // A view behind another tab stays, with no lease and no demand: what it drew comes back with its tab (`ExtensionView`).
-                      <MountedLocation
-                        key={selection}
-                        route={tab.location.route}
-                        entry={entries.find((entry) => entry.id === tab.location.route.plugin)}
-                        tabId={tab.id}
-                        host={host}
-                        inventory={inventory}
-                        pluginName={
-                          tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''
-                        }
-                        onRetry={onRetry}
-                        onRetryInventory={onRetryInventory}
-                      />
-                    ) : (
-                      // An edit of the page's object is held above every state of the page.
-                      <ExternalOpenContext.Provider value={host.external}>
-                        <FolderPickerContext.Provider value={host.folders}>
-                          <PageStopsContext.Provider value={host.pageStops}>
-                            <ObjectEditorHold
-                              tab={{ store: userTabs, id: tab.id, location: tab.location }}
-                            >
-                              <HostPage
-                                entries={entries}
-                                route={tab.location.route}
-                                tabId={tab.id}
-                                location={tab.location}
-                                pluginName={
-                                  tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''
-                                }
-                                frames={frames}
-                                names={names}
-                                tabs={userTabs}
-                                platform={platform}
-                                inventory={inventory}
-                                onRetry={onRetry}
-                                onRetryInventory={onRetryInventory}
-                                panelHosts={panelHosts}
-                                graphs={host.graphs}
-                                connectionsHosts={host.connectionsHosts}
-                                connections={hostConnections}
-                                openPlugin={openPlugin}
-                                addPlugin={noPlugin ? browsePlugins : undefined}
-                                browsePlugins={browsePlugins}
-                                canOpenPlugin={(id) => host.contributions.home?.(id) !== undefined}
-                                source={plugins}
-                                slots={host.slots}
-                                settings={host.settings}
-                                inspectors={host.inspectors}
-                                selection={host.scopes?.selection}
-                                deletes={host.deletes}
-                                actions={host.actions}
-                                activity={host.feed}
-                                operations={host.operationsPage}
-                                intent={host.warmup.intent}
-                                findings={host.findings}
-                              />
-                            </ObjectEditorHold>
-                          </PageStopsContext.Provider>
-                        </FolderPickerContext.Provider>
-                      </ExternalOpenContext.Provider>
-                    )}
-                  </RouteTile>
-                </DraftPlace>
-              </StartContext>
+              <SheetMarkProvider mark={<PageEnvironment entries={entries} tabs={tabs} tab={tab} />}>
+                <StartContext value={start}>
+                  <DraftPlace value={draftPlaceOf(tab)}>
+                    <RouteTile
+                      store={host.connections?.store}
+                      frames={frames}
+                      route={tab.location.route}
+                      entries={entries}
+                      plugin={tab.location.route.plugin}
+                      face={
+                        tabs.selectors.location(tabs.getSnapshot(), tab.id) === tab.location
+                          ? tabs.selectors.face(tabs.getSnapshot(), tab.id)
+                          : undefined
+                      }
+                    >
+                      {tab.location.route.kind === 'extension-view' ? (
+                        // A view behind another tab stays, with no lease and no demand: what it drew comes back with its tab (`ExtensionView`).
+                        <MountedLocation
+                          key={selection}
+                          route={tab.location.route}
+                          entry={entries.find((entry) => entry.id === tab.location.route.plugin)}
+                          tabId={tab.id}
+                          host={host}
+                          inventory={inventory}
+                          pluginName={
+                            tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''
+                          }
+                          onRetry={onRetry}
+                          onRetryInventory={onRetryInventory}
+                        />
+                      ) : (
+                        // An edit of the page's object is held above every state of the page.
+                        <ExternalOpenContext.Provider value={host.external}>
+                          <FolderPickerContext.Provider value={host.folders}>
+                            <PageStopsContext.Provider value={host.pageStops}>
+                              <ObjectEditorHold
+                                tab={{ store: userTabs, id: tab.id, location: tab.location }}
+                              >
+                                <HostPage
+                                  entries={entries}
+                                  route={tab.location.route}
+                                  tabId={tab.id}
+                                  location={tab.location}
+                                  pluginName={
+                                    tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ??
+                                    ''
+                                  }
+                                  frames={frames}
+                                  names={names}
+                                  tabs={userTabs}
+                                  platform={platform}
+                                  inventory={inventory}
+                                  onRetry={onRetry}
+                                  onRetryInventory={onRetryInventory}
+                                  panelHosts={panelHosts}
+                                  graphs={host.graphs}
+                                  connectionsHosts={host.connectionsHosts}
+                                  connections={hostConnections}
+                                  openPlugin={openPlugin}
+                                  addPlugin={noPlugin ? browsePlugins : undefined}
+                                  browsePlugins={browsePlugins}
+                                  canOpenPlugin={(id) =>
+                                    host.contributions.home?.(id) !== undefined
+                                  }
+                                  source={plugins}
+                                  slots={host.slots}
+                                  settings={host.settings}
+                                  inspectors={host.inspectors}
+                                  selection={host.scopes?.selection}
+                                  deletes={host.deletes}
+                                  actions={host.actions}
+                                  activity={host.feed}
+                                  operations={host.operationsPage}
+                                  intent={host.warmup.intent}
+                                  findings={host.findings}
+                                />
+                              </ObjectEditorHold>
+                            </PageStopsContext.Provider>
+                          </FolderPickerContext.Provider>
+                        </ExternalOpenContext.Provider>
+                      )}
+                    </RouteTile>
+                  </DraftPlace>
+                </StartContext>
+              </SheetMarkProvider>
             )}
             empty={
               <PageTileProvider tile={emptyTileOf(entries, coming)}>
@@ -7354,6 +7395,7 @@ export function PluginHost({
               onUnloaded={cardUnloaded}
             />
           )}
+          <FollowedEnvironment of={route && areaConnectionOf(entries, route)} />
           <PageStopQuestion stops={host.pageStops} operations={host.operations} />
           <WindowActionDialogs
             actions={host.actions}

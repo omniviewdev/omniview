@@ -15,6 +15,7 @@ import type { PanelCard, PanelEmpty, PanelNewSession } from '../host';
 import { releaseKeyboard } from '../bodyFocus';
 import { focusAfterClose } from '../afterClose';
 import { terminalCardOf } from './card';
+import { keyOf } from '../../organization/environment';
 import { ClosePrompt } from './ClosePrompt';
 import { createCloseGuard } from './closeGuard';
 import type { EngineLoader } from './engine';
@@ -500,6 +501,7 @@ export function createTerminals(
         focusAfterClose(store, TERMINAL_TOOL_ID, result.active);
       }
     },
+    whereOf: (id) => keyOf(store.getSnapshot().sessions[id]?.context),
     nameOf: (id) => {
       const state = store.getSnapshot();
       const session = state.sessions[id];

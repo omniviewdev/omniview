@@ -486,7 +486,7 @@ export function Home({
 }: HomeProps) {
   const page = useRef<HTMLDivElement>(null);
   const keepFocus = useKeptFocus(page);
-  const { wide, gone } = useRoom(page);
+  const { wide, gone, scale } = useRoom(page);
   const { asks, recent, notes } = model;
   const row = { menu, onOpen: onOpenConnection, onSignIn, onCancel };
   // One that comes late stands after those that are there: what a person is about to press keeps its place.
@@ -558,6 +558,7 @@ export function Home({
             <HomeList
               model={model}
               gone={gone}
+              scale={scale}
               menu={menu}
               parts={wide ? NO_PARTS : parts}
               onOpenPlugin={onOpenPlugin}

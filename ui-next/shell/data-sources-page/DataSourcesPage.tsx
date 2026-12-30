@@ -12,7 +12,6 @@ import {
   Tabs,
   Text,
   ViewFrame,
-  ConfirmDialog,
 } from '@omniviewdev/kit';
 import {
   useCallback,
@@ -74,6 +73,7 @@ import {
 } from './state';
 import type { Datasource, DatasourcesClient, Form, Target } from './types';
 import { sentenceOf } from './words';
+import { Question } from '../Question';
 
 // The Data sources page of the host: the sources of every connection of a plugin that serves signals, what needs a person, and the four steps that add one. It is a host page and knows no plugin: what a source takes, what it is called and what it
 // gives are what the plugin's form says. No setting is a secret; a sign-in is a saved credential or one typed here and sent once to the host, which keeps it.
@@ -812,7 +812,8 @@ function DataSourcesView({
       </div>
       {sheet}
       {replacing === undefined ? null : (
-        <ConfirmDialog
+        <Question
+          of="draft"
           title="Discard your changes?"
           icon="pencil"
           tier="plain"

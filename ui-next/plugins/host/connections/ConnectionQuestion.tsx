@@ -1,6 +1,7 @@
-import { Checkbox, ConfirmDialog, Stack, Status, Text } from '@omniviewdev/kit';
+import { Checkbox, Stack, Status, Text } from '@omniviewdev/kit';
 import { useSyncExternalStore } from 'react';
 import type { Questions } from '../../../shell/connections/contracts';
+import { Question } from '../../../shell/Question';
 
 // The dialog of the question a verb on a connection asks (KL4; `questions.ts`): the kit's `ConfirmDialog`, drawn by the host over the window, nothing while no question is open. Mounting is opening: the question is the
 // store's, so a dialog that is shown for another question starts clean (`key`), and the person's answer goes back to the store, which settles the verb the plugin called. A question with an option (a removal that may clear the history of
@@ -9,7 +10,8 @@ import type { Questions } from '../../../shell/connections/contracts';
 export function ConnectionQuestion({ questions }: { readonly questions: Questions }) {
   const open = useSyncExternalStore(questions.subscribe, questions.getSnapshot);
   return open === null ? null : (
-    <ConfirmDialog
+    <Question
+      of={open.of}
       key={open.id}
       title={open.title}
       icon={open.icon}

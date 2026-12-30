@@ -1,6 +1,5 @@
 import {
   Button,
-  ConfirmDialog,
   IconButton,
   KindTile,
   menuTrigger,
@@ -19,6 +18,7 @@ import { useFocusPlace } from './focus';
 import { isBare, isOn, isOverridden, seenOf, type Item } from './items';
 import styles from './ResourceVisualsPage.module.css';
 import { tellProblem, type VisualCatalog, type VisualPreview } from './rules';
+import { Question } from '../../../shell/Question';
 
 // The entry beside the list: what it is called and what can be done to it, its fields, and whose word stands.
 
@@ -374,7 +374,8 @@ export function Detail({
         />
       )}
       {asking === undefined ? null : (
-        <ConfirmDialog
+        <Question
+          of="visuals"
           title={`Reset ${item.name}?`}
           message={`This deletes your changes: ${asking.join(', ')}.`}
           confirmLabel="Reset"

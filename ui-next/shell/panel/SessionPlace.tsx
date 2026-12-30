@@ -1,17 +1,14 @@
 import { Avatar, Icon, tip } from '@omniviewdev/kit';
-import { useCallback, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import type { Session } from '../core/panel';
 import type { TabContext } from '../core/tabs';
 import { connectionGroup } from '../core/tabs/context';
 import { normaliseIdentity } from '../core/tabs/subject';
 import { Plate } from '../Plate';
 import { useTabs } from '../tabs/context';
-import type { Environment } from '../organization/types';
-import { useOptionalPanel } from './context';
+import { keyOf, useShownEnvironment } from '../organization/environment';
 import { pageContextOf } from './hooks';
 import styles from './SessionPlace.module.css';
-
-const nothing = () => () => undefined;
 
 /** The connection of the page beside a session, where it is another than the session's: a person who reads the page may take the session for one of it. Nothing for a page of no connection and a session of none. */
 export function useOtherPage(context: TabContext | undefined): string | undefined {
@@ -24,18 +21,6 @@ export function useOtherPage(context: TabContext | undefined): string | undefine
       ? undefined
       : page?.connection?.name;
   });
-}
-
-export function useEnvironment(context: TabContext | undefined): Environment | undefined {
-  const source = useOptionalPanel()?.environments;
-  const plugin = context?.plugin?.id;
-  const key = context?.connection?.id;
-  const known = source !== undefined && plugin !== undefined && key !== undefined;
-  const subscribe = useCallback(
-    (listener: () => void) => (known ? source.follow(plugin, key, listener) : nothing()),
-    [known, source, plugin, key],
-  );
-  return useSyncExternalStore(subscribe, () => (known ? source.of(plugin, key) : undefined));
 }
 
 /**
@@ -60,7 +45,7 @@ export function SessionPlace({
   readonly home?: string | undefined;
 }) {
   const { context, title, scope } = session;
-  const environment = useEnvironment(context);
+  const environment = useShownEnvironment(keyOf(context));
   const connection = context?.connection;
   const identity = connection && normaliseIdentity(connection);
   const name = connection === undefined || connection.name === '' ? home : connection.name;

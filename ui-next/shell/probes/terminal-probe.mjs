@@ -1816,8 +1816,10 @@ const askedOf = (page) =>
       active: document.activeElement?.textContent ?? '',
       title:
         document.getElementById(dialog.getAttribute('aria-labelledby') ?? '')?.textContent ?? '',
+      // It is described by whose session it is, and then by what happens: the last of them.
       body:
-        document.getElementById(dialog.getAttribute('aria-describedby') ?? '')?.textContent ?? '',
+        document.getElementById((dialog.getAttribute('aria-describedby') ?? '').split(' ').at(-1))
+          ?.textContent ?? '',
       buttons: [...dialog.querySelectorAll('button')].map((button) => button.textContent),
     };
   });

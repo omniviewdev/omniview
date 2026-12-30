@@ -46,7 +46,7 @@ import {
   tableRowsOf,
   type HomeTableRow,
 } from './homeRows';
-import { PartButtons, type HomePart } from './parts';
+import { environmentWidth, PartButtons, type HomePart } from './parts';
 import { onShowApp } from './showApp';
 import styles from './Home.module.css';
 
@@ -69,6 +69,8 @@ type HomeListProps = Pick<
   readonly model: HomeProps['model'];
   /** How many columns there is no room for. */
   readonly gone: number;
+  /** The text size, 1 for 100 %. */
+  readonly scale: number;
   /** The parts that have no column. */
   readonly parts: readonly HomePart[];
 };
@@ -137,11 +139,11 @@ const NAME: Column = {
     </span>
   )),
 };
-const ENVIRONMENT: Column = {
+const environmentColumn = (scale: number): Column => ({
   id: 'environment',
   header: 'Environment',
   fit: 'fixed',
-  width: 100,
+  width: environmentWidth(scale),
   cell: cell(({ environment }) =>
     environment === undefined ? null : (
       <span className={styles.mark}>
@@ -149,7 +151,7 @@ const ENVIRONMENT: Column = {
       </span>
     ),
   ),
-};
+});
 const APP: Column = {
   id: 'app',
   header: 'App',
@@ -178,11 +180,12 @@ const STATE: Column = {
 };
 
 /** The columns that leave where there is less room, the least useful first (`parts.tsx`). */
-const LEAVES: readonly Column[] = [OPENED, APP, ENVIRONMENT];
+const LEAVES: readonly string[] = [OPENED.id, APP.id, 'environment'];
 
 export function HomeList({
   model,
   gone,
+  scale,
   connections,
   reading,
   menu,
@@ -339,10 +342,15 @@ export function HomeList({
   );
   const columns = useMemo((): readonly Column[] => {
     const left = LEAVES.slice(0, gone);
-    return [NAME, ENVIRONMENT, ...(apps > 1 ? [APP] : []), details, OPENED, STATE].filter(
-      (column) => !left.includes(column),
-    );
-  }, [apps, gone, details]);
+    return [
+      NAME,
+      environmentColumn(scale),
+      ...(apps > 1 ? [APP] : []),
+      details,
+      OPENED,
+      STATE,
+    ].filter(({ id }) => !left.includes(id));
+  }, [apps, gone, scale, details]);
 
   const heading = useCallback(
     (row: HomeTableRow): DataTableHeading | undefined => {

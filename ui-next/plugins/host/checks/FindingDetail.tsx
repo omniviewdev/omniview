@@ -1,5 +1,6 @@
 import { ConnectionLabel } from '../../../shell/ConnectionLabel';
-import { Button, KeyValue, Markdown, Notice, Sheet, Status, tip } from '@omniviewdev/kit';
+import { Button, KeyValue, Markdown, Notice, Status, tip } from '@omniviewdev/kit';
+import { ConnectionSheet } from '../../../shell/organization/environment';
 import type { ResourceAddress } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import {
   useLayoutEffect,
@@ -563,7 +564,8 @@ export function FindingDetail({
   const sentence = explanation?.detail.finding.message ?? row?.title;
 
   return (
-    <Sheet
+    <ConnectionSheet
+      of={{ plugin: finding.plugin, key: finding.connection }}
       title={explanation?.check?.title ?? row?.label ?? 'Finding'}
       meta={target === undefined ? source : `${source} · ${target}`}
       data-ov-form={step === 'detail' ? undefined : step}
@@ -621,6 +623,6 @@ export function FindingDetail({
           </>
         )}
       </div>
-    </Sheet>
+    </ConnectionSheet>
   );
 }

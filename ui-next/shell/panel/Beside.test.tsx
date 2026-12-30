@@ -385,6 +385,7 @@ describe('the way between the log and the shell of a container', () => {
     };
     const guard = createCloseGuard({
       questionOf: () => closeQuestionOf({ state: 'running' }),
+      whereOf: () => undefined,
       nameOf: () => 'orders',
       closedLater: (result) => {
         if (result.status === 'done') {

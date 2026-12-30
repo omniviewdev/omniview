@@ -1,11 +1,4 @@
-import {
-  Button,
-  ConfirmDialog,
-  SegmentedControl,
-  SettingsRow,
-  Stack,
-  Text,
-} from '@omniviewdev/kit';
+import { Button, SegmentedControl, SettingsRow, Stack, Text } from '@omniviewdev/kit';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { createColumnLayouts, type PageLayoutStore } from '../../../page/columnLayout';
 import {
@@ -16,6 +9,7 @@ import {
 import { browserLifecycle } from '../../session';
 import { createHostDocument, runtimeHostDocumentClient, type HostDocument } from '../hostDocument';
 import { LAYOUT_DOCUMENT, resetLayout } from '../layoutReset';
+import { Question } from '../../Question';
 
 // The Layout page of Settings: what a person arranged in the window (the columns of every list, the tabs and sections of the detail pages, the order of the bars' items, the layout of each page that has a choice) is one document. The page has
 // one row for each page with layouts, and the one command that takes all of it back, behind a confirmation. It carries no sentence: the arrangements are made where the things are, and this is only the way back.
@@ -114,7 +108,8 @@ export function LayoutSettings({
         </Button>
       </div>
       {asking ? (
-        <ConfirmDialog
+        <Question
+          of="layouts"
           title="Reset all layouts?"
           message="Columns, tabs, sections and page layouts go back to their defaults."
           confirmLabel="Reset"

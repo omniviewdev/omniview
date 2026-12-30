@@ -139,6 +139,7 @@ describe('disconnect', () => {
           title: 'Disconnect',
           icon: 'unplug',
           tone: 'danger',
+          of: { plugin: 'acme', key: 'c', name: 'c' },
           subject: { name: 'north', kind: 'Connection' },
           message: '3 open tabs of north will lose the connection.',
           unsaved: 2,

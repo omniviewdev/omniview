@@ -1,6 +1,7 @@
-import { Chip, ConfirmDialog, Text, type IdentityRef } from '@omniviewdev/kit';
+import { Chip, Text, type IdentityRef } from '@omniviewdev/kit';
 import { CHOICE, CLEAR } from './historyWords';
 import styles from './ClearChoice.module.css';
+import { Question } from '../../Question';
 
 // The warning of a choice about the clearing of a history, shown when a person makes it and not before. A choice to clear says what is deleted and that it cannot be undone, in two lines, and how many histories there are when the
 // connection has more than one. A choice to stop says that the history is left partly deleted, in two, or that it is left as it was when nothing was deleted yet. The connection whose row was pressed is the subject, and every other
@@ -64,7 +65,8 @@ export function ClearChoice({
   const stopping = kind === 'stop';
   const untouched = stopping && !begun;
   return (
-    <ConfirmDialog
+    <Question
+      of={{ plugin, key: connection.id, name: connection.name }}
       title={stopping ? CLEAR.stopDialog.title : CLEAR.dialog.title}
       icon={stopping ? 'archive' : 'eraser'}
       tone={stopping ? 'neutral' : 'danger'}

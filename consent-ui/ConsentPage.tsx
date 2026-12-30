@@ -101,6 +101,24 @@ export type ConnectionTile = {
   readonly tone?: (typeof TILE_TONES)[number];
 };
 
+/** The word of a connection for its environment, by the host's own record of it: access.ConnectionEnvironment. */
+export type ConnectionEnvironment = {
+  readonly word: string;
+  readonly production?: boolean;
+  readonly doubt?: 'replaced' | 'unconfirmed' | 'unread';
+};
+
+const isEnvironment = (value: unknown): value is ConnectionEnvironment =>
+  isJsonObject(value) &&
+  hasOnly(value, ['word', 'production', 'doubt']) &&
+  isText(value.word) &&
+  value.word !== '' &&
+  (value.production === undefined || typeof value.production === 'boolean') &&
+  (value.doubt === undefined ||
+    value.doubt === 'replaced' ||
+    value.doubt === 'unconfirmed' ||
+    value.doubt === 'unread');
+
 const isTile = (value: unknown): value is ConnectionTile =>
   isJsonObject(value) &&
   hasOnly(value, ['letters', 'icon', 'src', 'mask', 'tone']) &&
@@ -123,14 +141,16 @@ export type Fact = {
     readonly address?: true;
     /** The text names a connection. */
     readonly tile?: ConnectionTile;
+    readonly environment?: ConnectionEnvironment;
   }>;
 };
 
 function isFactValue(value: unknown): boolean {
   return (
     isJsonObject(value) &&
-    hasOnly(value, ['text', 'was', 'note', 'help', 'warn', 'address', 'tile']) &&
+    hasOnly(value, ['text', 'was', 'note', 'help', 'warn', 'address', 'tile', 'environment']) &&
     (value.tile === undefined || isTile(value.tile)) &&
+    (value.environment === undefined || isEnvironment(value.environment)) &&
     isText(value.text) &&
     isOptionalText(value.was) &&
     isOptionalText(value.note) &&
@@ -224,6 +244,8 @@ type BaseConfirmation = Readonly<Record<(typeof requestFields)[number], string>>
   readonly subject?: Subject;
   /** The connection of the question, as the host draws it. Absent: the host does not list it. */
   readonly connectionTile?: ConnectionTile;
+  /** The word of its environment. Absent: nobody said one. */
+  readonly connectionEnvironment?: ConnectionEnvironment;
   /** The title in its parts, where it has a value: `value` marks one, and `name` is the parameter it is of. `title` is the same as one text. */
   readonly titleParts?: readonly TitlePart[];
   /** The type that an action on a type is about, where the target names no object: its name for a person, and the dimension of its scope that selects objects by their id. */
@@ -321,6 +343,7 @@ export type EndedOperation = {
   readonly where?: string;
   /** `where` as the host draws it. */
   readonly tile?: ConnectionTile;
+  readonly environment?: ConnectionEnvironment;
 };
 
 export type TitlePart = { readonly text: string; readonly value?: true; readonly name?: string };
@@ -407,8 +430,9 @@ const isTitlePart = (part: unknown) =>
 
 const isEndedOperation = (value: unknown): value is EndedOperation =>
   isJsonObject(value) &&
-  hasOnly(value, ['title', 'state', 'plugin', 'where', 'tile']) &&
+  hasOnly(value, ['title', 'state', 'plugin', 'where', 'tile', 'environment']) &&
   (value.tile === undefined || isTile(value.tile)) &&
+  (value.environment === undefined || isEnvironment(value.environment)) &&
   isText(value.title) &&
   isText(value.state) &&
   value.state !== '' &&
@@ -753,6 +777,7 @@ function decodePrompt(value: unknown): Prompt | undefined {
     (data.context !== undefined && context === undefined) ||
     (marksID !== undefined && marksID !== true) ||
     (data.connectionTile !== undefined && !isTile(data.connectionTile)) ||
+    (data.connectionEnvironment !== undefined && !isEnvironment(data.connectionEnvironment)) ||
     (data.titleParts !== undefined &&
       !(
         Array.isArray(data.titleParts) &&

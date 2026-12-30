@@ -104,6 +104,7 @@ function disconnectQuestion(
     icon: 'unplug',
     tone: 'danger',
     subject: subjectOf(entry),
+    of: entry,
     message:
       reached.length === 0
         ? `Stops browsing ${labelOf(entry)}.`
@@ -120,6 +121,7 @@ function removeQuestion(entry: HostConnection, clearable: boolean): Question {
     icon: 'trash',
     tone: 'danger',
     subject: subjectOf(entry),
+    of: entry,
     message: 'Nothing it points to is changed.',
     confirmLabel: 'Remove',
     option: clearable ? CLEAR_OPTION : undefined,

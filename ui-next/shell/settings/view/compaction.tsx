@@ -1,4 +1,4 @@
-import { Badge, ConfirmDialog, Text, tip } from '@omniviewdev/kit';
+import { Badge, Text, tip } from '@omniviewdev/kit';
 import { useState, type ReactNode } from 'react';
 import {
   compactionFigures,
@@ -8,6 +8,7 @@ import {
 } from './compactionCost';
 import { COMPACTION } from './historyWords';
 import styles from './compaction.module.css';
+import { Question } from '../../Question';
 
 // Compacting the history, as the page draws it: two numbers (what compacting needs and what the disk has free) beside a button, red when the disk has less than compacting may need, and no sentence. The press is one call; when the disk has
 // less free than compacting may need, a confirm dialog says so first, because the call then may stop for want of room (and leaves the history as it was). The words of the numbers are a tip on the button and on the numbers.
@@ -89,7 +90,8 @@ export function useCompaction(
 
   const dialog =
     asking && figures.kind === 'ready' && figures.free !== undefined ? (
-      <ConfirmDialog
+      <Question
+        of="history file"
         title={COMPACTION.confirm.title}
         icon="hard-drive"
         message={COMPACTION.short(figures.free, figures.needed)}

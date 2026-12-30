@@ -5,11 +5,11 @@ import {
   Notice,
   SchemaForm,
   Select,
-  Sheet,
   Stack,
   Text,
   type SchemaFormObject,
 } from '@omniviewdev/kit';
+import { ConnectionSheet, type ConnectionKey } from '../organization/environment';
 import type { Schema } from '@omniviewdev/runtime/ui/v2';
 import { useMemo, useState } from 'react';
 import type { Check } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
@@ -22,6 +22,7 @@ const NO_ERRORS: Readonly<Record<string, string>> = {};
 
 /** One check of a connection, with the severity and the values a person may set for it. */
 export function CheckSheet({
+  of,
   check,
   running,
   refused,
@@ -29,6 +30,8 @@ export function CheckSheet({
   onClose,
   openLink,
 }: {
+  /** The connection whose check it is. */
+  readonly of: ConnectionKey | undefined;
   readonly check: Check;
   readonly running: boolean;
   readonly refused: string | undefined;
@@ -79,7 +82,8 @@ export function CheckSheet({
   };
 
   return (
-    <Sheet
+    <ConnectionSheet
+      of={of}
       title={check.title}
       meta={check.id}
       onClose={onClose}
@@ -141,6 +145,6 @@ export function CheckSheet({
           <Markdown source={check.docs} label="Check documentation" onOpenLink={openLink} />
         )}
       </Stack>
-    </Sheet>
+    </ConnectionSheet>
   );
 }

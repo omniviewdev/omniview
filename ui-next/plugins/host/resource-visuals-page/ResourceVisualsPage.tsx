@@ -1,6 +1,5 @@
 import { within } from '../../../shell/within';
 import {
-  ConfirmDialog,
   ErrorBody,
   LoadingBody,
   NavList,
@@ -71,6 +70,7 @@ import {
 } from './rules';
 import { usePreview } from './usePreview';
 import { VisualList, type Filters } from './VisualList';
+import { Question } from '../../../shell/Question';
 
 // The Resource Visuals page of the host: every rule that gives a resource its icon, its color and its spoken name, the packs of the plugins and the person's own, with what each matches in the live store. A pack's rule is overridden and not
 // changed. The backend's engine applies all of it: this edits the one document the host stores and asks the engine what it knows and what a draft would do.
@@ -662,7 +662,8 @@ export function ResourceVisualsPage({
         </DraftsContext>
       </SearchContext>
       {resetting === undefined ? null : (
-        <ConfirmDialog
+        <Question
+          of="visuals"
           title="Reset visual rules?"
           details={
             <ul className={styles.losses}>

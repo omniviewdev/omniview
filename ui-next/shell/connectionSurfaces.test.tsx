@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   Avatar,
   MenuHost,
+  Sheet,
   menuTrigger,
   ThemeProvider,
   useMenu,
@@ -13,9 +14,17 @@ import {
 } from '@omniviewdev/kit';
 import type * as Api from '@omniviewdev/runtime/api';
 import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render as draw,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createElement, type ReactElement } from 'react';
+import { createElement, type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConsentPage } from '../../consent-ui/ConsentPage';
 import { ActionConfirm } from '../consent/ActionConfirm';
@@ -102,6 +111,11 @@ import type { RecordedStore } from './settings/model/recordedConnections';
 import AllTabs from './tabs/AllTabs';
 import { TabCard } from './tabs/TabCard';
 import { TabsProvider } from './tabs/context';
+import type { EnvironmentSource } from './organization/contracts';
+import { EnvironmentsContext } from './organization/environment';
+import type { Environment } from './organization/types';
+import { IdentityEditor } from '../plugins/host/connections/IdentityEditor';
+import { StaticShell } from './testing';
 
 const graph = vi.hoisted(() => ({ use: undefined as ((binding: unknown) => unknown) | undefined }));
 vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
@@ -111,6 +125,22 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
 
 // The rule of a connection's identity: whatever names a connection draws its tile beside the name. `SURFACES` is the one list of the places that do: each is drawn here as the window draws it, through its own store or by a person's steps, with a
 // connection of a name that nothing else has, and every element that says the name must have a tile in its own row. A place that is new is added here; one that has no tile is in `WITHOUT` with the reason.
+
+/** Says of each connection which one it is, so that a sheet that asks for another is noticed. */
+const SAID = new Map<string, Environment>();
+const environments: EnvironmentSource = {
+  of: (plugin, key) => {
+    const id = `${plugin}/${key}`;
+    const said = SAID.get(id) ?? { word: `Of ${id}`, production: true };
+    SAID.set(id, said);
+    return said;
+  },
+  follow: () => () => undefined,
+};
+const Environments = ({ children }: { readonly children: ReactNode }) => (
+  <EnvironmentsContext value={environments}>{children}</EnvironmentsContext>
+);
+const render = (surface: ReactElement) => draw(surface, { wrapper: Environments });
 
 const NAME = 'Quorrum';
 const NORTH = { plugin: 'acme', key: 'q-1', name: NAME };
@@ -1446,6 +1476,91 @@ afterEach(() => {
   popovers.remove();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+const identityEditor = (read: () => Promise<unknown>) => {
+  render(
+    <ThemeProvider themeId="void">
+      <IdentityEditor
+        connection={connection('acme', 'q-1', NAME)}
+        looks={{ read } as unknown as Parameters<typeof IdentityEditor>[0]['looks']}
+        onSaved={async () => undefined}
+        onClose={quiet}
+      />
+    </ThemeProvider>,
+  );
+};
+
+/** The sheets that change something of one connection: how a person comes to each, and whose environment it says. */
+const CHANGES: Readonly<Record<string, readonly [() => unknown, string]>> = {
+  'a suggested credential': [SURFACES['the sheet of a suggested credential'], 'atlas/production'],
+  'a finding': [SURFACES['the detail of a finding'], 'acme/q-1'],
+  'a check': [
+    async () => {
+      await SURFACES['the connection whose checks are shown']();
+      await click(screen.getAllByRole('button', { name: /^Change/ })[0]);
+    },
+    'fixture-plugin/q-1',
+  ],
+  'an identity that is being read': [
+    () => {
+      identityEditor(async () => new Promise(() => undefined));
+    },
+    'acme/q-1',
+  ],
+  'an identity': [
+    async () => {
+      identityEditor(async () => ({
+        look: {},
+        revision: 'r',
+        default: { letters: 'QU', tone: 'teal' },
+      }));
+      await screen.findByRole('group', { name: 'Preview' });
+    },
+    'acme/q-1',
+  ],
+  'a dialog of a plugin over a session of the panel': [
+    () => {
+      const panel = staticPanel({
+        tools: [{ id: 'logs', label: 'Logs', icon: 'scroll-text', order: 1 }],
+        open: true,
+        sessions: [
+          {
+            tool: 'logs',
+            title: 'web',
+            state: 'running',
+            context: {
+              plugin: { id: 'acme', name: 'Acme' },
+              connection: { id: 'q-1', name: NAME },
+            },
+          },
+        ],
+        renderBody: () => (
+          <Sheet title="Clear the log" onClose={quiet}>
+            body
+          </Sheet>
+        ),
+      });
+      render(
+        <MenuHost>
+          <StaticShell registration={{ plugin: { name: 'Acme' } }} panel={panel} />
+        </MenuHost>,
+      );
+    },
+    'acme/q-1',
+  ],
+};
+
+describe('what changes something of a connection', () => {
+  it.each(Object.entries(CHANGES))('%s says its environment', async (_name, [open, of]) => {
+    await open();
+    const dialog = screen.getByRole('dialog');
+    expect(
+      [...dialog.querySelectorAll('[data-ov-part="mark"] [data-shell-part="plate"]')].map(
+        (plate) => plate.textContent,
+      ),
+    ).toEqual([`Of ${of}`]);
+  });
 });
 
 describe('what names a connection', () => {
