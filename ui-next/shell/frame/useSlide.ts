@@ -20,7 +20,7 @@ export const motionOf = (
 });
 
 /** What an element is drawn by now: how far it is moved, and how much it is stretched. */
-function drawnBy(element: Element): { readonly by: number; readonly scale: number } {
+export function drawnBy(element: Element): { readonly by: number; readonly scale: number } {
   const { transform } = getComputedStyle(element);
   if (transform === 'none' || transform === '') {
     return { by: 0, scale: 1 };
@@ -59,9 +59,11 @@ export function useSlide(
   const before = useRef<{
     readonly of: string;
     readonly group: string;
+    readonly window: number;
     at: ReadonlyMap<string, Laid>;
   }>(null);
   const measure = useRef<() => ReadonlyMap<string, Laid>>(() => new Map());
+  const slide = useRef<(relaid?: boolean) => void>(() => undefined);
   useLayoutEffect(() => {
     const itemsOf = (): HTMLElement[] => [
       ...(row.current?.querySelectorAll<HTMLElement>(selector) ?? []),
@@ -82,103 +84,129 @@ export function useSlide(
       );
     };
 
-    const last = before.current;
-    if (last?.of === arrangement && last.group === group) {
-      return;
-    }
+    slide.current = (relaid = false) => {
+      const last = before.current;
+      if (!relaid && last?.of === arrangement && last.group === group) {
+        return;
+      }
 
-    const items = itemsOf();
-    const at = measure.current();
-    before.current = { of: arrangement, group, at };
-    if (last === null || items.length === 0 || typeof items[0].animate !== 'function') {
-      return;
-    }
+      const items = itemsOf();
+      const at = measure.current();
+      // What is on its way goes on where nothing has another place than before.
+      if (
+        relaid &&
+        last !== null &&
+        [...at].every(([name, { start, width }]) => {
+          const was = last.at.get(name);
+          return (
+            was !== undefined &&
+            Math.abs(was.start - start) < 0.5 &&
+            Math.abs(was.width - width) < 0.5
+          );
+        })
+      ) {
+        return;
+      }
 
-    const rtl = getComputedStyle(items[0]).direction === 'rtl';
-    const { duration, easing } = motionOf(items[0]);
-    const still = last.group !== group || duration === 0;
-    // All of it is read before any of it is moved.
-    const moves = items.map((item) => {
-      const name = nameOf(item) ?? '';
-      const parts = (of: string): HTMLElement[] => [
-        ...item.querySelectorAll<HTMLElement>(`[data-slide-part='${of}']`),
-        ...(item.dataset.slidePart === of ? [item] : []),
-      ];
-      const [ground, end, body] = ['ground', 'end', 'body'].map(parts);
-      const was = last.at.get(name);
-      const now = at.get(name) ?? { start: 0, width: 0 };
-      const shift = drawnBy(item).by * (rtl ? -1 : 1);
-      // As wide as it is drawn: by where its end is, for a ground may have come with this very change.
-      const drawn = (width: number): number =>
-        end.length > 0
-          ? width + drawnBy(end[0]).by * (rtl ? -1 : 1)
-          : ground.length > 0
-            ? width * drawnBy(ground[0]).scale
-            : width;
-      return {
-        item,
-        ground,
-        end,
-        body,
-        now,
-        was: was && { start: was.start + shift, width: drawn(was.width) },
-        within: item.parentElement?.closest(selector) != null,
-        gap: Number.parseFloat(getComputedStyle(item.parentElement ?? item).columnGap) || 0,
-      };
-    });
-    for (const { item, ground, end, body, now, was, within, gap } of moves) {
-      for (const one of new Set([item, ...ground, ...end, ...body])) {
-        for (const animation of one.getAnimations()) {
-          if (animation.id === 'slide') {
-            animation.cancel();
+      before.current = { of: arrangement, group, window: window.innerWidth, at };
+      if (last === null || items.length === 0 || typeof items[0].animate !== 'function') {
+        return;
+      }
+
+      const rtl = getComputedStyle(items[0]).direction === 'rtl';
+      const { duration, easing } = motionOf(items[0]);
+      const still = last.group !== group || last.window !== window.innerWidth || duration === 0;
+      // All of it is read before any of it is moved.
+      const moves = items.map((item) => {
+        const name = nameOf(item) ?? '';
+        const parts = (of: string): HTMLElement[] => [
+          ...item.querySelectorAll<HTMLElement>(`[data-slide-part='${of}']`),
+          ...(item.dataset.slidePart === of ? [item] : []),
+        ];
+        const [ground, end, body] = ['ground', 'end', 'body'].map(parts);
+        const was = last.at.get(name);
+        const now = at.get(name) ?? { start: 0, width: 0 };
+        const shift = drawnBy(item).by * (rtl ? -1 : 1);
+        // As wide as it is drawn: by where its end is, for a ground may have come with this very change.
+        const drawn = (width: number): number =>
+          end.length > 0
+            ? width + drawnBy(end[0]).by * (rtl ? -1 : 1)
+            : ground.length > 0
+              ? width * drawnBy(ground[0]).scale
+              : width;
+        return {
+          item,
+          ground,
+          end,
+          body,
+          now,
+          was: was && { start: was.start + shift, width: drawn(was.width) },
+          within: item.parentElement?.closest(selector) != null,
+          gap: Number.parseFloat(getComputedStyle(item.parentElement ?? item).columnGap) || 0,
+        };
+      });
+      for (const { item, ground, end, body, now, was, within, gap } of moves) {
+        for (const one of new Set([item, ...ground, ...end, ...body])) {
+          for (const animation of one.getAnimations()) {
+            if (animation.id === 'slide') {
+              animation.cancel();
+            }
+          }
+        }
+
+        if (still) {
+          continue;
+        }
+
+        const play = (of: readonly HTMLElement[], frames: Keyframe[]): void => {
+          for (const one of of) {
+            one.animate(frames, { duration, easing, id: 'slide', composite: 'replace' });
+          }
+        };
+        const px = (by: number): string => `translateX(${String(rtl ? -by : by)}px)`;
+        const seen = (short: number, over = AROUND): string =>
+          rtl
+            ? `inset(${AROUND} ${over} ${AROUND} ${String(short)}px)`
+            : `inset(${AROUND} ${String(short)}px ${AROUND} ${over})`;
+        if (was === undefined) {
+          // It opens as its room does. One that stands in another is seen as far as that one is.
+          if (!within) {
+            play([item], [{ clipPath: seen(now.width) }, { clipPath: seen(-gap) }]);
+          }
+
+          continue;
+        }
+
+        const by = was.start - now.start;
+        if (Math.abs(by) >= 0.5) {
+          play([item], [{ transform: px(by) }, { transform: 'none' }]);
+        }
+
+        const short = now.width - was.width;
+        if (Math.abs(short) >= 0.5 && now.width > 0) {
+          const transformOrigin = rtl ? 'right' : 'left';
+          play(ground, [
+            { transform: `scaleX(${String(was.width / now.width)})`, transformOrigin },
+            { transform: 'scaleX(1)', transformOrigin },
+          ]);
+          play(end, [{ transform: px(-short) }, { transform: 'none' }]);
+          if (short > 0) {
+            play(body, [{ clipPath: seen(short) }, { clipPath: seen(0) }]);
           }
         }
       }
-
-      if (still) {
-        continue;
-      }
-
-      const play = (of: readonly HTMLElement[], frames: Keyframe[]): void => {
-        for (const one of of) {
-          one.animate(frames, { duration, easing, id: 'slide', composite: 'replace' });
-        }
-      };
-      const px = (by: number): string => `translateX(${String(rtl ? -by : by)}px)`;
-      const seen = (short: number, over = AROUND): string =>
-        rtl
-          ? `inset(${AROUND} ${over} ${AROUND} ${String(short)}px)`
-          : `inset(${AROUND} ${String(short)}px ${AROUND} ${over})`;
-      if (was === undefined) {
-        // It opens as its room does. One that stands in another is seen as far as that one is.
-        if (!within) {
-          play([item], [{ clipPath: seen(now.width) }, { clipPath: seen(-gap) }]);
-        }
-
-        continue;
-      }
-
-      const by = was.start - now.start;
-      if (Math.abs(by) >= 0.5) {
-        play([item], [{ transform: px(by) }, { transform: 'none' }]);
-      }
-
-      const short = now.width - was.width;
-      if (Math.abs(short) >= 0.5 && now.width > 0) {
-        const transformOrigin = rtl ? 'right' : 'left';
-        play(ground, [
-          { transform: `scaleX(${String(was.width / now.width)})`, transformOrigin },
-          { transform: 'scaleX(1)', transformOrigin },
-        ]);
-        play(end, [{ transform: px(-short) }, { transform: 'none' }]);
-        if (short > 0) {
-          play(body, [{ clipPath: seen(short) }, { clipPath: seen(0) }]);
-        }
-      }
+    };
+    const had = before.current;
+    slide.current();
+    // What stands beside the row may take or give room for this change in the same draw, once this commit is through: the row slides to where that leaves it.
+    if (had !== before.current && had !== null) {
+      queueMicrotask(() => {
+        slide.current(true);
+      });
     }
   });
 
-  // Where all is laid out changes with the window, with a scroll and with what is in it, too: a later change starts from there.
+  // What stands beside the row, or in it, can take room or give it back by itself, a frame after the change that it answers: the row slides then too, from where it is drawn. A scroll moves all of it at once, and a later change starts from there.
   useEffect(() => {
     const { current } = row;
     if (current === null || typeof ResizeObserver === 'undefined') {
@@ -190,7 +218,9 @@ export function useSlide(
         before.current.at = measure.current();
       }
     };
-    const observer = new ResizeObserver(note);
+    const observer = new ResizeObserver(() => {
+      slide.current(true);
+    });
     observer.observe(current);
     for (const item of current.querySelectorAll(selector)) {
       observer.observe(item);

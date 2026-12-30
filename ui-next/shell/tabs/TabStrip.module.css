@@ -585,6 +585,7 @@
   /* A tab rides from its place in the row, not from the edge that holds it in sight. */
   :global([data-tab-dragging]) .strip[data-joined] .item[data-active] {
     position: relative;
+    inset: auto;
   }
 
   .strip[data-joined] .item > [aria-hidden='true'] {

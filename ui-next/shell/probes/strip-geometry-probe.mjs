@@ -147,8 +147,8 @@ for (const engine of engines) {
         await page.waitForTimeout(250);
         const read = await page.evaluate((tab) => {
           const face = document.querySelector(`${tab}[data-active]`);
-          // One that is held at the edge of a scrolled strip stands over the row, not in it.
-          face.style.position = 'relative';
+          // Its place in the row, not the edge that holds it in sight.
+          face.style.position = 'static';
           const tabs = [...document.querySelectorAll(tab)].map((one) =>
             one.getBoundingClientRect(),
           );
@@ -211,6 +211,7 @@ for (const engine of engines) {
     }
 
     const page = await open('tabs=5');
+    await page.waitForTimeout(400);
     const places = await boxes(page, '[data-shell-part="place"]');
     const trays = await page.evaluate(() =>
       [...document.querySelectorAll('[data-shell-part="tray"]')].flatMap((tray) => {

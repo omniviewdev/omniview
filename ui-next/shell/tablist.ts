@@ -10,6 +10,7 @@ import {
 import { flushSync } from 'react-dom';
 import { tablistKey } from './core/tablist';
 import type { DragOut } from './core/tabs';
+import { drawnBy } from './frame/useSlide';
 import { bindStripDrag } from './stripDrag';
 
 // The one tab stop and the keys of a strip of tabs, for every strip of the shell: the tab strip of the top row and the panel's tool and session strips. `core/tablist.ts` holds the rule (what a
@@ -77,8 +78,11 @@ function reveal(scroller: HTMLElement, face: HTMLElement): void {
 
   // The tab on screen may be held at the edge of what is scrolled past it: what counts is its place in the row.
   const { position } = face.style;
-  face.style.position = 'relative';
-  const at = face.getBoundingClientRect();
+  face.style.position = 'static';
+  const box = face.getBoundingClientRect();
+  // One that slides is drawn on its way to it.
+  const { by } = drawnBy(face);
+  const at = { left: box.left - by, right: box.right - by };
   face.style.position = position;
   const room = Number.parseFloat(getComputedStyle(scroller).scrollPaddingInlineStart) || 0;
   // The end of one that is wider than the strip, where its close control is.
