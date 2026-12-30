@@ -7,6 +7,7 @@
 // Every section waits for a state and never for a time (the host's log counts what it sent). `WHERE_CONTROLS` is each control's fault in the shape of the probe's own table; each section has one check for each thing it proves and a control for each check.
 //   where-menu  the arrow beside the `+` and the rows of its menu (where.menu-rows: the shells in the host's order, each with its path, the default marked), the keyboard (where.menu-keys: Enter opens it, Escape closes it and gives the keyboard back to the
 //               arrow) and the choice (where.menu-start: a shell chosen is asked of the host by its path, and its tab is named after it until the host names it)
+//   where-late  the panel is opened for the first time and the host says its shells a second later: the `+` stays where it was, and the arrow comes in the room beside it (where.add-stays)
 //   where-tab   a program's title is on the tab while it runs and the shell's name is back after it (where.title); a hostile title (a control character, a right-to-left override, markup, 100,000 characters) is text, bounded, and the tab keeps
 //               its width (where.title-bound); a rename is a field in the tab, Escape leaves the name, Enter gives it and the keyboard goes back to the tab, and a program's title does not take it back (where.rename)
 //   where-lane  the lane of an ended terminal offers Restart, drawn inside it (where.restart-offer); Enter in the screen starts a shell under another id in the same tab, and what the ended shell printed is still above the new one's banner (where.restart)
@@ -103,7 +104,9 @@ const HELPERS = () => {
 
 const sleep = async (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export const WHERE_PARTS = { where: ['where-menu', 'where-tab', 'where-lane', 'where-axe'] };
+export const WHERE_PARTS = {
+  where: ['where-menu', 'where-late', 'where-tab', 'where-lane', 'where-axe'],
+};
 
 const plant = (page) =>
   page.evaluate(() => {
@@ -162,6 +165,15 @@ export const WHERE_CONTROLS = {
             : init,
         );
     },
+  },
+  // No room is kept for the arrow while the host has not said its shells.
+  'where-add-moves': {
+    assertion: 'where.add-stays',
+    section: 'where-late',
+    engines: ['chromium'],
+    stage: 'late',
+    after: (page) =>
+      page.addStyleTag({ content: '[data-shell-part="sessionAddRoom"]{display:none !important}' }),
   },
   // The host says a program still runs after it has ended: the title stays on the tab.
   'where-title-kept': {
@@ -299,6 +311,36 @@ export function createWhereSections({ check, note, report, runAxe }) {
     );
 
   // ------------------------------------------------------------------------------------------------ where-menu
+  sections['where-late'] = async (ctx) => {
+    const { browser, origin, viewport, engine, vp } = ctx;
+    const context = await browser.newContext({ viewport, locale: 'en-US', timezoneId: 'UTC' });
+    try {
+      await context.addInitScript(HELPERS);
+      const page = await context.newPage();
+      await page.goto(
+        `${origin}/shell/probes/terminal-fixture.html?renderer=dom&shells=${SHELLS}&shellsLate=1000`,
+        { waitUntil: 'load' },
+      );
+      await page.waitForSelector('[data-shell-part="window"]');
+      await perturb(ctx, page, 'late');
+      await page.click('[data-shell-part="panelToggle"]');
+      await page.waitForSelector('[data-shell-part="sessionAdd"] button');
+      const before = await page.evaluate(() => window.__where.add());
+      await page.waitForSelector('[data-shell-part="sessionAddChoice"]', { timeout: 15_000 });
+      const after = await page.evaluate(() => window.__where.add());
+      const isSame = ['x', 'y', 'width'].every(
+        (side) => Math.abs(before.plus[side] - after.plus[side]) <= 0.5,
+      );
+      check(
+        'where.add-stays',
+        before.arrow === null && isSame && Math.abs(after.arrow.x - after.plus.right) <= 8,
+        `${engine} ${vp}: the panel opens and the shells come a second later: the + ${isSame ? `stays at ${String(Math.round(after.plus.x))}` : `goes from ${String(Math.round(before.plus.x))} to ${String(Math.round(after.plus.x))}`}, the arrow ${before.arrow === null ? 'comes' : 'was there before, so nothing was late,'} at ${String(Math.round(after.arrow.x))}`,
+      );
+    } finally {
+      await context.close();
+    }
+  };
+
   sections['where-menu'] = async (ctx) => {
     const { engine, vp } = ctx;
     const tag = `${engine} ${vp}`;

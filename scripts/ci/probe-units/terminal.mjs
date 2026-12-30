@@ -557,6 +557,7 @@ export const units = [
       'where-menu-default-unmarked',
       'where-menu-focus-lost',
       'where-menu-wrong-shell',
+      'where-add-moves',
       'where-title-kept',
       'where-title-raw',
       'where-rename-unpinned',
