@@ -2,6 +2,7 @@
   /* The mock's `a, .link` (base.css): the link colour, no underline at rest, an underline on hover, and the ring of every control
      (2 px, offset 2 px). The type is the context's: a link sits in a sentence, a cell or a row. In a list the area gives the text colour: a list of names is no page of links. */
   .root {
+    border-radius: var(--ov-radius-small);
     color: var(--ov-link-text);
     text-decoration: none;
     cursor: default;
@@ -27,8 +28,9 @@
     flex: none;
   }
 
+  /* In a list a name is no link of a page: the area takes the line away, and the row under the pointer says it. */
   .root:hover {
-    text-decoration: underline;
+    text-decoration: var(--_ov-link-underline, underline);
   }
 
   /* A name that clips (a `MiddleEllipsis` inside): the anchor is a box that takes the width its line gives it, so the child has a width to

@@ -279,7 +279,7 @@ type SettingRowProps = {
   readonly form: FormStore;
   readonly session: ScopeSession;
   readonly id: string;
-  /** A short row: no help line, no reserved message lane, no "Saved." */
+  /** A short row: no help line. */
   readonly concise?: boolean;
   /** A concise row that still says its help under its title. */
   readonly helpLine?: boolean;
@@ -431,7 +431,7 @@ export function SettingRow({
   const message =
     saveError !== ''
       ? { kind: 'error' as const, text: saveError }
-      : laneOf(concise && field.message?.kind === 'saved' ? undefined : field.message, note);
+      : laneOf(field.message?.kind === 'saved' ? undefined : field.message, note);
   const resettable = blocked === undefined && !field.readonly;
 
   return (
@@ -451,7 +451,6 @@ export function SettingRow({
         disabledReason={blocked}
         message={message}
         restart={field.restart === 'none' ? undefined : field.restart}
-        lane={!concise}
         modified={modified}
         resetLabel={resetLabel(field.label)}
         onReset={

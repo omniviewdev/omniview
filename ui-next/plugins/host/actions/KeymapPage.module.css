@@ -46,9 +46,7 @@
     display: grid;
     place-items: center;
     flex: 1 1 auto;
-    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-group);
-    background-color: var(--ov-fill-quiet);
   }
 
   .trailing {

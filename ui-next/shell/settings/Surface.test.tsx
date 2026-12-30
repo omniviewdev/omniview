@@ -512,7 +512,7 @@ describe('a change', () => {
     expect(m.host.calls.commit).toEqual([{ 'appearance.density': 'compact' }]);
   });
 
-  it('is committed on Enter for a typed value, after the host has been asked about it, and says Saved', async () => {
+  it('is committed on Enter for a typed value, after the host has been asked about it, and says nothing of it', async () => {
     const m = await mount();
     await goTo(m, 'Terminal');
     const field = screen.getByRole('textbox', { name: 'Startup shell' });
@@ -523,10 +523,6 @@ describe('a change', () => {
     await settle(m.clock);
     expect(m.host.calls.validate).toEqual([['terminal.defaultShell', '/bin/fish']]);
     expect(m.host.calls.commit).toEqual([{ 'terminal.defaultShell': '/bin/fish' }]);
-    expect(field).toHaveAccessibleDescription(/Saved\./);
-    await act(async () => {
-      await m.clock.advance(2_000);
-    });
     expect(field).not.toHaveAccessibleDescription(/Saved\./);
   });
 

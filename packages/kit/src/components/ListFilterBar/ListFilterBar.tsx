@@ -921,6 +921,7 @@ export function ListFilterBar(props: ListFilterBarProps) {
         tabIndex={0}
         className={`${commandStyles.root} ${styles.add}`}
         data-ov-part="add-filter"
+        data-ov-variant="ghost"
         data-ov-size="compact"
         data-ov-applied={applied > 0 ? '' : undefined}
         aria-label={ADD}
@@ -948,7 +949,7 @@ export function ListFilterBar(props: ListFilterBarProps) {
           }
         }}
       >
-        <Icon name="plus" size={12} />
+        <Icon name="list-filter" />
         <span className={styles.addText}>Filter</span>
       </button>
       {end === undefined || end === null ? null : (

@@ -13,7 +13,7 @@
 
   .search {
     flex: 0 1 clamp(12em, 32%, 17em);
-    min-inline-size: 0;
+    min-inline-size: 7em;
   }
 
   .search input[type='search'] {
@@ -35,13 +35,21 @@
     --_bg: var(--ov-selection-quiet);
   }
 
-  @container ov-list-filter-lane (width < 12em) {
+  /* With less room the commands of the lane lose their words, all at one width: the glyphs stay, and the names. (The Columns chooser has the same rule.) */
+  @container ov-list-filter-lane (width < 30em) {
     .root > .add {
-      inline-size: var(--ov-control-height);
-      padding-inline: 0;
+      min-inline-size: var(--ov-control-height);
+      padding-inline: var(--ov-spacing-6);
     }
 
     .addText {
+      display: none;
+    }
+  }
+
+  /* With least room the command that clears goes: the panel of the filters has it too. */
+  @container ov-list-filter-lane (width < 20em) {
+    .root > .clearSlot {
       display: none;
     }
   }

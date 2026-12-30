@@ -1,11 +1,5 @@
 @layer ov.shell {
-  .section {
-    margin-block-start: var(--ov-spacing-16);
-  }
-
   .registries {
-    display: grid;
-    gap: var(--ov-spacing-8);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -22,10 +16,16 @@
     justify-items: start;
     gap: var(--ov-spacing-4);
     min-inline-size: 0;
-    padding: var(--ov-spacing-8);
+    padding-block: var(--ov-spacing-8);
     overflow-wrap: anywhere;
-    border: 1px solid var(--ov-edge);
-    border-radius: var(--ov-radius-control);
-    background-color: var(--ov-fill-quiet);
+  }
+
+  .registry + .registry,
+  .add {
+    border-block-start: 1px solid var(--ov-border-subtle);
+  }
+
+  .add {
+    padding-block: var(--ov-spacing-8);
   }
 }

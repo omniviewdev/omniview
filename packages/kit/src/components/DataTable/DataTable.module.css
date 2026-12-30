@@ -16,12 +16,13 @@
     min-height: 0;
     height: 100%;
     max-height: var(--_max-height, none);
-    /* The lane of the vertical scrollbar is there before it is needed, so that rows that come and fill the view move no column. Not `scrollbar-gutter`: WebKit keeps no room by it on a Mac whose scrollbars are drawn over the page. */
-    overflow: auto scroll;
-    /* The line under the header goes on over that lane, which no cell reaches, to the edge where the line over a footer ends. */
+    /* The room of the scrollbar is kept before there is one, so that rows that come and fill the view move no column. */
+    overflow: auto;
+    scrollbar-gutter: stable;
+    /* The line under the header goes on over that room, which no cell reaches, to the edge where the line over a footer ends. */
     background-image: linear-gradient(var(--ov-border-subtle), var(--ov-border-subtle));
-    background-position: right calc(var(--_head-height) - 1px);
-    background-size: var(--ov-spacing-8) 1px;
+    background-position: 0 calc(var(--_head-height) - 1px);
+    background-size: 100% 1px;
     background-repeat: no-repeat;
     /* The sticky header and pinned cells raise themselves inside the table only, so that a control beside it can raise its own ring over the whole of it. */
     isolation: isolate;
@@ -36,13 +37,9 @@
     line-height: var(--ov-lh-16);
   }
 
-  .region:dir(rtl) {
-    background-position-x: left;
-  }
-
   /* A table in a card grows with its rows, unless it was given the most it may be high. */
   [data-ov-part='section-card'] .region:not([style*='--_max-height']) {
-    overflow-y: auto;
+    scrollbar-gutter: auto;
     background-image: none;
   }
 
@@ -451,7 +448,7 @@
   .head[data-ov-kind='select'],
   .cell[data-ov-kind='select'] {
     padding-block: 0;
-    padding-inline: var(--ov-spacing-4) 0;
+    padding-inline: var(--ov-spacing-6) 0;
   }
 
   .check {
@@ -762,10 +759,6 @@
     font: inherit;
   }
 
-  .open:hover {
-    text-decoration: underline;
-  }
-
   .field {
     position: relative;
     flex: 0 1 var(--ov-field-width-normal);
@@ -945,6 +938,11 @@
     background-clip: padding-box;
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- what the border leaves of the 12 px edge inset of the first cell */
     padding-inline-start: 6px;
+  }
+
+  /* The box of a row stands right after that border, under the one of the header: its column has no more room. */
+  .row > .cell[data-ov-kind='select']:first-child {
+    padding-inline-start: 0;
   }
 
   .row > .cell:not([data-ov-kind='heading']):last-child {

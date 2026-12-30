@@ -175,7 +175,7 @@ export function createHostSlots(
   slots.registerPage({
     id: 'host:resource-visuals',
     position: 'after-rows',
-    render: () => <ResourceVisualSettings />,
+    render: ({ level }) => <ResourceVisualSettings level={level} />,
   });
   slots.registerPage({
     id: 'host:extensions-disabled',

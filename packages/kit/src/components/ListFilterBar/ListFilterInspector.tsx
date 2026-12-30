@@ -66,7 +66,7 @@ const CLEAR_ALL = 'Clear all';
 const NO_EXPANDED: ReadonlySet<string> = new Set();
 
 /**
- * How many of `count` chips the lane names: all, when each gets at least the width of `least`; otherwise those that leave room for `more` ("+n" at its widest), and `atLeast` however narrow, which then shrink.
+ * How many of `count` chips the lane names: all, when each gets at least the width of `least`; otherwise those that leave room for `more` ("+n" at its widest).
  * The lane and both measures are as wide as they are whatever is drawn from the answer, so it cannot feed back.
  */
 function useNamed(
@@ -74,7 +74,6 @@ function useNamed(
   least: ElementRef<HTMLSpanElement>,
   more: ElementRef<HTMLSpanElement>,
   count: number,
-  atLeast: number,
 ): number {
   const [named, setNamed] = useState(Number.POSITIVE_INFINITY);
   useLayoutEffect(() => {
@@ -90,10 +89,7 @@ function useNamed(
         setNamed(
           count * stride <= width + gap
             ? count
-            : Math.max(
-                atLeast,
-                Math.floor((width - overflow.getBoundingClientRect().width) / stride),
-              ),
+            : Math.max(0, Math.floor((width - overflow.getBoundingClientRect().width) / stride)),
         );
       }
     };
@@ -110,7 +106,7 @@ function useNamed(
     observer?.observe(chip);
     observer?.observe(overflow);
     return () => observer?.disconnect();
-  }, [lane, least, more, count, atLeast]);
+  }, [lane, least, more, count]);
   return named;
 }
 
@@ -575,8 +571,7 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
   const { byId, pins, applied, active } = useFilterModel(fields, pinned, appliedOrder);
   const pinOrder = useMemo(() => Array.from(pins), [pins]);
   const visible = open && !unavailable && container !== null;
-  // Closed, one filter in force is always named; the open inspector names them all, and the lane only what fits.
-  const named = useNamed(facets, least, more, active.length, visible ? 0 : 1);
+  const named = useNamed(facets, least, more, active.length);
   const shown = named < active.length ? active.slice(0, named) : active;
   const hidden = shown.length === 0 ? 0 : active.length - shown.length;
 
@@ -665,6 +660,7 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
           tabIndex={0}
           className={`${commandStyles.root} ${barStyles.add}`}
           data-ov-part="add-filter"
+          data-ov-variant="ghost"
           data-ov-size="compact"
           data-ov-applied={applied > 0 ? '' : undefined}
           aria-label={ADD}
@@ -684,7 +680,7 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
             }
           }}
         >
-          <Icon name="sliders-horizontal" size={12} />
+          <Icon name="list-filter" />
           <span className={barStyles.addText}>Filter</span>
           {/* While the inspector is open the count keeps its place at none, so that the first tick moves nothing. */}
           {applied > 0 || visible ? (
@@ -705,7 +701,6 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
         <div
           ref={facets}
           className={`${barStyles.facets} ${styles.activeLane}`}
-          data-ov-floor={visible || applied === 0 ? undefined : applied === 1 ? 'chip' : 'more'}
           onFocus={(event) => {
             held.current = event.target;
           }}

@@ -186,8 +186,10 @@ function Connection({
   twin,
   waiting,
   failure,
+  divider,
   onChoose,
 }: {
+  readonly divider: boolean;
   readonly row: AgentAccessRow;
   readonly title: string;
   readonly twin: boolean;
@@ -217,6 +219,7 @@ function Connection({
         onReset={() => {
           onChoose({ reach: 'default' });
         }}
+        divider={divider}
         disabledReason={waiting ? WAITING : undefined}
         message={failure === undefined ? undefined : { kind: 'error', text: failure }}
       >
@@ -489,11 +492,12 @@ function Editor({ level, client }: Required<AgentAccessSettingsProps>) {
         );
   const plugins = [...new Map(rows.map((row) => [row.pluginID, row.pluginName]))];
   const heading = level === 'h3' ? 3 : 4;
-  const connection = (row: AgentAccessRow, title: string) => (
+  const connection = (row: AgentAccessRow, title: string, divider: boolean) => (
     <Connection
       key={keyOf(row)}
       row={row}
       title={title}
+      divider={divider}
       twin={hasTwin(row, all)}
       waiting={waiting.has(keyOf(row))}
       failure={failures.get(keyOf(row))}
@@ -563,7 +567,7 @@ function Editor({ level, client }: Required<AgentAccessSettingsProps>) {
               <ul className={styles.list}>
                 {rows
                   .filter((row) => row.pluginID === pluginID)
-                  .map((row) => connection(row, titleOf(row)))}
+                  .map((row, index, all) => connection(row, titleOf(row), index < all.length - 1))}
               </ul>
             </GroupHeader>
           );

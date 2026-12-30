@@ -7,13 +7,16 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { focusEntry, requestFocus, tryFocus } from '../../shared/entry';
 import { Count } from '../Count';
 import type { FacetVisual } from '../FacetLabel';
 import { Icon, type IconName } from '../Icon';
+import { menuTrigger, useMenu } from '../Menu';
 import { PluginIcon } from '../PluginIcon';
 import type { StatusIndicator } from '../Status/roles';
+import { folded, leastWidth, wholeWidth } from './folded';
 import styles from './Tabs.module.css';
 
 export type TabsItem = {
@@ -35,6 +38,13 @@ export type TabsItem = {
  */
 export type TabsVariant = 'plain' | 'segmented';
 
+/** How the strip stands in its room: its width with every tab, the least it can have, and the places of the tabs that are folded, as one string, so that an equal reading is no change. */
+type Fit = { readonly whole: number; readonly least: number; readonly out: string };
+const WHOLE: Fit = { whole: 0, least: 0, out: '' };
+
+/** The gap between the faces of the plain strip, in px (`gap` in the stylesheet). */
+const GAP = 4;
+
 export type TabsProps = {
   /** Names the strip: what the tabs are sections of ("Item sections"). */
   readonly label: string;
@@ -49,78 +59,6 @@ export type TabsProps = {
 
 /** Where the thumb sits: the selected face's offset from the strip's padding edge and its width, in pixels. */
 type Thumb = { readonly x: number; readonly w: number };
-
-/** The room a face that comes into view keeps from the strip's edge, as its `scroll-padding` says (Tabs.module.css). */
-const EDGE = 40;
-
-// The strip has no bar. It says it has more by fading the side that has it, shows the face it is on when that one is out of sight, and takes a plain mouse wheel.
-function scrollable(strip: HTMLElement, at: number): () => void {
-  const faces = strip.querySelectorAll<HTMLElement>('[role="tab"]');
-  const more = () => {
-    const before = strip.scrollLeft > 1;
-    const after = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1;
-    if (before || after) {
-      strip.setAttribute('data-ov-more', before && after ? 'both' : before ? 'start' : 'end');
-    } else {
-      strip.removeAttribute('data-ov-more');
-    }
-  };
-
-  const wheel = (event: WheelEvent) => {
-    // A wheel that already goes sideways is the browser's; a chord (a zoom) is not the strip's.
-    if (event.deltaX !== 0 || event.ctrlKey) {
-      return;
-    }
-
-    const from = strip.scrollLeft;
-    strip.scrollLeft += event.deltaY;
-    // At an end the wheel is the page's again.
-    if (strip.scrollLeft !== from) {
-      event.preventDefault();
-    }
-  };
-
-  // Only the strip moves: `scrollIntoView` would move the page too where the strip is below its fold.
-  const face = faces[at];
-  let width = -1;
-  const reveal = () => {
-    if (face === undefined || strip.clientWidth === width) {
-      return;
-    }
-
-    width = strip.clientWidth;
-    const box = strip.getBoundingClientRect();
-    const stands = face.getBoundingClientRect();
-    // A strip with little more room than the face gives it what there is on each side.
-    const edge = Math.max(0, Math.min(EDGE, (box.width - stands.width) / 2));
-    if (stands.left < box.left) {
-      strip.scrollLeft += stands.left - box.left - edge;
-    } else if (stands.right > box.right) {
-      strip.scrollLeft += stands.right - box.right + edge;
-    }
-  };
-
-  // On open, and again when the strip's own box changes (a panel narrowed, a page laid out late): a face that grows does not take the strip from where the person left it.
-  const laid = () => {
-    reveal();
-    more();
-  };
-
-  laid();
-  strip.addEventListener('scroll', more, { passive: true });
-  strip.addEventListener('wheel', wheel, { passive: false });
-  const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(laid);
-  observer?.observe(strip);
-  for (const one of faces) {
-    observer?.observe(one);
-  }
-
-  return () => {
-    observer?.disconnect();
-    strip.removeEventListener('scroll', more);
-    strip.removeEventListener('wheel', wheel);
-  };
-}
 
 const tabId = (base: string, id: string) => `${base}-tab-${id}`;
 const panelId = (base: string) => `${base}-panel`;
@@ -139,7 +77,7 @@ function enterPanel(panel: Element): boolean {
  * The in-page tabs of a detail page (design 14 P4): a strip of buttons that switches the sections of one object, as ONE tab stop
  * (the selected tab; the others are reached with the arrows). Left and Right move to the neighbour and wrap, Home and End go to the
  * ends, and a tab that gets the focus this way is selected (automatic activation). Enter enters the selected panel's primary control when it has one. The strip
- * does not wrap: it scrolls sideways when the tabs do not fit. Pair it with a `TabPanel` of the same `id`. With no tabs it draws
+ * does not wrap or scroll: tabs that do not fit are in a menu after it, which says how many they are; the selected one is always in the strip. Pair it with a `TabPanel` of the same `id`. With no tabs it draws
  * nothing. The segmented variant draws its selection as one thumb under the faces, placed from the selected face's layout and moved
  * with the motion tokens; before there is a layout (the first paint, an engine with none) the selected face paints itself. Props are
  * closed: no `className`, no `style`; `data-*` passes through.
@@ -153,7 +91,7 @@ export function Tabs({
   onSelect,
   id,
   variant = 'plain',
-  ...rest
+  ...attributes
 }: TabsProps): ReactElement | null {
   const strip = useRef<HTMLDivElement>(null);
   // A click requests entry after the controlled selection commits. Arrows only
@@ -180,6 +118,17 @@ export function Tabs({
       cancelEntry.current?.();
     };
   }, [activate, id, selected]);
+  // The arrows went to a tab that is folded: it takes the focus once it is in the strip.
+  const browsed = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (browsed.current === selected) {
+      const face = strip.current?.ownerDocument.getElementById(tabId(id, selected));
+      if (face?.hasAttribute('data-ov-folded') === false) {
+        browsed.current = null;
+        face.focus({ preventScroll: true });
+      }
+    }
+  });
   const [thumb, setThumb] = useState<Thumb | undefined>(undefined);
   const segmented = variant === 'segmented';
   // A selected id that names no tab leaves the strip without a stop; the first tab is it then.
@@ -187,9 +136,75 @@ export function Tabs({
     0,
     tabs.findIndex((tab) => tab.id === selected),
   );
-  useLayoutEffect(
-    () => (strip.current === null ? undefined : scrollable(strip.current, stopIndex)),
-    [stopIndex, tabs.length],
+  const box = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState<Fit>(WHOLE);
+  // The faces are read, folded or not: one that is folded stays drawn out of the flow, so that its width is known. The box is as wide as all of them where there is room, whatever is folded, so what folds cannot change what is read.
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (element === null) {
+      return undefined;
+    }
+
+    const faces = [...element.querySelectorAll<HTMLElement>('[role="tab"]')];
+    const gap = segmented ? 0 : GAP;
+    const read = () => {
+      const widths = faces.map((face) => Math.ceil(face.getBoundingClientRect().width));
+      const room = Math.floor(element.getBoundingClientRect().width);
+      // Out of sight, or in an engine with no layout, nothing is known and nothing changes.
+      if (room <= 0 || widths.some((width) => width <= 0)) {
+        return;
+      }
+
+      const next = {
+        whole: wholeWidth(widths, gap),
+        least: leastWidth(widths, gap, stopIndex),
+        out: folded(widths, gap, stopIndex, room).join(),
+      };
+      setFit((now) =>
+        now.whole === next.whole && now.least === next.least && now.out === next.out ? now : next,
+      );
+    };
+
+    read();
+    if (typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+
+    // Drawn before the frame that has the new width is painted.
+    const observer = new ResizeObserver(() => {
+      flushSync(read);
+    });
+    observer.observe(element);
+    for (const face of faces) {
+      observer.observe(face);
+    }
+
+    return () => {
+      observer.disconnect();
+    };
+    // `whole` is the box's own width, which the next reading needs.
+  }, [stopIndex, tabs.length, segmented, fit.whole]);
+  const out = new Set(fit.out === '' ? [] : fit.out.split(',').map(Number));
+  const rest = tabs.filter((_, index) => out.has(index));
+  const latest = useRef(onSelect);
+  useLayoutEffect(() => {
+    latest.current = onSelect;
+  });
+  const menu = useMenu(
+    () =>
+      rest.map((tab) => ({
+        kind: 'action' as const,
+        id: tab.id,
+        label: tab.label,
+        icon: tab.icon,
+        mark: tab.mark,
+        count: tab.count,
+        tip: tab.note,
+        onSelect: () => {
+          latest.current(tab.id);
+        },
+      })),
+    JSON.stringify(rest.map(({ id: key, label: name }) => [key, name])),
   );
 
   // The thumb follows the selected face: placed before the paint when the selection changes, and again when any face or the strip
@@ -226,7 +241,7 @@ export function Tabs({
     return () => {
       observer.disconnect();
     };
-  }, [segmented, stopIndex, tabs.length]);
+  }, [segmented, stopIndex, tabs.length, fit.out]);
 
   const first = tabs[0];
   if (first === undefined) {
@@ -288,8 +303,13 @@ export function Tabs({
       return;
     }
 
-    face.focus({ preventScroll: true });
-    face.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    browsed.current = null;
+    if (face.hasAttribute('data-ov-folded')) {
+      browsed.current = tab.id;
+    } else {
+      face.focus({ preventScroll: true });
+    }
+
     if (tab.id !== selected) {
       onSelect(tab.id);
     }
@@ -297,73 +317,96 @@ export function Tabs({
 
   return (
     <div
-      {...dataAttributes(rest)}
-      ref={strip}
-      className={styles.root}
-      role="tablist"
-      aria-label={label}
-      data-ov-part="tabs"
-      data-ov-variant={segmented ? 'segmented' : undefined}
-      data-ov-thumb={drawn === undefined ? undefined : 'true'}
-      onKeyDown={onKeyDown}
+      {...dataAttributes(attributes)}
+      ref={box}
+      className={styles.box}
+      data-ov-part="tabs-box"
+      style={{
+        '--_whole': fit.whole === 0 ? undefined : `${String(fit.whole)}px`,
+        '--_least': fit.whole === 0 ? undefined : `${String(fit.least)}px`,
+      }}
     >
-      {drawn === undefined ? null : (
-        <span
-          className={styles.thumb}
-          aria-hidden="true"
-          data-ov-part="tab-thumb"
-          style={{ '--_thumb-x': `${drawn.x}px`, '--_thumb-w': `${drawn.w}px` }}
-        />
+      <div
+        ref={strip}
+        className={styles.root}
+        role="tablist"
+        aria-label={label}
+        data-ov-part="tabs"
+        data-ov-variant={segmented ? 'segmented' : undefined}
+        data-ov-thumb={drawn === undefined ? undefined : 'true'}
+        onKeyDown={onKeyDown}
+      >
+        {drawn === undefined ? null : (
+          <span
+            className={styles.thumb}
+            aria-hidden="true"
+            data-ov-part="tab-thumb"
+            style={{ '--_thumb-x': `${drawn.x}px`, '--_thumb-w': `${drawn.w}px` }}
+          />
+        )}
+        {tabs.map((tab, index) => {
+          const isSelected = tab.id === selected;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              id={tabId(id, tab.id)}
+              className={styles.tab}
+              aria-selected={isSelected}
+              aria-controls={panelId(id)}
+              tabIndex={tab.id === stop ? 0 : -1}
+              data-ov-part="tab"
+              data-ov-folded={out.has(index) ? '' : undefined}
+              data-ov-selected={isSelected ? 'true' : undefined}
+              aria-description={tab.note}
+              data-ov-tip={tab.note}
+              onClick={(event) => {
+                const face = event.currentTarget;
+                face.focus({ preventScroll: true });
+                if (!isSelected) {
+                  pending.current = face;
+                  onSelect(tab.id);
+                } else {
+                  activate(face);
+                }
+              }}
+            >
+              {tab.mark === undefined ? null : (
+                <PluginIcon
+                  src={tab.mark.image}
+                  fallback={tab.mark.icon}
+                  brand={tab.mark.brand}
+                  tone={tab.mark.tone}
+                  size={16}
+                />
+              )}
+              {tab.icon === undefined ? null : <Icon name={tab.icon} />}
+              {tab.label}
+              {tab.count === undefined ? null : (
+                <>
+                  {' '}
+                  <Count value={tab.count} />
+                </>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      {rest.length === 0 ? null : (
+        <button
+          {...menuTrigger(menu)}
+          type="button"
+          tabIndex={0}
+          className={`${styles.tab} ${styles.more}`}
+          aria-label={`${String(rest.length)} more: ${rest.map((tab) => tab.label).join(', ')}`}
+          aria-haspopup="menu"
+          data-ov-tabs-more=""
+        >
+          {`+${String(rest.length)}`}
+          <Icon name="chevron-down" size={12} />
+        </button>
       )}
-      {tabs.map((tab) => {
-        const isSelected = tab.id === selected;
-        return (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            id={tabId(id, tab.id)}
-            className={styles.tab}
-            aria-selected={isSelected}
-            aria-controls={panelId(id)}
-            tabIndex={tab.id === stop ? 0 : -1}
-            data-ov-part="tab"
-            data-ov-selected={isSelected ? 'true' : undefined}
-            aria-description={tab.note}
-            data-ov-tip={tab.note}
-            onClick={(event) => {
-              const face = event.currentTarget;
-              face.focus({ preventScroll: true });
-              // With no bar to drag, a face that is cut at the edge comes into view when it is pressed, clear of the edge, so that the next one shows.
-              face.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-              if (!isSelected) {
-                pending.current = face;
-                onSelect(tab.id);
-              } else {
-                activate(face);
-              }
-            }}
-          >
-            {tab.mark === undefined ? null : (
-              <PluginIcon
-                src={tab.mark.image}
-                fallback={tab.mark.icon}
-                brand={tab.mark.brand}
-                tone={tab.mark.tone}
-                size={16}
-              />
-            )}
-            {tab.icon === undefined ? null : <Icon name={tab.icon} />}
-            {tab.label}
-            {tab.count === undefined ? null : (
-              <>
-                {' '}
-                <Count value={tab.count} />
-              </>
-            )}
-          </button>
-        );
-      })}
     </div>
   );
 }

@@ -239,9 +239,9 @@ function judgeOld(env, got) {
   decided(
     'row height',
     old.row[3],
-    50,
+    41,
     got.row?.[3] ?? 0,
-    "a row is 2 px of padding over and under its content (control 28, lane 16, with 2 px between them) and the 1 px divider, with no help line where the title says it (#2097); the original's row held a key line and was 74 px",
+    "a row is 6 px over and under its 28 px control and the 1 px divider, as the system's settings have it; the original's row held a key line and was 74 px",
   );
   decided(
     'control height',

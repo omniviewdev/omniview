@@ -7,6 +7,7 @@
     gap: var(--ov-spacing-12);
     min-width: 0;
     height: 36px;
+    container-type: inline-size;
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);
@@ -30,7 +31,7 @@
     min-width: 0;
   }
 
-  /* Its parts are the line's own. The name gives way first, down to its two ends; then the tabs scroll. */
+  /* Its parts are the line's own. The facts give way first: they leave the line. Then the name does, down to its two ends, then the tabs, into their menu, and at last the name again. */
   .start {
     display: contents;
   }
@@ -41,7 +42,12 @@
     font-size: var(--ov-fs-12);
   }
 
-  /* Every fact is seen: with little room each gives way, none leaves. */
+  .facts:empty,
+  .facts:has(> .seat:empty) {
+    display: none;
+  }
+
+  /* Every fact is seen: each gives way a little, and with less room all of them are under the line. */
   .facts [data-ov-fact]:not([data-ov-link]) {
     flex: 0 1 auto;
     min-width: 3ch;
@@ -61,6 +67,7 @@
     flex: 0 1000 auto;
     min-width: 0;
     margin: 0;
+    overflow: hidden;
     outline: none;
     font-size: var(--ov-fs-13);
     font-weight: 600;
@@ -76,7 +83,7 @@
   }
 
   .title:has([data-ov-cut]) {
-    min-width: 20ch;
+    min-width: clamp(0px, 100cqi - 360px, 20ch);
   }
 
   .tail {
@@ -171,7 +178,7 @@
 
   .before {
     display: flex;
-    flex: none;
+    flex: 0 1 auto;
     align-items: center;
     gap: var(--ov-spacing-8);
     min-width: 0;

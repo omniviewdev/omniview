@@ -208,6 +208,11 @@
     padding: 0 var(--ov-spacing-12) var(--ov-spacing-12);
   }
 
+  /* What is drawn from edge to edge ends as far from the foot of the panel as words do: its last row has the rest of that room itself. */
+  .root:not([data-ov-framed]) > .body:last-child:not([data-ov-pad='true']) {
+    padding-block-end: var(--ov-spacing-8);
+  }
+
   .body[data-ov-rows] {
     box-sizing: content-box;
     height: calc(var(--_rows, 0) * var(--ov-row-height));

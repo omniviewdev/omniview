@@ -29,11 +29,9 @@
     overflow: hidden;
   }
 
-  /* A box of its own: a quiet fill and the control radius, with the rows inside it. */
+  /* A box of its own is a card, as a group of settings is: the area gives it its ground. */
   .root[data-ov-surface='bordered'] {
-    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-group);
-    background-color: var(--ov-fill-quiet);
   }
 
   .canvas {

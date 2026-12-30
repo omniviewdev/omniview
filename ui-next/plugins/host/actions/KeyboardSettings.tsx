@@ -376,7 +376,7 @@ export function KeyboardSettings({ source = EMPTY_SOURCE, commands, bindings, pl
       />
       <div className={styles.tree}>
         {shown.nodes.length === 0 ? (
-          <div className={styles.empty}>
+          <div className={styles.empty} data-ov-area="group">
             <Text tone="muted">{filtering ? 'No shortcuts match.' : 'No commands.'}</Text>
           </div>
         ) : (

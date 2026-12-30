@@ -1245,7 +1245,7 @@ describe('ListFilterBar examples: the a11y matrix', () => {
         expect(toggle.getAttribute('aria-disabled')).toBe('true');
       } else if (name === 'InspectorCollapsed') {
         expect(toggle.hasAttribute('aria-controls')).toBe(false);
-        expect(within(bar()).getByRole('button', { name: /more active filters/ })).toBeTruthy();
+        expect(within(bar()).queryByRole('button', { name: /more active filters/ })).toBeNull();
       } else {
         expect(toggle.getAttribute('aria-controls')).toBe(dialog().id);
         fireEvent.keyDown(search(), { key: 'Enter' });

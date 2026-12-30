@@ -3,6 +3,7 @@ import {
   ConfirmDialog,
   ErrorBody,
   Field,
+  GroupHeader,
   Line,
   LoadingBody,
   SecretInput,
@@ -270,11 +271,8 @@ export function PluginRegistrySettings({ level }: { readonly level: 'h3' | 'h4' 
   const canStoreTokens = list.data?.canStoreTokens === true;
 
   return (
-    <section ref={section} className={styles.section} aria-label="Plugin registries">
-      <Stack gap={8}>
-        <Text as={level} variant="title">
-          Plugin registries
-        </Text>
+    <section ref={section} aria-label="Plugin registries">
+      <GroupHeader title="Plugin Registries" level={level === 'h3' ? 3 : 4}>
         <Text as="p" tone="muted" variant="caption">
           Browse public and private plugin catalogs. Select a registry in Plugins → Registry.
         </Text>
@@ -352,7 +350,7 @@ export function PluginRegistrySettings({ level }: { readonly level: 'h3' | 'h4' 
                 </li>
               ))}
             </ul>
-            <div>
+            <div className={styles.add}>
               <Button
                 icon="plus"
                 disabledReason={disabled}
@@ -420,7 +418,7 @@ export function PluginRegistrySettings({ level }: { readonly level: 'h3' | 'h4' 
             }}
           />
         )}
-      </Stack>
+      </GroupHeader>
     </section>
   );
 }

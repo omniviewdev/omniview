@@ -182,10 +182,8 @@ export function SegmentedControl<Value extends string>({
             ) : (
               <span data-ov-part="label">{text}</span>
             )}
-            {option.count === undefined ? null : (
-              <span className={styles.count}>
-                {option.count === 0 ? '' : option.count > 99 ? '99+' : option.count}
-              </span>
+            {option.count === undefined || option.count === 0 ? null : (
+              <span className={styles.count}>{option.count > 99 ? '99+' : option.count}</span>
             )}
             {reason === undefined ? null : (
               <span id={reasonId} hidden>

@@ -71,7 +71,7 @@ export function ColumnChooser({
         ) : (
           <>
             <Icon name="columns" />
-            {label}
+            <span className={styles.word}>{label}</span>
           </>
         )
       }

@@ -17,7 +17,7 @@
 //   a11y        the accessibility tree of each example (Playwright aria snapshot), and axe-core when AXE is given
 //   strip       Tabs/WithPanel in a box that fits its tabs and in one that does not, back and forth: the strip keeps its height and what follows stays where it is
 //   lane        DataView/ToolbarLane at 1440, 1280, 1024, 800 and 520 wide: the search, the choices and the end group on one line while the pane holds them (the State choice beside the search wherever both fit), and the end group at the end of the line
-//   filters     ListFilterBar/Inspector: open, the toolbar is one line with a search of one width whatever is ticked, at every width from 320 to 900, and never shows "+n" alone; closed, one filter is named at 320, and a focused chip that folds away leaves the focus on Filter
+//   filters     ListFilterBar/Inspector: open, the toolbar is one line with a search of one width whatever is ticked, at every width from 320 to 900, and never shows "+n" alone; closed, the count on Filter names what does not fit, and a focused chip that folds away leaves the focus on Filter
 //   applied     DataView/AppliedFilters: Enter on a focused Remove hands the focus to the next chip, then to the toolbar's search when none is left; Enter on Clear filters does the same; never the document, and with no toolbar to the region of the rows
 //   container   NavList, Meter and Timeline on the parts page: the now line and the grid lines reach the last row, a cadence reaches the end of its lane, stacked timelines share their lane edges, the tracks of meters on one scale end at one x
 //               and, for container views v2: the Timeline's caption on the line of its ticks and its windows on the line of the row (a capped window ends where its mark starts, centred on the line), LevelMeter's pips and caption, PathTree's rows
@@ -143,14 +143,7 @@ const THEME_CASES = [
 ];
 
 const failures = [];
-const report = {
-  glyphs: {},
-  themes: {},
-  counts: {},
-  keyboard: {},
-  a11y: {},
-  notes: [],
-};
+const report = { glyphs: {}, themes: {}, counts: {}, keyboard: {}, a11y: {}, notes: [] };
 const OFF =
   process.env.ASSERTION_OFF === undefined ? undefined : new RegExp(process.env.ASSERTION_OFF);
 const fail = (where, what) => {
@@ -1072,7 +1065,7 @@ async function lane(browser, url, where) {
   await context.close();
 }
 
-// ---- a tab strip that scrolls sideways is no taller than one whose tabs fit: nothing below it moves as the box narrows and widens ------------------
+// ---- a tab strip that folds its tabs away is no taller than one whose tabs fit: nothing below it moves as the box narrows and widens ------------------
 async function strip(browser, url, where) {
   const context = await browser.newContext({
     viewport: { width: 1440, height: 900 },
@@ -1089,11 +1082,12 @@ async function strip(browser, url, where) {
       const list = figure.querySelector('[role="tablist"]');
       const panel = figure.querySelector('[role="tabpanel"]');
       // The gallery lays an example out as it likes: here the panel follows the strip, in a box of the width asked for.
-      list.parentElement.style.display = 'block';
-      list.parentElement.style.width = `${boxWidth}px`;
+      const place = list.closest('[data-ov-part="tabs-box"]').parentElement;
+      place.style.display = 'block';
+      place.style.width = `${boxWidth}px`;
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       return {
-        overflows: list.scrollWidth > list.clientWidth,
+        overflows: figure.querySelector('[data-ov-tabs-more]') !== null,
         height: list.getBoundingClientRect().height,
         below: panel.getBoundingClientRect().top - list.getBoundingClientRect().top,
       };
@@ -1114,74 +1108,32 @@ async function strip(browser, url, where) {
   }
   report.notes.push(`${where} tab strip: ${seen.map((entry) => entry.height).join(', ')} px high`);
 
-  // With no bar: the side with more fades, a plain wheel moves the strip, and pressing the face at the edge walks to the last one.
-  const list = page.locator('[data-example="Tabs/WithPanel"] [role="tablist"]');
+  // The narrow strip shows whole faces only, the chosen one among them, and its menu says how many are away and chooses them.
+  const example = page.locator('[data-example="Tabs/WithPanel"]');
   const read = () =>
-    list.evaluate((element) => {
-      const box = element.getBoundingClientRect();
-      const faces = [...element.querySelectorAll('[role="tab"]')].map((face) => ({
-        left: face.getBoundingClientRect().left - box.left,
-        right: face.getBoundingClientRect().right - box.left,
-      }));
+    example.evaluate((figure) => {
+      const box = figure.querySelector('[data-ov-part="tabs-box"]').getBoundingClientRect();
+      const faces = [...figure.querySelectorAll('[role="tab"]')];
+      const seenFaces = faces.filter((face) => !face.hasAttribute('data-ov-folded'));
       return {
-        at: element.scrollLeft,
-        width: element.clientWidth,
-        faces,
-        more: element.getAttribute('data-ov-more'),
-        mask: getComputedStyle(element).maskImage,
+        away: faces.length - seenFaces.length,
+        says: figure.querySelector('[data-ov-tabs-more]')?.textContent.trim() ?? '',
+        cut: seenFaces.some((face) => {
+          const at = face.getBoundingClientRect();
+          return at.left < box.left - 1 || at.right > box.right + 1;
+        }),
+        chosen: seenFaces.some((face) => face.getAttribute('aria-selected') === 'true'),
       };
     });
-  await list.evaluate((element) => {
-    element.parentElement.style.width = '900px';
-  });
-  await page
-    .waitForFunction(
-      () =>
-        !document
-          .querySelector('[data-example="Tabs/WithPanel"] [role="tablist"]')
-          .hasAttribute('data-ov-more'),
-      undefined,
-      { timeout: 2000 },
-    )
-    .catch(() => fail(named, 'a strip that holds its tabs says it has more'));
-  await list.evaluate((element) => {
-    element.parentElement.style.width = '200px';
-  });
-  // The browser tells the strip of its new width, and of a wheel, when it gets to it: each step waits for the strip, and the check after it says what did not come.
-  const strip = await list.elementHandle();
-  const reached = (there, at) =>
-    page.waitForFunction(there, [strip, at], { timeout: 2000 }).catch(() => {});
-  await reached(([element]) => element.getAttribute('data-ov-more') === 'end');
-  let now = await read();
-  if (now.more !== 'end' || now.mask === 'none')
-    fail(named, `a strip with more after it says ${now.more}, mask ${now.mask}`);
-  for (let presses = 0; presses < 12 && now.faces.at(-1).right > now.width + 1; presses += 1) {
-    const cut = now.faces.find((face) => face.right > now.width + 1);
-    await list.click({
-      position: { x: Math.max(1, Math.min(cut.left + 4, now.width - 2)), y: 20 },
-    });
-    await reached(([element, at]) => element.scrollLeft > at, now.at);
-    const then = await read();
-    if (then.at <= now.at) {
-      fail(
-        named,
-        `pressing the face at the edge stopped at ${now.at} px, with faces still out of sight`,
-      );
-      break;
-    }
-    now = then;
-  }
-  if (now.faces.at(-1).right > now.width + 1)
-    fail(named, 'pressing the faces at the edge did not reach the last one');
-  // The mark follows the scroll a frame later.
-  await reached(([element]) => element.getAttribute('data-ov-more') === 'start');
-  now = await read();
-  if (now.more !== 'start') fail(named, `at the end the strip says ${now.more}, not start`);
-  await list.hover({ position: { x: 100, y: 20 } });
-  await page.mouse.wheel(0, -2000);
-  await reached(([element]) => element.scrollLeft === 0);
-  if ((await read()).at !== 0)
-    fail(named, 'a plain wheel did not move the strip back to its start');
+  const holds = async (when) => {
+    const now = await read();
+    if (now.away < 1 || now.says !== `+${now.away}` || now.cut || !now.chosen)
+      fail(named, `${when}: ${JSON.stringify(now)}`);
+  };
+  await holds('narrow');
+  await example.locator('[data-ov-tabs-more]').click();
+  await page.locator('[role="menu"] [role^="menuitem"]').last().click();
+  await holds('after a tab was chosen in the menu');
   await context.close();
 
   // A strip that opens on a face out of sight shows it.
@@ -1194,7 +1146,7 @@ async function strip(browser, url, where) {
     const narrow = () => {
       const style = document.createElement('style');
       style.textContent =
-        '[data-example="Tabs/SelectedMiddleTab"] [role="tablist"] { width: 150px !important; }';
+        '[data-example="Tabs/SelectedMiddleTab"] [data-ov-part="tabs-box"] { width: 150px !important; }';
       document.documentElement.append(style);
     };
     if (document.documentElement) narrow();
@@ -1210,14 +1162,13 @@ async function strip(browser, url, where) {
   );
   await awaitFonts(narrow);
   const shown = await narrow
-    .locator('[data-example="Tabs/SelectedMiddleTab"] [role="tablist"]')
+    .locator('[data-example="Tabs/SelectedMiddleTab"] [data-ov-part="tabs-box"]')
     .evaluate((element) => {
       const box = element.getBoundingClientRect();
       const face = element.querySelector('[aria-selected="true"]').getBoundingClientRect();
       return {
         inside: face.left >= box.left - 1 && face.right <= box.right + 1,
         width: box.width,
-        at: element.scrollLeft,
         left: face.left - box.left,
         face: face.width,
       };
@@ -1225,7 +1176,7 @@ async function strip(browser, url, where) {
   if (shown.width > 151 || !shown.inside)
     fail(
       named,
-      `a strip ${shown.width} px wide opens with its selected face out of sight: scrolled ${shown.at}, the face ${shown.face} px wide at ${shown.left}`,
+      `a strip ${shown.width} px wide opens with its selected face out of sight: the face ${shown.face} px wide at ${shown.left}`,
     );
   await opened.close();
 }
@@ -3792,7 +3743,8 @@ async function dockedFilters(browser, url, where) {
     element.style.width = '';
   });
   await example.getByRole('button', { name: 'Close filter fields' }).click();
-  if ((await drawn(320)).chips < 1) fail(named, 'inspector closed, 320 wide: no filter is named');
+  if ((await drawn(320)).more)
+    fail(named, 'inspector closed, 320 wide: a "+n" where the count on Filter says it');
   // A focused chip that a narrower bar folds away leaves the focus on Filter.
   if ((await drawn(900)).chips < 2)
     fail(

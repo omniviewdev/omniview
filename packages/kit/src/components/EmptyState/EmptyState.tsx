@@ -11,7 +11,7 @@ export type EmptyStateProps = {
   readonly title: string;
   /** Say what appears here and how it gets here. Optional: a state that is an icon, a title and an action says no more on the page, and what is left to say is the caller's tip or its details popover. */
   readonly hint?: string | undefined;
-  /** Use a bare glyph and body text instead of the standard icon box and caption. */
+  /** Set the hint in body text instead of a caption. */
   readonly compact?: boolean | undefined;
   /** What fills the surface is under way: the glyph of progress stands in the place of `icon`. */
   readonly busy?: boolean | undefined;

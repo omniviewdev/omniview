@@ -112,7 +112,7 @@ describe('the Coverage tab', () => {
     expect(screen.getByRole('tab', { name: /^Sources/ }).textContent).toBe('Sources 1');
     const tabs = screen.getByRole('tablist', { name: 'Data sources' });
     const layout = screen.getByRole('radiogroup', { name: 'Layout of Data sources' });
-    expect(tabs.parentElement?.contains(layout)).toBe(true);
+    expect(tabs.closest('[data-ov-part="tabs-box"]')?.parentElement?.contains(layout)).toBe(true);
     await toCoverage();
     expect(screen.queryByRole('radiogroup', { name: 'Layout of Data sources' })).toBeNull();
     expect(said()).toEqual(['Metrics for East: Main', 'Metrics for West: Nothing yet']);

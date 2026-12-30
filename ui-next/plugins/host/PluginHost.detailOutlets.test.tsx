@@ -902,10 +902,9 @@ it('puts only the first section after owner sections and says that a repeated ou
 
 it('marks each place a detail page places, for the overlay of the places plugins extend: the strip, the Overview and the header menu\u2019s trigger', async () => {
   await mount(view('first', scope, true));
-  expect(screen.getByRole('tablist', { name: 'Item sections' })).toHaveAttribute(
-    'data-extension-slot',
-    'owner/panels',
-  );
+  expect(
+    screen.getByRole('tablist', { name: 'Item sections' }).closest('[data-extension-slot]'),
+  ).toHaveAttribute('data-extension-slot', 'owner/panels');
   expect(screen.getByRole('tabpanel', { name: 'Overview' })).toHaveAttribute(
     'data-extension-slot',
     'owner/facts',

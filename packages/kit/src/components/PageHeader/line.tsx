@@ -14,6 +14,7 @@ import {
 import { createPortal } from 'react-dom';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { addListener } from '../../shared/listen';
+import { useMeasure } from '../../shared/useMeasure';
 import { Icon } from '../Icon';
 import { IconButton } from '../IconButton';
 import { menuTrigger, useMenu } from '../Menu';
@@ -206,23 +207,15 @@ export function useLinePlace(level: number): LinePlace | undefined {
   return useMemo(() => (lined && !late ? { seats } : undefined), [lined, late, seats]);
 }
 
-const WIDE = '(width >= 1100px)';
-const query = (): MediaQueryList | undefined =>
-  typeof matchMedia === 'undefined' ? undefined : matchMedia(WIDE);
+/** The room that the facts ask for in the line, in px. With less they are under it. */
+const FACTS_ROOM = 200;
+const NO_ROOM = 1;
 
-/** Whether the window has room for the facts in the line. */
-const useWide = (): boolean =>
-  useSyncExternalStore(
-    useCallback((again: () => void) => {
-      const media = query();
-      media?.addEventListener('change', again);
-      return () => {
-        media?.removeEventListener('change', again);
-      };
-    }, []),
-    () => query()?.matches === true,
-    () => false,
-  );
+/** What the line leaves the facts: their place takes the rest of it, whatever they say, so where they stand does not change what is read. */
+const roomOf = (element: Element): number =>
+  element.getClientRects().length === 0
+    ? 0
+    : Math.max(NO_ROOM, element.getBoundingClientRect().width);
 
 /** The end of a name that stays when the name is cut: two names are often the same but for their end. */
 const TAIL = 8;
@@ -354,7 +347,13 @@ export function HeaderLine({
   end: commands,
   outcome,
 }: HeaderLineProps) {
-  const wide = useWide();
+  const own = useRef<HTMLDivElement>(null);
+  const seated = useRef<Element | null>(null);
+  // The place of a frame's seat is known once the frame is drawn, which is after this header.
+  useLayoutEffect(() => {
+    seated.current = seats === null ? own.current : seats.at.facts.parentElement;
+  });
+  const room = useMeasure(seated, roomOf, FACTS_ROOM);
   const named = seats === null || seats.named;
   const end = (
     <>
@@ -375,7 +374,9 @@ export function HeaderLine({
         <StatusMark role={state.role} />
       </span>
     );
-  const inLine = named && wide;
+  const inLine = named && room >= FACTS_ROOM;
+  // A place that is empty is none and takes no room: one whose facts are under the line says that it is still measured.
+  const waits = facts === null ? null : <span hidden />;
   const words = [subtitle, note].filter((text) => text !== undefined && text.trim() !== '');
   const about = named ? null : (
     <>
@@ -414,7 +415,9 @@ export function HeaderLine({
       <header {...dataAttributes(attributes)} className={styles.own} data-ov-line="own">
         <div className={styles.line} data-ov-part="page-line">
           <div className={styles.start}>{start}</div>
-          <div className={styles.facts}>{inLine ? facts : null}</div>
+          <div ref={own} className={styles.facts}>
+            {inLine ? facts : waits}
+          </div>
           <div className={styles.end}>{end}</div>
         </div>
         {lead}
@@ -426,7 +429,7 @@ export function HeaderLine({
     <div {...dataAttributes(attributes)} className={styles.away} data-ov-line="">
       {named ? null : heading}
       {createPortal(start, seats.at.start)}
-      {createPortal(inLine ? facts : null, seats.at.facts)}
+      {createPortal(inLine ? facts : waits, seats.at.facts)}
       {createPortal(end, seats.at.end)}
       {createPortal(lead, seats.at.lead)}
     </div>

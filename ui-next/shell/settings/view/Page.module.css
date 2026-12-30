@@ -150,37 +150,18 @@
     min-inline-size: 0;
   }
 
-  /* The commands of a group stand in the column of its rows' controls. */
+  /* The commands of a group stand where the controls of its rows do. */
   .action {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
     gap: var(--ov-spacing-8);
     padding-block: var(--ov-spacing-8);
-  }
-
-  .action::before {
-    flex: 0 1 var(--ov-settings-label-col);
-    content: '';
   }
 
   .action > [role='alert'] {
     color: var(--ov-error-fg);
     font-size: var(--ov-fs-12);
-  }
-
-  /* Below a two-column field's usable width, keep its label, control and reset in the pane. */
-  @container settings-content (max-width: 460px) {
-    .rows [data-ov-part='control'] {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      align-items: start;
-      margin-inline-start: 0;
-    }
-
-    .rows [data-ov-part='control'] > :first-child {
-      min-inline-size: 0;
-      max-inline-size: 100%;
-      justify-self: start;
-    }
   }
 }

@@ -5,9 +5,11 @@
     min-height: 0;
     /* The page's inset is the frame's: this is only the room a focus ring needs inside the clip. */
     padding: var(--ov-spacing-4);
-    /* The scrollbar is always on, as the page frame's is, so that what comes later moves nothing sideways. */
-    overflow-x: auto;
-    overflow-y: scroll;
+    /* stylelint-disable-next-line ov/page-layout -- the ring's room is outside the content, which starts where that of every page does */
+    margin: calc(-1 * var(--ov-spacing-4));
+    /* As the page frame's: what comes later moves nothing sideways. */
+    overflow: auto;
+    scrollbar-gutter: stable;
   }
 
   .grid {
@@ -157,14 +159,13 @@
     position: relative;
   }
 
-  /* A size container, so that the switch goes to glyphs where the row is narrow. */
+  /* A size container, so that the switch goes to glyphs where the row is narrow. In the page's line it takes the room between the name and the commands. */
   .tabRow {
     display: flex;
+    flex: 1 1 auto;
     align-items: center;
     gap: var(--ov-spacing-8);
     min-width: 0;
-    padding-inline: var(--ov-spacing-12);
-    border-block-end: 1px solid var(--ov-border-subtle);
     container-type: inline-size;
   }
 

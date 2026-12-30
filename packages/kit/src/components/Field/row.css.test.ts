@@ -7,18 +7,15 @@ const css = await readFile(path.join(import.meta.dirname, 'Field.module.css'), '
 const rule = (selector: string) => declarationsOf(css, selector);
 const ROW = ".root[data-ov-layout='row']";
 
-// The row layout (design 16 S126, S127): the mock's `.setting-row--setting` (base.css 1527 to 1541) with the settings page's own overrides (the 20 px gutter,
-// the glyph of the lane hung in it, the slot of 24 px, the title of a row that cannot change: shell-page-settings.css 35 to 42). The old two layouts are
-// judged by Field.test.tsx; these are the rules that are the row's alone.
+// The row layout: a row of a form, its words at the start and its control at the end. The other layouts are judged by Field.test.tsx.
 describe('the stylesheet of the row layout', () => {
-  it('leaves a gutter of 20 px at the start, in which the glyph of the lane hangs, so that every message starts where the title starts', () => {
-    expect(rule(ROW)['padding-inline-start']).toBe('var(--ov-spacing-20)');
-    expect(rule(`${ROW} .lane`).position).toBe('relative');
-    const glyph = rule(`${ROW} .lane > svg`);
-    expect(glyph.position).toBe('absolute');
-    expect(glyph['inset-inline-start']).toBe('calc(-1 * var(--ov-spacing-20))');
-    expect(glyph['inset-block-start']).toBe('0');
+  it('is as high as its control needs, starts where its place starts, and puts the control under the words where both have no room', () => {
+    const root = rule(ROW);
+    expect(root['padding-inline-start']).toBeUndefined();
+    expect(root['min-height']).toBe('var(--ov-height-40)');
+    expect(root['flex-wrap']).toBe('wrap');
   });
+
   it('is as wide as its place and as tall as its content, whatever the container does with a flex item: it never grows, so a list that is taller than its rows stretches none', () => {
     const root = rule(ROW);
     expect(root.flex).toBe('0 0 auto');

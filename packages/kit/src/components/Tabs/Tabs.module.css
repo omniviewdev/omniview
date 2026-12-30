@@ -1,47 +1,33 @@
 @layer ov.components {
-  /* A row of faces 4 px apart, 6 px of air above and below, 40 px at least. It never wraps; when the
-     tabs do not fit it scrolls sideways. Whole faces of a narrow window are the scroller's to show, so the focus ring sits inside them. */
-  .root {
+  /* The strip and, after it, the button of the tabs that do not fit. As wide as all of its tabs wherever there is room, whatever is folded, and never narrower than the selected tab with that button: `Tabs.tsx` reads both. */
+  .box {
     display: flex;
+    flex: 0 1 auto;
     box-sizing: border-box;
     align-items: center;
     gap: var(--ov-spacing-4);
-    min-width: 0;
-    max-width: 100%;
+    inline-size: var(--_whole, auto);
+    min-inline-size: var(--_least, 0);
+    max-inline-size: 100%;
+  }
+
+  /* A row of faces 4 px apart, 6 px of air above and below, 40 px at least. It never wraps. */
+  .root {
+    display: flex;
+    flex: none;
+    box-sizing: border-box;
+    align-items: center;
+    gap: var(--ov-spacing-4);
     min-height: var(--ov-height-40);
     margin: 0;
     padding: var(--ov-spacing-6) 0;
-    overflow-x: auto;
-    overflow-y: hidden;
-    /* A face that comes into view stands clear of the fade, with the next one showing beside it (`EDGE` in Tabs.tsx). */
-    scroll-padding: var(--ov-spacing-6) 40px;
     color: var(--ov-fg);
-    /* A bar under the strip would take height from it, and move what is below when the tabs stop fitting. */
-    scrollbar-width: none;
   }
 
-  .root::-webkit-scrollbar {
-    display: none;
-  }
-
-  /* With no bar, the side that has more faces fades. Tabs.tsx says which from the scroll position; a strip that holds its tabs fades nowhere. Only the alpha of
-     the mask's colours is read. */
-  .root[data-ov-more='end'] {
-    mask-image: linear-gradient(to right, var(--ov-fg) calc(100% - 32px), transparent);
-  }
-
-  .root[data-ov-more='start'] {
-    mask-image: linear-gradient(to right, transparent, var(--ov-fg) 32px);
-  }
-
-  .root[data-ov-more='both'] {
-    mask-image: linear-gradient(
-      to right,
-      transparent,
-      var(--ov-fg) 32px,
-      var(--ov-fg) calc(100% - 32px),
-      transparent
-    );
+  /* A tab that does not fit is in the menu. Its face stays drawn out of the flow, so that its width is known. */
+  .tab[data-ov-folded] {
+    position: absolute;
+    visibility: hidden;
   }
 
   /* A face: the control height, a 1 px transparent edge, the control radius, 13/16 type on one line. The
@@ -78,7 +64,7 @@
 
   /* The plain strip's selection is the underline of an editor's tool tabs: no fill and no edge, muted text on the others, and a 2 px accent bar across the face's width on the
      strip's bottom edge. */
-  .root:not([data-ov-variant='segmented']) > .tab {
+  .root:not([data-ov-variant='segmented']) > .tab:not([data-ov-folded]) {
     position: relative;
   }
 
@@ -105,8 +91,15 @@
     outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
-  /* The segmented strip: the faces in one well, as a segmented control draws its own, of the control height outside. The thumb is the raised fill under the chosen face, 2 px inside the well. It is as wide as its faces, and
-     still scrolls sideways in a box narrower than that. */
+  /* The button of the tabs that are folded: a face beside the strip. */
+  .more {
+    flex: none;
+    padding-inline: var(--ov-spacing-8);
+    color: var(--ov-fg-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The segmented strip: the faces in one well, as a segmented control draws its own, of the control height outside. The thumb is the raised fill under the chosen face, 2 px inside the well. It is as wide as its faces. */
   .root[data-ov-variant='segmented'] {
     position: relative;
     display: inline-flex;
@@ -117,12 +110,14 @@
     border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-fill-quiet);
-    scroll-padding: 0;
   }
 
   /* A face fills the well. It is positioned so that it paints over the thumb, which comes first. */
-  [data-ov-variant='segmented'] > .tab {
+  [data-ov-variant='segmented'] > .tab:not([data-ov-folded]) {
     position: relative;
+  }
+
+  [data-ov-variant='segmented'] > .tab {
     min-height: 0;
     padding: 0 var(--ov-spacing-8);
     border-radius: var(--ov-radius-small);

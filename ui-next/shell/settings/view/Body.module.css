@@ -31,7 +31,6 @@
   .content {
     grid-column: 4;
     border-radius: var(--ov-radius-sheet);
-    /* Flex stretches the page to the space left after WebKit adds the vertical scrollbar. */
     display: flex;
     flex-direction: column;
     container: settings-content / inline-size;
@@ -39,6 +38,7 @@
     min-inline-size: 0;
     overflow-x: hidden;
     overflow-y: auto;
+    scrollbar-gutter: stable;
     overscroll-behavior: contain;
   }
 

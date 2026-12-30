@@ -27,13 +27,14 @@ const command = (id: string, label: string, rest: Record<string, unknown> = {}) 
   ...rest,
 });
 
-/** The width of the window, which decides where the facts stand. */
-function widen(wide: boolean) {
-  vi.stubGlobal('matchMedia', () => ({
-    matches: wide,
-    addEventListener: noop,
-    removeEventListener: noop,
-  }));
+/** What the line leaves the facts, in px. */
+function leaves(room: number) {
+  vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([
+    new DOMRect(),
+  ] as unknown as DOMRectList);
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    return new DOMRect(0, 0, this.getAttribute('data-ov-line-seat') === 'facts' ? room : 0, 20);
+  });
 }
 
 const dialogs = HTMLDialogElement.prototype as { showModal?: () => void };
@@ -329,13 +330,14 @@ describe.each(FRAMES)('the header of a page in %s', (_name, page, title) => {
 });
 
 describe('the seats of a frame', () => {
-  it('have the facts in the line of a wide window, and under it in a narrow one', () => {
-    widen(true);
+  it('have the facts in the line where it has room for them, and under it where the name and the tabs take it', () => {
+    leaves(300);
     const facts = { facts: [{ text: 'i-0204' }] };
     const { unmount } = render(under(object(facts)));
     expect(part('page-line').contains(screen.getByText('i-0204'))).toBe(true);
     unmount();
-    widen(false);
+    vi.restoreAllMocks();
+    leaves(0);
     render(under(object(facts)));
     expect(part('page-line').contains(screen.getByText('i-0204'))).toBe(false);
     expect(part('lead').contains(screen.getByText('i-0204'))).toBe(true);

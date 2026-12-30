@@ -28,8 +28,14 @@
 
   /* An area paints the ground and the text that the theme gives it; a list has none of its own. */
   [data-ov-area]:not([data-ov-area='list']) {
+    --_ov-link-underline: underline;
+
     color: var(--ov-fg);
     background-color: var(--ov-fill);
+  }
+
+  [data-ov-area='list'] {
+    --_ov-link-underline: none;
   }
 
   /* In high contrast an area has an edge. It lies outside, so that nothing in it moves. */
