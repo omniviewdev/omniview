@@ -192,7 +192,12 @@ function fitColumns<TRow>(
           return column.text?.(item.original) ?? '';
         }
 
-        const key = column.sortKey?.(item.original);
+        if (column.sortKey === undefined) {
+          return '';
+        }
+
+        // The row's own copy of the key: a new order of the same rows is measured again, and must not read every key again.
+        const key = item.getValue ? item.getValue(column.id) : column.sortKey(item.original);
         return typeof key === 'string' ? key : '';
       },
       tail:
