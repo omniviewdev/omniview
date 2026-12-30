@@ -10,7 +10,7 @@ import {
   Status,
   Text,
 } from '@omniviewdev/kit';
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { clip } from '../../../shell';
 import { FOLDER_TONES } from '../home/homeRows';
 import type { HomeConnectionRow, HomeFolder } from '../home/Home';
@@ -33,6 +33,9 @@ type Line = {
   /** What tells it from another of its name. */
   readonly beside?: string | undefined;
 };
+
+/** After so long a change is said to be under way. */
+const LONG_MS = 500;
 
 export type FolderPanelProps = {
   readonly connections: readonly HomeConnectionRow[];
@@ -71,6 +74,22 @@ export function FolderPanel({
     onClose,
   });
   const list = useRef<HTMLDivElement>(null);
+  /** The line that was pressed, and whether its change takes long. */
+  const [pressed, setPressed] = useState<string>();
+  const [isLong, setIsLong] = useState(false);
+  useEffect(() => {
+    if (!busy) {
+      return undefined;
+    }
+
+    const timer = setTimeout(() => {
+      setIsLong(true);
+    }, LONG_MS);
+    return () => {
+      clearTimeout(timer);
+      setIsLong(false);
+    };
+  }, [busy]);
 
   const name = query.trim();
   const lines: Line[] = folders
@@ -115,6 +134,7 @@ export function FolderPanel({
     }
 
     const { folder } = line;
+    setPressed(line.id);
     void save(async () =>
       folder === undefined ? actions.create(name, connections, from) : put(folder),
     );
@@ -135,6 +155,7 @@ export function FolderPanel({
     }
   };
 
+  const underWay = `${from === undefined ? 'Adding' : 'Moving'} ${only === undefined ? `${count.toLocaleString('en-US')} connections` : clip(only.name, NAME)}…`;
   const taken: FolderNamed | undefined =
     answer?.kind === 'taken'
       ? { key: answer.folder, name: folders.find(({ key }) => key === answer.folder)?.name ?? name }
@@ -194,6 +215,7 @@ export function FolderPanel({
               actions={
                 <Button
                   size="compact"
+                  busy={busy}
                   onClick={() => {
                     void save(async () => put(taken));
                   }}
@@ -212,41 +234,45 @@ export function FolderPanel({
           ) : (
             <div ref={list} className={styles.list}>
               <RovingGroup label="Folders" kind="column" gap={2}>
-                {lines.map((line) => (
-                  <button
-                    key={line.id}
-                    type="button"
-                    className={styles.line}
-                    aria-disabled={line.why !== undefined || fixed ? 'true' : undefined}
-                    data-marked={line === marked ? '' : undefined}
-                    onClick={() => {
-                      take(line);
-                    }}
-                  >
-                    <PluginIcon
-                      fallback={line.folder?.icon ?? 'plus'}
-                      tone={
-                        line.folder?.colour === undefined
-                          ? 'neutral'
-                          : FOLDER_TONES[line.folder.colour]
-                      }
-                      size={16}
-                    />
-                    <span className={styles.name} data-ov-clip="">
-                      <Text tone={line.why === undefined ? undefined : 'muted'}>{line.name}</Text>
-                    </span>
-                    {line.why === undefined && line.beside === undefined ? null : (
-                      <>
-                        {' '}
-                        <span className={styles.why} data-ov-clip="">
-                          <Text variant="caption" tone="muted">
-                            {line.why ?? line.beside}
-                          </Text>
-                        </span>
-                      </>
-                    )}
-                  </button>
-                ))}
+                {lines.map((line) => {
+                  const beside =
+                    isLong && line.id === pressed ? underWay : (line.why ?? line.beside);
+                  return (
+                    <button
+                      key={line.id}
+                      type="button"
+                      className={styles.line}
+                      aria-disabled={line.why !== undefined || fixed ? 'true' : undefined}
+                      data-marked={line === marked ? '' : undefined}
+                      onClick={() => {
+                        take(line);
+                      }}
+                    >
+                      <PluginIcon
+                        fallback={line.folder?.icon ?? 'plus'}
+                        tone={
+                          line.folder?.colour === undefined
+                            ? 'neutral'
+                            : FOLDER_TONES[line.folder.colour]
+                        }
+                        size={16}
+                      />
+                      <span className={styles.name} data-ov-clip="">
+                        <Text tone={line.why === undefined ? undefined : 'muted'}>{line.name}</Text>
+                      </span>
+                      {beside === undefined ? null : (
+                        <>
+                          {' '}
+                          <span className={styles.why} data-ov-clip="">
+                            <Text variant="caption" tone="muted">
+                              {beside}
+                            </Text>
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  );
+                })}
               </RovingGroup>
             </div>
           )}

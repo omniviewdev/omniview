@@ -1,5 +1,5 @@
 import { Button, Popover, SectionCard, Stack } from '@omniviewdev/kit';
-import { useLayoutEffect, useState, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { PlacementBoundary } from '../../../page/PlacementBoundary';
 
 // The parts of Home beside its list. A part has data of its own and fails by itself. It stands in the column beside the list where the page has room for both, and else is a button above the list that opens the same part.
@@ -34,26 +34,45 @@ function leastOf(scale: number): readonly number[] {
   return [whole + 112 + 128, whole + 112, whole, needs(scale) - 50];
 }
 
-/** What the page has room for: the parts in a column, and how many columns the list does without. */
+/** What the lane above the list needs for a button of each part that there can be, and for what needs the person and one button for the others: the field at its least, the grouping, the menu and the gaps are in both. */
+const EACH = 24 + 432 + 450;
+const TWO = 24 + 432 + 170;
+/** So much more has the field where there is room. */
+const FIELD = 100;
+
+/** What the page has room for: the parts in a column, how many columns leave the list, and which parts have a button of their own: each, what needs the person (`first`), or none. `snug`: the field is at its least. */
 type Room = {
   readonly wide: boolean;
   readonly gone: number;
   /** The text size, 1 for 100 %. */
   readonly scale: number;
+  readonly own: 'each' | 'first' | 'none';
+  readonly snug: boolean;
 };
 
 function roomIn(width: number): Room {
   const scale = Number(document.documentElement.getAttribute('data-ov-text-size') ?? 100) / 100;
   const wide = width >= LIST + COLUMN;
   const list = wide ? width - COLUMN : width;
-  return { wide, gone: leastOf(scale).filter((least) => list < least).length, scale };
+  const own = width >= EACH ? 'each' : width >= TWO ? 'first' : 'none';
+  return {
+    wide,
+    gone: leastOf(scale).filter((least) => list < least).length,
+    scale,
+    own,
+    snug: !wide && width < FIELD + (own === 'each' ? EACH : TWO),
+  };
 }
 
-const ALL: Room = { wide: true, gone: 0, scale: 1 };
+const ALL: Room = { wide: true, gone: 0, scale: 1, own: 'each', snug: false };
 
 /** The room of the page. It is drawn again only for another form, and one that is not laid out has room for all. */
-export function useRoom(page: RefObject<HTMLElement | null>): Room {
+export function useRoom(page: RefObject<HTMLElement | null>, onHidden: () => void): Room {
   const [room, setRoom] = useState(ALL);
+  const hidden = useRef(onHidden);
+  useLayoutEffect(() => {
+    hidden.current = onHidden;
+  });
   useLayoutEffect(() => {
     const element = page.current!;
     let drawn = ALL;
@@ -61,9 +80,14 @@ export function useRoom(page: RefObject<HTMLElement | null>): Room {
       const { clientWidth } = element;
       const next = roomIn(clientWidth);
       // A page that is hidden for now comes back as it was.
-      if (
-        clientWidth > 0 &&
-        (drawn.wide !== next.wide || drawn.gone !== next.gone || drawn.scale !== next.scale)
+      if (clientWidth === 0) {
+        hidden.current();
+      } else if (
+        drawn.wide !== next.wide ||
+        drawn.gone !== next.gone ||
+        drawn.scale !== next.scale ||
+        drawn.own !== next.own ||
+        drawn.snug !== next.snug
       ) {
         drawn = next;
         setRoom(next);
@@ -113,26 +137,66 @@ function Guarded({ part: { title, id, body } }: { readonly part: HomePart }) {
 export const PartsColumn = ({ parts }: { readonly parts: readonly HomePart[] }): ReactNode =>
   parts.map((part) => <Guarded key={part.id} part={part} />);
 
-/** The parts as buttons. One that comes late stands after those that are there. */
-export function PartButtons({ parts }: { readonly parts: readonly HomePart[] }) {
-  return parts.map((part) => (
-    <Popover
-      key={part.id}
-      label={part.title}
-      face={[part.face ?? part.title, part.count].filter((word) => word !== undefined).join(' ')}
-      data-home-part="part"
-    >
-      <Guarded part={part} />
-    </Popover>
-  ));
+/** What needs the person. It stands first, and is the last to lose a button of its own. */
+export const NEEDS_YOU = 'host/needs-you';
+
+/** The parts as buttons, those without one of their own behind one that says how much needs the person. */
+export function PartButtons({
+  parts,
+  own,
+}: {
+  readonly parts: readonly HomePart[];
+  readonly own: Room['own'];
+}) {
+  const alone =
+    own === 'each' ? parts : own === 'first' && parts[0]?.id === NEEDS_YOU ? [parts[0]] : [];
+  const others = parts.filter((part) => !alone.includes(part));
+  const count = others.find(({ id }) => id === NEEDS_YOU)?.count;
+  return (
+    <>
+      {alone.map((part) => (
+        <Popover
+          key={part.id}
+          label={part.title}
+          face={[part.face ?? part.title, part.count]
+            .filter((word) => word !== undefined)
+            .join(' ')}
+          data-home-part="part"
+        >
+          <div data-home-part="opened">
+            <Guarded part={part} />
+          </div>
+        </Popover>
+      ))}
+      {others.length === 0 ? null : (
+        <Popover
+          key="more"
+          label="More"
+          description={count === undefined ? undefined : `${String(count)} need you`}
+          face={count === undefined ? 'More' : `More ${String(count)}`}
+          data-home-part="part"
+        >
+          <div data-home-part="opened">
+            <Stack gap={12}>
+              <PartsColumn parts={others} />
+            </Stack>
+          </div>
+        </Popover>
+      )}
+    </>
+  );
 }
 
-/** The parts in the order in which they came: one that comes, or comes back, goes last, and none that stands moves. */
-export function useStanding(parts: readonly HomePart[]): readonly HomePart[] {
+/** The parts in the order in which they came: one that comes, or comes back, goes last, and none that stands moves. What needs the person goes first as soon as the pointer is not where something would leave from under it. */
+export function useStanding(parts: readonly HomePart[], isPointed: boolean): readonly HomePart[] {
   const [order, setOrder] = useState<readonly string[]>([]);
   const there = new Map(parts.map((part) => [part.id, part]));
   const kept = order.filter((id) => there.has(id));
-  const next = [...kept, ...[...there.keys()].filter((id) => !kept.includes(id))];
+  const came = [...kept, ...[...there.keys()].filter((id) => !kept.includes(id))];
+  const next =
+    isPointed || !there.has(NEEDS_YOU)
+      ? came
+      : [NEEDS_YOU, ...came.filter((id) => id !== NEEDS_YOU)];
   if (next.length !== order.length || next.some((id, at) => id !== order[at])) {
     setOrder(next);
   }

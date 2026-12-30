@@ -24,14 +24,18 @@ import {
   appHeading,
   folderHeading,
   homeEntriesOf,
+  homeIdOf,
   homeModelOf,
   rowKeeper,
   withFolds,
 } from './homeModel';
 import { headingsIn, rowOfMenu, tableRowsOf } from './homeRows';
+import { endOf, needsOf, stillThere, waitingRuns, type Need } from './needs';
+import { putAway } from './putAway';
 import type { HomePart } from './parts';
 import { chosenWords, useSelected } from './selection';
 import { useLook } from './useLook';
+import { useLongWork } from './useLongWork';
 import type HomeLeftOpen from '../leftopen/HomeLeftOpen';
 import type HomeResolved from '../problems/HomeResolved';
 import type { resolvedOf } from '../problems/resolved';
@@ -40,8 +44,11 @@ import type { FolderWork } from '../organization/FolderPlace';
 import { staysWords } from '../organization/folders';
 import type { OrganizationState } from '../../../shell/organization/types';
 import { useReadAgain } from './readAgain';
+import { OPERATIONS_PAGE } from '../../../shell/activity/page/route';
+import { pluginTarget } from '../../../shell/settings/model/target';
 import { usePageMemory } from '../../../shell/pageMemory';
 import {
+  CREDENTIALS_PAGE,
   HOME_PAGE_ID,
   type HostPageDefinition,
   type HostPageProps,
@@ -63,6 +70,11 @@ const NO_CONNECTIONS = {
 /** What is drawn while the host is asked. */
 const NO_MODEL = homeModelOf([], NONE);
 
+/** Why a menu does not begin a second change. */
+const UNDER_WAY = 'Another change is under way';
+const countWords = (rows: readonly HomeConnectionRow[]): string =>
+  rows.length === 1 ? clip(rows[0].name, 40) : `${rows.length.toLocaleString('en-US')} connections`;
+const NO_NEEDS: readonly Need[] = [];
 const NO_ENTRIES: HomeProps['entries'] = [];
 
 const NOT_SAID: OrganizationState = { phase: 'unread' };
@@ -104,6 +116,11 @@ type HomeContentProps = {
   readonly memory?: PageMemory | undefined;
   /** Absent: the window has no list of problems. */
   readonly problems?: HomeProblems | undefined;
+  /** The window's runs, and the way to what one is about. Absent: the window has none. */
+  readonly runs?: Pick<NonNullable<HostPageProps['runs']>, 'model' | 'open'> | undefined;
+  /** Loads a plugin again that did not load. Absent: the window cannot. */
+  readonly onRetry?: HostPageProps['onRetry'] | undefined;
+  readonly openSettings?: HostPageProps['openSettings'];
 };
 
 /**
@@ -124,6 +141,9 @@ export function HomeContent({
   onBrowsePlugins,
   memory,
   problems,
+  runs,
+  onRetry,
+  openSettings,
 }: HomeContentProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
   const source = connections?.store ?? NO_CONNECTIONS;
@@ -219,6 +239,34 @@ export function HomeContent({
         ]
       : []),
   ];
+  const readRuns = useMemo(() => waitingRuns(runs?.model), [runs?.model]);
+  const waiting = useSyncExternalStore(runs?.model.subscribe ?? unsubscribed, readRuns);
+  const away = useSyncExternalStore(putAway.subscribe, putAway.getSnapshot);
+  const [needs, setNeeds] = useState<readonly Need[]>(NO_NEEDS);
+  const nowNeeds = useMemo(
+    () =>
+      asked
+        ? needs
+        : needsOf(
+            {
+              asks: model.asks,
+              entries,
+              connections: state.connections,
+              rows: model.rows,
+              runs: waiting,
+              canLoad: onRetry !== undefined,
+              canOpen: runs !== undefined,
+              canSet: openSettings !== undefined,
+              away,
+            },
+            needs,
+          ),
+    [asked, needs, model, entries, state, waiting, onRetry, runs, openSettings, away],
+  );
+  if (nowNeeds !== needs) {
+    setNeeds(nowNeeds);
+  }
+
   const [told, setTold] = useState<HomeAnnouncement | undefined>(undefined);
 
   const go = useCallback(
@@ -249,13 +297,58 @@ export function HomeContent({
   const retry = useCallback((): void => {
     void connections?.store.refresh();
   }, [connections]);
-  const confirm = useCallback(
-    (noted: number): void => {
-      // One that the host refuses leaves the question where it is.
-      organization?.confirm(noted).catch(() => undefined);
-    },
-    [organization],
-  );
+  const dismiss = ({ away: some }: Need): void => {
+    putAway.add(some ?? [], stillThere({ entries, ...state, runs: allRuns() }));
+  };
+  const allRuns = () => runs?.model.getSnapshot().rows ?? [];
+  const ended = (need: Need): string =>
+    endOf(need, {
+      entries,
+      rows: model.rows,
+      runs: allRuns(),
+      read: state.read,
+      isSaid: organized.phase === 'ready',
+    });
+
+  const solve = ({ act }: Need): void => {
+    switch (act.do) {
+      case 'answer':
+        void runs?.model.answer(act.run);
+        break;
+      case 'look':
+        runs?.open({ kind: 'host', page: OPERATIONS_PAGE, params: { id: act.run } }, undefined);
+        break;
+      case 'review':
+        go(act.plugin, act.key, 'smart');
+        break;
+      case 'start':
+        void connections?.store.startOver(act.plugin, act.key).then((outcome) => {
+          if (outcome.status === 'failed' && outcome.cancelled !== true) {
+            tell(
+              `${model.rows.get(homeIdOf(act.plugin, act.key))?.name ?? 'It'} failed again. ${outcome.reason}`,
+            );
+          }
+        });
+        break;
+      case 'app':
+        onOpenPlugin(act.plugin, undefined);
+        break;
+      case 'settings':
+        openSettings?.(pluginTarget(act.plugin));
+        break;
+      case 'credentials':
+        runs?.open({ kind: 'host', page: CREDENTIALS_PAGE }, undefined);
+        break;
+      case 'load':
+        onRetry?.(act.plugin);
+        break;
+      case 'confirm':
+        // One that the host refuses leaves the line where it is.
+        organization?.confirm(act.noted).catch(() => undefined);
+        break;
+    }
+  };
+
   const tell = useCallback((text: string): void => {
     setTold((before) => ({ serial: (before?.serial ?? 0) + 1, text }));
   }, []);
@@ -281,6 +374,7 @@ export function HomeContent({
     }
   };
 
+  const long = useLongWork(tell);
   const [selected, select, clear] = useSelected(memory);
   // One that is gone from Home is not ticked any more, and is again when it comes back.
   const chosen = useMemo(
@@ -299,6 +393,13 @@ export function HomeContent({
       from,
       unseen: connections.filter(({ id }) => !shown.current.has(id)).length,
     });
+  };
+  const takeOut = (folder: HomeFolder, some: readonly HomeConnectionRow[]): void => {
+    if (folders !== undefined) {
+      long.during(`Removing ${countWords(some)} from ${clip(folder.name, 40)}…`, async () =>
+        folders.remove(folder, some),
+      );
+    }
   };
   const chosenIds = useMemo(() => new Set(chosen.map(({ id }) => id)), [chosen]);
 
@@ -481,28 +582,33 @@ export function HomeContent({
     const on = mine.length === 0 || !mine.every(isStarred);
     return {
       label: on ? 'Add to favorites' : 'Remove from favorites',
-      why:
-        mine.length === 0
+      why: long.isBusy
+        ? UNDER_WAY
+        : mine.length === 0
           ? `${keepers} ${keep} own favorites. Open ${them} and mark them there.`
           : undefined,
       run: () => {
-        void cards
-          .favourites(
-            mine,
-            on,
-            theirs.length === 0
-              ? undefined
-              : `${String(theirs.length)} ${theirs.length === 1 ? 'is' : 'are'} left out: ${keepers} ${keep} own favorites.`,
-          )
-          .then((done) => {
-            if (done && rows.length === 1) {
-              tell(
-                on
-                  ? `Added ${rows[0].name} to favorites`
-                  : `Removed ${rows[0].name} from favorites`,
-              );
-            }
-          });
+        long.during(
+          `${on ? 'Adding' : 'Removing'} ${countWords(mine)} ${on ? 'to' : 'from'} favorites…`,
+          async () =>
+            cards
+              .favourites(
+                mine,
+                on,
+                theirs.length === 0
+                  ? undefined
+                  : `${String(theirs.length)} ${theirs.length === 1 ? 'is' : 'are'} left out: ${keepers} ${keep} own favorites.`,
+              )
+              .then((done) => {
+                if (done && rows.length === 1) {
+                  tell(
+                    on
+                      ? `Added ${rows[0].name} to favorites`
+                      : `Removed ${rows[0].name} from favorites`,
+                  );
+                }
+              }),
+        );
       },
     };
   };
@@ -548,8 +654,9 @@ export function HomeContent({
         kind: 'action',
         id: 'remove-from-folder',
         label: `Remove ${some}from ${clip(folder.name, 40)}`,
+        disabled: long.isBusy ? UNDER_WAY : false,
         onSelect: () => {
-          void folders.remove(folder, there);
+          takeOut(folder, there);
         },
       },
     ];
@@ -748,7 +855,11 @@ export function HomeContent({
               : 'ready'
       }
       unread={organization !== undefined && organized.phase === 'unread'}
-      onConfirm={confirm}
+      needs={nowNeeds}
+      onNeed={solve}
+      onDismiss={dismiss}
+      endOf={ended}
+      underWay={long.said}
       onReadAgain={organization?.retry}
       reading={state.reading
         ?.map((id) => entries.find((entry) => entry.id === id)?.name ?? id)
@@ -779,7 +890,7 @@ export function HomeContent({
                   folder?.rows.some((one) => one.id === id),
                 );
                 if (folder !== undefined && some.length > 0) {
-                  void folders.remove(folder, some);
+                  takeOut(folder, some);
                 }
               },
             }
@@ -837,6 +948,9 @@ function HomePage({
   addPlugin,
   browsePlugins,
   problems,
+  runs,
+  onRetry,
+  openSettings,
   tabs,
   tabId,
 }: HostPageProps) {
@@ -851,6 +965,9 @@ function HomePage({
       onBrowsePlugins={browsePlugins}
       memory={memory}
       problems={problems}
+      runs={runs}
+      onRetry={onRetry}
+      openSettings={openSettings}
     />
   );
 }
