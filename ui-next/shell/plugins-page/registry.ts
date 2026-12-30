@@ -138,15 +138,18 @@ export function useRecommendation(
   client: RegistryClient | undefined,
   id: string,
   installedChannel: string,
+  channel = '',
 ) {
   return useQuery({
     ...registryReadOptions,
     queryKey:
       client === undefined
         ? IDLE_RECOMMENDATION
-        : [...registryQueryScope(client.registry), 'recommendation', id, installedChannel],
+        : [...registryQueryScope(client.registry), 'recommendation', id, installedChannel, channel],
     queryFn:
-      client === undefined ? skipToken : async ({ signal }) => client.releases(id, '', 0, signal),
+      client === undefined
+        ? skipToken
+        : async ({ signal }) => client.releases(id, channel, 0, signal),
   });
 }
 
@@ -241,6 +244,16 @@ export function useOfferedRelease(
 
             return null;
           },
+  });
+}
+
+/** The feature channels of a plugin that are active. `now` asks again, for what is promised of them. */
+export function useActiveChannels(client: RegistryClient, id: string, now = false) {
+  return useQuery({
+    ...registryReadOptions,
+    queryKey: [...registryQueryScope(client.registry), 'channels', id],
+    queryFn: async () => client.channels(id),
+    refetchOnMount: now ? 'always' : true,
   });
 }
 

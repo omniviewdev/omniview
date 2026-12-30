@@ -199,6 +199,14 @@
     background-color: var(--ov-fill-quiet);
   }
 
+  .channelChoice {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    margin-block-end: var(--ov-spacing-12);
+  }
+
   .choices {
     display: grid;
     gap: var(--ov-spacing-8);

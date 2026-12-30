@@ -27,10 +27,12 @@ import {
   type Release,
 } from './core/catalog';
 import type { Installed } from './core/types';
+import { channelKept, finishedVersion } from '../updates/types';
 import styles from './Detail.module.css';
 import {
   registryReadOptions,
   registryQueryScope,
+  useActiveChannels,
   usePluginReadme,
   useReleaseHistory,
 } from './registry';
@@ -174,6 +176,10 @@ type VersionTableProps = {
   readonly recommended: Release | undefined;
   readonly actionBlocked: string | undefined;
   readonly choose: (release: Release) => void;
+  /** The channel that the installed plugin follows: its own, or the host's. */
+  readonly following: string;
+  /** Takes a stable release and leaves the feature channel that `choose` keeps. */
+  readonly leave: (release: Release) => void;
   readonly more?: ReactNode;
 };
 
@@ -183,6 +189,8 @@ export function Versions({
   recommended,
   actionBlocked,
   choose,
+  following,
+  leave,
   more,
 }: VersionTableProps) {
   if (releases.length === 0) {
@@ -207,6 +215,7 @@ export function Versions({
             const unavailable = blockedRelease(release);
             const verb = releaseVerb(installed, release);
             const reason = unavailable ?? actionBlocked;
+            const kept = verb === 'Update' ? channelKept(following, channelOf(release)) : '';
             return (
               <tr key={releaseId(release)}>
                 <th scope="row">
@@ -228,6 +237,19 @@ export function Versions({
                   >
                     {verb}
                   </Button>
+                  {kept === '' ? null : (
+                    <Button
+                      size="row"
+                      variant="ghost"
+                      disabledReason={reason}
+                      description={`With version ${release.version}`}
+                      onClick={() => {
+                        leave(release);
+                      }}
+                    >
+                      {`Leave ${kept}`}
+                    </Button>
+                  )}
                 </td>
               </tr>
             );
@@ -270,11 +292,7 @@ export function ChannelVersions({
   readonly installedChannel: string;
 }) {
   const [channel, setChannel] = useState('');
-  const channels = useQuery({
-    ...registryReadOptions,
-    queryKey: [...registryQueryScope(client.registry), 'channels', id],
-    queryFn: async () => client.channels(id),
-  });
+  const channels = useActiveChannels(client, id);
   const history = useReleaseHistory(
     channel === '' ? undefined : client,
     id,
@@ -330,6 +348,23 @@ export function ChannelVersions({
       )}
     </div>
   );
+}
+
+/** What is said of a stable release for a plugin that keeps its channel. */
+export function StaysOnChannel({
+  client,
+  id,
+  version,
+  kept,
+}: {
+  readonly client: RegistryClient;
+  readonly id: string;
+  readonly version: string;
+  readonly kept: string;
+}) {
+  const { data, isError, isFetchedAfterMount } = useActiveChannels(client, id, true);
+  const active = isFetchedAfterMount && !isError && data?.includes(kept) === true;
+  return <Text>{finishedVersion(version, kept, active)}</Text>;
 }
 
 export function VersionChooser({

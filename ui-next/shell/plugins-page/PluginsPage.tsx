@@ -31,6 +31,8 @@ import {
   type RegistryDirectory,
 } from '../registryDirectory';
 import { onHostCategories } from '../settings/changes';
+import { channelKept } from '../updates/types';
+import { StaysOnChannel } from './ReleasePanels';
 import { pluginTarget } from '../settings/model/target';
 import { capabilityList } from './capabilityWords';
 import {
@@ -147,7 +149,40 @@ type ReleaseChange = {
   readonly fromRevision: string | undefined;
   readonly explicitChannel: boolean;
   readonly followChannel: string | undefined;
+  /** A first install of a plugin with no stable release. */
+  readonly candidate: boolean;
+  /** The feature channel that an installed plugin followed and leaves with this release, or "". */
+  readonly leaves: string;
+  /** The feature channel that the plugin keeps with this stable release, or "". */
+  readonly kept: string;
 };
+
+/** What a release that is chosen with its channel does to the channel of the plugin. */
+function pinWords({ name, release, fromChannel, leaves }: ReleaseChange): string {
+  const channel = channelOf(release);
+  if (leaves !== '') {
+    return `${name} leaves ${leaves} for ${channel} ${release.version}. Later builds of ${leaves} will not be offered.`;
+  }
+
+  return fromChannel === channel
+    ? `This plugin stays pinned to ${channel}.`
+    : `This plugin will be pinned to ${channel}${fromChannel ? '' : ' instead of following the host channel'}.`;
+}
+
+/** The title and the button of the question. Nobody leaves a channel by the words of an ordinary update. */
+function askWords({ name, release, verb, leaves }: ReleaseChange) {
+  if (leaves === '') {
+    return { title: `${verb} ${name} ${release.version}?`, confirmLabel: verb };
+  }
+
+  return {
+    title: `Leave ${leaves}?`,
+    confirmLabel:
+      verb === 'Update' || verb === 'Downgrade'
+        ? `Leave and ${verb.toLowerCase()}`
+        : `Leave ${leaves}`,
+  };
+}
 
 const RELEASE_WORK: Readonly<Record<ReleaseVerb, string>> = {
   Install: 'Installing…',
@@ -606,6 +641,17 @@ function PluginsPageView({
         !pinned && !explicitChannel && effectiveChannel.startsWith('feature-')
           ? effectiveChannel
           : undefined,
+      candidate: row === undefined && (listed?.channel_builds?.length ?? 0) !== 0,
+      leaves:
+        row !== undefined &&
+        explicitChannel &&
+        effectiveChannel.startsWith('feature-') &&
+        channelOf(release) !== effectiveChannel
+          ? effectiveChannel
+          : '',
+      kept: explicitChannel
+        ? ''
+        : channelKept(row?.plugin.releaseChannel ?? '', channelOf(release)),
     });
   };
 
@@ -858,17 +904,16 @@ function PluginsPageView({
       )}
       {requested === null ? null : (
         <ConfirmDialog
-          title={`${requested.verb} ${requested.name} ${requested.release.version}?`}
+          {...askWords(requested)}
           data-pl-part="release-confirmation"
           icon="download"
           message={
             requested.verb === 'Downgrade'
               ? 'Omniview will replace the installed package with this older registry release. Its data may not work with the older version.'
               : requested.from === undefined
-                ? 'Omniview will download and check this registry package before installing it.'
+                ? `${requested.candidate ? `This is a release candidate: a test build from the ${channelOf(requested.release)} channel, not a finished release. ` : ''}Omniview will download and check this registry package before installing it.`
                 : 'Omniview will download and check this registry package before replacing the installed package.'
           }
-          confirmLabel={requested.verb}
           tone={requested.verb === 'Downgrade' ? 'danger' : undefined}
           details={
             <>
@@ -892,9 +937,15 @@ function PluginsPageView({
               {requested.followChannel === undefined ? null : (
                 <Text>{`At startup, Omniview will automatically install newer compatible releases from ${requested.followChannel}.`}</Text>
               )}
-              {requested.explicitChannel ? (
-                <Text>{`This plugin will be pinned to ${channelOf(requested.release)} instead of following the host channel.`}</Text>
-              ) : null}
+              {requested.kept === '' || registryClient === undefined ? null : (
+                <StaysOnChannel
+                  client={registryClient}
+                  id={requested.id}
+                  version={requested.release.version}
+                  kept={requested.kept}
+                />
+              )}
+              {requested.explicitChannel ? <Text>{pinWords(requested)}</Text> : null}
               <Text tone="muted">{`Declared capabilities: ${declarations === undefined || declarations === null ? 'Not recorded' : declarations.length === 0 ? 'None declared' : capabilityList(declarations)}. The registry reports these across all platform packages. They are not permission grants.`}</Text>
               <Text>
                 {isPortableTheme(declarations)

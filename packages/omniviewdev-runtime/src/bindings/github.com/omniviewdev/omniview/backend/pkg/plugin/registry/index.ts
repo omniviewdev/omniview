@@ -3,6 +3,7 @@
 
 export {
     AvailablePlugin,
+    ChannelBuild,
     Review,
     ThemeFamily,
     ThemePresentation,

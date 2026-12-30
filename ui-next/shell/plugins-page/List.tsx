@@ -29,6 +29,7 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  channelBuilds,
   compactCount,
   facetsOf,
   filterCount,
@@ -154,8 +155,8 @@ const RegistryRow = memo(function RegistryRow({
             : 'Installed'
         : word;
   const localVersion = installed?.plugin.version;
-  const version =
-    localVersion === undefined || localVersion === '' ? plugin.latest_version : localVersion;
+  const builds = channelBuilds(plugin);
+  const version = [localVersion, plugin.latest_version, builds[0]?.version].find(Boolean) ?? '';
   const name = plugin.name || plugin.id;
   const rating = ratingOf(plugin);
   return (
@@ -197,7 +198,13 @@ const RegistryRow = memo(function RegistryRow({
           <span className={rowStyles.clip} data-ov-clip="">
             {(plugin.shared === true
               ? [`Private, from ${plugin.publisher_name}`]
-              : [plugin.publisher_name, plugin.description]
+              : [
+                  ...(builds.length === 0
+                    ? []
+                    : ['Release candidate', builds.map(({ channel }) => channel).join(', ')]),
+                  plugin.publisher_name,
+                  plugin.description,
+                ]
             )
               .filter(Boolean)
               .join(' · ')}
@@ -469,7 +476,10 @@ export function List({
 
   const count = listed.length;
   const loading = browse ? catalog.loading && catalog.fetchedAt === 0 : status === 'loading';
-  const failed = browse ? catalog.failed && catalog.fetchedAt === 0 : status === 'failed';
+  // A list that was empty when it was last read says nothing of a registry that cannot be read now.
+  const failed = browse
+    ? catalog.failed && (catalog.fetchedAt === 0 || entries.size === 0)
+    : status === 'failed';
   const registryRow = (id: string) => {
     const plugin = entries.get(id);
     return plugin === undefined ? null : (
@@ -487,6 +497,8 @@ export function List({
 
   const label = browse ? 'Registry plugins' : 'Installed plugins';
   const hasQuery = query.trim() !== '' || filtered !== 0;
+  // The registry was read and has nothing to search in, whatever is typed.
+  const nothingListed = browse && entries.size === 0 && onClearThemeFilter === undefined;
   let body: ReactNode;
   if (failed) {
     const unread =
@@ -511,23 +523,23 @@ export function List({
       <div data-pl-part="list-empty">
         <EmptyBody
           title={
-            hasQuery
-              ? 'No matching plugins'
-              : browse
-                ? 'The registry is empty'
+            nothingListed
+              ? 'No plugins listed'
+              : hasQuery
+                ? 'No matching plugins'
                 : 'No plugins installed'
           }
           hint={
             onClearThemeFilter !== undefined && entries.size === 0
               ? 'No compatible releases in this catalog declare themes.'
-              : hasQuery
-                ? 'Change the search or filters.'
-                : browse
-                  ? 'No plugins are listed for this version of Omniview.'
+              : nothingListed
+                ? 'The registry lists no plugins for this version of Omniview.'
+                : hasQuery
+                  ? 'Change the search or filters.'
                   : undefined
           }
         />
-        {hasQuery ? (
+        {hasQuery && !nothingListed ? (
           <Button onClick={clear}>Clear search and filters</Button>
         ) : browse ? null : (
           <Button

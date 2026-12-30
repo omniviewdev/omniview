@@ -4,6 +4,7 @@ import {
   NO_PLUGIN_UPDATES,
   parseActiveWork,
   parsePluginUpdates,
+  updatedTogether,
   parseProgress,
   parseStatus,
   type ActiveWork,
@@ -311,14 +312,17 @@ export function createUpdates(
     }
 
     try {
-      const { installed, ...pass } = await chunk.updateEach(snapshot.plugins.available, {
-        install: client.install,
-        read: async () => readPlugins('check'),
-        offers: () => snapshot.plugins.available,
-        at: (name, left) => {
-          publish({ step: { name, left } });
+      const { installed, ...pass } = await chunk.updateEach(
+        updatedTogether(snapshot.plugins.available),
+        {
+          install: client.install,
+          read: async () => readPlugins('check'),
+          offers: () => updatedTogether(snapshot.plugins.available),
+          at: (name, left) => {
+            publish({ step: { name, left } });
+          },
         },
-      });
+      );
       // Where the offers could not be read again, what was installed is still listed: it is no offer any more.
       publish({
         ...pass,

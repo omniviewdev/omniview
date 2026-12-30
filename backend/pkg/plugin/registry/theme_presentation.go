@@ -70,7 +70,8 @@ type ThemeVariant struct {
 
 type catalogListing struct {
 	regclient.Plugin
-	ThemeSummary *ThemeSummary `json:"theme_summary"`
+	ThemeSummary  *ThemeSummary  `json:"theme_summary"`
+	ChannelBuilds []ChannelBuild `json:"channel_builds"`
 }
 
 type registryResponse[T any] struct {

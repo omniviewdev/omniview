@@ -4,6 +4,12 @@ import type { RowView } from './model';
 import type { Installed, StateKind } from './types';
 import { compareText } from '../../core/values';
 
+export type ChannelBuild = {
+  readonly channel: string;
+  readonly version: string;
+  readonly published_at?: string | null | undefined;
+};
+
 export type CatalogPlugin = {
   readonly id: string;
   readonly name: string;
@@ -21,6 +27,8 @@ export type CatalogPlugin = {
   readonly review_count: number;
   readonly latest_version: string;
   readonly latest_release_at?: string | null | undefined;
+  /** The newest build of each feature channel. Only for a plugin with no stable release, which has no `latest_version`, and only while the setting shows feature channels. */
+  readonly channel_builds?: readonly ChannelBuild[] | null | undefined;
   /** Manifest declarations for the catalog release, if the registry recorded them. */
   readonly capabilities?: readonly string[] | null | undefined;
   readonly theme_summary?:
@@ -240,6 +248,10 @@ function versionOrder(a: string, b: string): number | undefined {
   return left.length - right.length;
 }
 
+/** The builds of a plugin with no stable release, the newest first. */
+export const channelBuilds = (plugin: CatalogPlugin | undefined): readonly ChannelBuild[] =>
+  [...(plugin?.channel_builds ?? [])].sort((a, b) => versionOrder(b.version, a.version) ?? 0);
+
 export const channelOf = (release: Release): string => release.channel || 'stable';
 export const releaseId = (release: Release): string => `${channelOf(release)}:${release.version}`;
 // The host reports a release channel separately from install provenance.
@@ -330,27 +342,43 @@ export function releaseVerb(installed: Installed | undefined, release: Release):
 const stablePackage = (release: Release): boolean =>
   channelOf(release) === 'stable' && !release.version.split('+', 1)[0]?.includes('-');
 
-/** The registry orders versions within each channel; feature hosts prefer their channel, then stable. */
-export function recommendedRelease(history: ReleaseHistory | undefined): Release | undefined {
+/** The registry orders versions within each channel. A plugin on a feature channel takes its newest build, or stable where that is newer or the channel has none. A `channel` that was asked for is the only one. */
+export function recommendedRelease(
+  history: ReleaseHistory | undefined,
+  channel?: string,
+): Release | undefined {
   if (history === undefined) {
     return undefined;
+  }
+
+  if (channel !== undefined) {
+    return history.versions.find(
+      (release) => channelOf(release) === channel && availableRelease(release),
+    );
   }
 
   if (history.prereleases === true) {
     return history.versions.find(availableRelease);
   }
 
-  return (
-    history.versions.find(
-      (release) =>
-        channelOf(release) === history.effectiveChannel &&
-        (history.effectiveChannel !== 'stable' || stablePackage(release)) &&
-        availableRelease(release),
-    ) ??
-    (history.more === true
-      ? undefined
-      : history.versions.find((release) => stablePackage(release) && availableRelease(release)))
+  const stable = history.versions.find(
+    (release) => stablePackage(release) && availableRelease(release),
   );
+  if (history.effectiveChannel === 'stable') {
+    return stable;
+  }
+
+  const own = history.versions.find(
+    (release) => channelOf(release) === history.effectiveChannel && availableRelease(release),
+  );
+  if (own === undefined) {
+    // A build of the channel may be further back.
+    return history.more === true ? undefined : stable;
+  }
+
+  return stable !== undefined && (versionOrder(stable.version, own.version) ?? 0) > 0
+    ? stable
+    : own;
 }
 
 export function blockedRelease(release: Release): string | undefined {
@@ -373,10 +401,6 @@ export function hasNewerPublication(
 ): boolean {
   const installed = registryInstallation(row)?.plugin;
   if (installed === undefined || plugin === undefined) {
-    return false;
-  }
-
-  if (installed.releaseChannel !== '' && installed.releaseChannel !== 'stable') {
     return false;
   }
 
@@ -591,8 +615,11 @@ export function visibleIds(
       return Number.NEGATIVE_INFINITY;
     }
 
-    const timestamp = Date.parse(catalog.latest_release_at ?? '');
-    return Number.isFinite(timestamp) ? timestamp : Number.NEGATIVE_INFINITY;
+    const dates = [
+      catalog.latest_release_at,
+      ...(catalog.channel_builds ?? []).map((build) => build.published_at),
+    ];
+    return Math.max(...dates.map((date) => Date.parse(date ?? '') || Number.NEGATIVE_INFINITY));
   };
 
   const compare = (a: ListEntry, b: ListEntry): number => {

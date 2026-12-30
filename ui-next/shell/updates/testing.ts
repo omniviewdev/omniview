@@ -33,6 +33,7 @@ export const gadgetUpdate = {
   registry: 'Omniview Registry',
   artifactChecksum: '',
   release: { version: '1.2.0', previousRevision: 'r1' },
+  staysOn: '',
   waitsFor: 0,
   waitsForTabs: 0,
   waitsForOthers: '',

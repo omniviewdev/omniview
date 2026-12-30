@@ -193,11 +193,12 @@ type pluginUpdateCandidate struct {
 	process bool
 }
 
-// release is the selection of one offered release for this installation. A pinned plugin stays pinned.
+// release is the selection of one offered release for this installation. A pinned plugin stays pinned to its channel, also
+// with a stable release: a selection that pins none leaves the pin.
 func (plugin pluginUpdateCandidate) release(version, channel, source, checksum string) RegistryRelease {
 	return RegistryRelease{
 		PreviousVersion: &plugin.version, PreviousRevision: plugin.revision, PreviousChannel: plugin.pinned,
-		PinChannel: plugin.pinned != "", RequireDataOnly: plugin.dataOnly,
+		PinChannel: plugin.pinned != "" && plugin.pinned == channel, RequireDataOnly: plugin.dataOnly,
 		Version: version, Channel: channel, RegistrySource: source, ArtifactChecksum: checksum, Unreviewed: true,
 	}
 }
@@ -304,7 +305,8 @@ func offeredTarget(
 	target := *update.Target
 	target.Channel = cmp.Or(target.Channel, releasechannel.Stable)
 	next := "v" + target.Version
-	if target.Channel != plugin.channel && (target.Channel != releasechannel.Stable || plugin.pinned != "") {
+	// The registry offers stable to a plugin on a channel once it is newer than the builds of the channel.
+	if target.Channel != plugin.channel && target.Channel != releasechannel.Stable {
 		return none, false
 	}
 	// A shared build may be a prerelease: testing those is what it is shared for.
@@ -630,7 +632,7 @@ func (result *PluginUpdates) add(group *pluginUpdateGroup, plugin pluginUpdateCa
 }
 
 // offerRules are which releases a lookup may take: a stable one, one of the channel that is followed, and either of
-// these as the choice makes it (fallback: a stable release may stand in for a channel that has none). Shared builds may be prereleases.
+// these as the choice makes it (fallback: the whole list is here, so a stable release may stand in for the channel's). Shared builds may be prereleases.
 func offerRules(channel string, fallback, prereleases bool) (func(registry.VersionInfo) bool, func(registry.VersionInfo) bool,
 	func(registry.VersionInfo) bool,
 ) {
@@ -652,8 +654,7 @@ func offerRules(channel string, fallback, prereleases bool) (func(registry.Versi
 
 // findPluginUpdate asks a registry without the batch check about one plugin. It picks the release the Plugins page recommends
 // (recommendedRelease in ui-next/shell/plugins-page/core/catalog.ts) and keeps
-// it only when it is newer than the installed one. A pinned plugin never leaves
-// its channel.
+// it only when it is newer than the installed one.
 func (pm *pluginManager) findPluginUpdate(ctx context.Context, plugin pluginUpdateCandidate, allowPrivate bool) (PluginUpdate, bool, *PluginUpdateBlocked, error) {
 	var none PluginUpdate
 	installed := "v" + strings.TrimPrefix(plugin.version, "v")
@@ -687,11 +688,12 @@ func (pm *pluginManager) findPluginUpdate(ctx context.Context, plugin pluginUpda
 	}
 
 	versions = pm.markUnfit(plugin.id, versions)
-	stable, onChannel, offerable := offerRules(channel, plugin.pinned == "" && !more, shared)
+	stable, onChannel, offerable := offerRules(channel, !more, shared)
 	blocked := pm.unfitAhead(plugin, channel, versions, offerable)
 	index := slices.IndexFunc(versions, onChannel)
-	if index < 0 && plugin.pinned == "" && !more {
-		index = slices.IndexFunc(versions, stable)
+	if standIn := slices.IndexFunc(versions, stable); standIn >= 0 && (index < 0 && !more ||
+		index >= 0 && semver.Compare("v"+versions[standIn].Version, "v"+versions[index].Version) > 0) {
+		index = standIn // Stable, where it is newer than the channel's newest build or the channel has none.
 	}
 	if index < 0 {
 		return none, false, blocked, nil

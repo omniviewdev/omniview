@@ -1,6 +1,16 @@
 import type { Lack, Unfit } from '../../plugins/loader/failure';
+import { channelKept } from '../updates/types';
 import { UpdatesContext } from '../updates/context';
-import { Button, EmptyBody, ErrorBody, LoadingBody, TabPanel, Tabs, Text } from '@omniviewdev/kit';
+import {
+  Button,
+  EmptyBody,
+  ErrorBody,
+  LoadingBody,
+  Select,
+  TabPanel,
+  Tabs,
+  Text,
+} from '@omniviewdev/kit';
 import {
   lazy,
   Suspense,
@@ -19,6 +29,7 @@ import { waitsSentence, waitsUnavailableSentence } from '../../plugins/loader/fa
 import {
   blockedRelease,
   availableRelease,
+  channelBuilds,
   channelOf,
   isPortableTheme,
   registryInstallation,
@@ -171,6 +182,7 @@ function DetailPane({
   const appUpdates = useContext(UpdatesContext)?.updates;
   const [choosing, setChoosing] = useState(false);
   const [lookup, setLookup] = useState(false);
+  const [pickedChannel, setPickedChannel] = useState('');
   const local = row?.plugin;
   const entry = published?.entry;
   const browse = source === 'registry';
@@ -219,9 +231,21 @@ function DetailPane({
     : canLookUp &&
       (entry !== undefined || lookup || installedChannel !== '' || offered !== undefined);
   const registry = canReadRegistry ? published?.client : undefined;
-  const recommendation = useRecommendation(registry, id, installedChannel);
+  // A plugin with no stable release is asked for by channel, always: the one chosen here, else the one it is pinned to.
+  const builds = channelBuilds(browse ? entry : undefined);
+  const build =
+    builds.find((item) => item.channel === pickedChannel) ??
+    builds.find((item) => item.channel === installedChannel) ??
+    builds[0];
+  const channel = build?.channel;
+  const recommendation = useRecommendation(registry, id, installedChannel, channel);
   const readingHistory = choosing || tab === 'versions' || tab === 'changelog';
-  const history = useReleaseHistory(readingHistory ? registry : undefined, id, installedChannel);
+  const history = useReleaseHistory(
+    readingHistory ? registry : undefined,
+    id,
+    installedChannel,
+    channel,
+  );
   const offeredRead = useOfferedRelease(registry, id, offered);
   const waitsFor = health?.state.waitsFor;
   const owner = useWaitedOn(model, waitsFor);
@@ -231,7 +255,7 @@ function DetailPane({
   }
 
   const versionList = history.data?.versions ?? NO_RELEASES;
-  const recommended = recommendedRelease(recommendation.data);
+  const recommended = recommendedRelease(recommendation.data, channel);
   const updates = (release: Release | null | undefined): release is Release =>
     release !== null &&
     release !== undefined &&
@@ -267,11 +291,23 @@ function DetailPane({
     setChoosing(true);
   };
 
+  // Taking the build of a channel is a choice of that channel, unless the plugin is pinned to it already.
+  const keepsChannel = channel === undefined || channel === installedChannel;
   const choose = (release: Release, keepChannel = false) => {
-    const channel = history.data?.effectiveChannel ?? recommendation.data?.effectiveChannel;
-    if (channel !== undefined && actionBlocked === undefined) {
-      published?.onChoose(release, channel, keepChannel);
+    const effective = history.data?.effectiveChannel ?? recommendation.data?.effectiveChannel;
+    if (effective !== undefined && actionBlocked === undefined) {
+      published?.onChoose(release, effective, keepChannel);
     }
+  };
+
+  const following = installedChannel || (recommendation.data?.effectiveChannel ?? '');
+  // From the list of versions: an update to stable keeps the channel, as the button in the header does. Any other release is a choice of its channel.
+  const pick = (release: Release) => {
+    choose(
+      release,
+      releaseVerb(installedPackage, release) === 'Update' &&
+        channelKept(following, channelOf(release)) !== '',
+    );
   };
 
   const updateAction =
@@ -280,10 +316,12 @@ function DetailPane({
       : {
           label: shared
             ? `Update to ${update.version}`
-            : `Update to ${update.version} from Registry`,
+            : !keepsChannel && installedChannel !== ''
+              ? `Switch to ${update.version}`
+              : `Update to ${update.version} from Registry`,
           reason: actionBlocked,
           run: () => {
-            choose(update, true);
+            choose(update, keepsChannel);
           },
         };
 
@@ -413,7 +451,9 @@ function DetailPane({
         installed: installedPackage,
         recommended,
         actionBlocked,
-        choose,
+        choose: pick,
+        following,
+        leave: choose,
         more,
       };
       panel =
@@ -432,7 +472,9 @@ function DetailPane({
               Check registry
             </Button>
           </div>
-        ) : registry !== undefined && history.data?.showFeatureChannels === true ? (
+        ) : registry !== undefined &&
+          history.data?.showFeatureChannels === true &&
+          channel === undefined ? (
           <ChannelVersions
             {...options}
             client={registry}
@@ -630,7 +672,8 @@ function DetailPane({
       ) : entry === undefined ? null : (
         <RegistryHeader
           plugin={entry}
-          version={currentRelease?.version ?? entry.latest_version}
+          version={currentRelease?.version ?? build?.version ?? entry.latest_version}
+          channel={channel}
           working={working}
           onVersions={alternatives ? openVersions : undefined}
           onOpenLink={onOpenLink}
@@ -645,7 +688,7 @@ function DetailPane({
                       label: `Install ${recommended.version}`,
                       reason: actionBlocked,
                       run: () => {
-                        choose(recommended, true);
+                        choose(recommended, keepsChannel);
                       },
                     }
                   : choosable
@@ -688,6 +731,17 @@ function DetailPane({
         </Suspense>
       )}
       {sharedNotice}
+      {channel === undefined || builds.length < 2 ? null : (
+        <div className={styles.channelChoice}>
+          <Text>Channel</Text>
+          <Select
+            label="Channel"
+            options={builds.map((item) => ({ value: item.channel, label: item.channel }))}
+            value={channel}
+            onValueChange={setPickedChannel}
+          />
+        </div>
+      )}
       <Tabs
         id={tabId}
         label={`${name} sections`}
@@ -715,7 +769,7 @@ function DetailPane({
           }}
           choose={(release) => {
             setChoosing(false);
-            choose(release);
+            pick(release);
           }}
         />
       ) : null}
