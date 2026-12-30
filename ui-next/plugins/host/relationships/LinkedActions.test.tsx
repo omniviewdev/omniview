@@ -11,7 +11,7 @@ import type { ActionDescriptor, DataState } from '@omniviewdev/runtime/ui/v2';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { farNode, neighbourhood, node, stubNode } from '../../../graph/testing';
 import { ActionDialogs } from '../actions/ActionDialogs';
 import { ActionHostContext } from '../actions/context';
@@ -623,6 +623,38 @@ describe('what a menu reads', () => {
     await flush();
 
     expectSaid('The actions of this resource could not be read.');
+  });
+
+  it('offers no action of a list that no longer holds, and then those of the new one', async () => {
+    const action = (id: string, label: string): ActionDescriptor => ({
+      id,
+      label,
+      description: '',
+      icon: '',
+      scope: 'instance',
+      effect: 'write',
+      streaming: false,
+    });
+    const next = Promise.withResolvers<readonly ActionDescriptor[]>();
+    const discover = vi
+      .fn<() => Promise<readonly ActionDescriptor[]>>()
+      .mockResolvedValueOnce([action('old', 'Old')])
+      .mockReturnValueOnce(next.promise);
+    const store = createActionStore(discover);
+    const { user } = await open(one, { store });
+    await press(user);
+    expect(offers('Old')).toBe(true);
+
+    act(() => {
+      store.invalidate('cloud', 'c1');
+    });
+    await flush();
+    expectSaid('Reading…');
+
+    next.resolve([action('new', 'New')]);
+    await waitFor(() => {
+      expect(offers('New')).toBe(true);
+    });
   });
 
   it('is still reading while the connection is being checked', async () => {

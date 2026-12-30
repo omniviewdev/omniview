@@ -360,12 +360,9 @@ function Reader({ port, host, standing, opening, drop }: ReaderProps) {
 
   const answer = refusal === undefined ? data : undefined;
   useEffect(() => {
-    if (refusal !== undefined) {
-      update(headed(row, said(refusal)));
-      return;
-    }
-
-    if (answer === undefined) {
+    if (refusal !== undefined || answer === undefined) {
+      // Also when a list that was offered no longer holds: nothing of it can be chosen while the new one is read.
+      update(headed(row, said(refusal ?? ACTIONS.reading)));
       return;
     }
 
