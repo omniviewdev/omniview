@@ -80,6 +80,8 @@ type controller struct {
 	logger  logging.Logger
 	state   PluginDataState
 	changed func(Changed)
+	// failing are the files that could not be read the last time, each with what was said of it: that is said once, however often it is read.
+	failing map[Changed]string
 }
 
 // PluginDataState is the app state surface the controller needs.
@@ -104,6 +106,7 @@ func NewController(logger logging.Logger, state PluginDataState, changed func(Ch
 		logger:  logger.Named("DataController"),
 		state:   state,
 		changed: changed,
+		failing: map[Changed]string{},
 	}
 }
 
@@ -150,32 +153,58 @@ func revisionBytes(data []byte) [sha256.Size * 2]byte {
 	return revision
 }
 
+// maxFailing is of how many files it is remembered that they cannot be read: a plugin can ask for any key. What is over that is said at each read.
+const maxFailing = 1024
+
+// note says what became of a read, where it is not what became of the last one. The caller holds mu.
+func (c *controller) note(file Changed, message string, err error) {
+	was, failing := c.failing[file]
+	logger := c.logger.With(logging.Any("pluginID", file.PluginID), logging.Any("key", file.Key))
+	if err == nil {
+		if failing {
+			delete(c.failing, file)
+			logger.Infow(context.Background(), "a data file can be read again")
+		}
+		return
+	}
+	cause := message + ": " + err.Error() // It can hold a path, and is not logged.
+	if was == cause {
+		return
+	}
+	if failing || len(c.failing) < maxFailing {
+		c.failing[file] = cause
+	}
+	telemetryutil.LogError(context.Background(), logger, logging.LevelError, message, err)
+}
+
 // read requires mu to be held. Missing files return nil bytes.
 func (c *controller) read(pluginID, key string) (any, []byte, error) {
-	logger := c.logger.With(logging.Any("pluginID", pluginID), logging.Any("key", key))
-
+	file := Changed{PluginID: pluginID, Key: key}
 	root, ok, err := c.state.PluginDataIfExists(pluginID)
 	if err != nil {
 		return nil, nil, err
 	}
 	if !ok {
+		delete(c.failing, file) // It is gone, and one of that name that comes later is another.
 		return nil, nil, nil
 	}
 	data, err := root.ReadFile(key + ".json")
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
+			delete(c.failing, file)
 			return nil, nil, nil
 		}
-		telemetryutil.LogError(context.Background(), logger, logging.LevelError, "failed to read data file", err)
+		c.note(file, "failed to read data file", err)
 		return nil, nil, err
 	}
 
 	var value any
 	if err = json.Unmarshal(data, &value); err != nil {
-		telemetryutil.LogError(context.Background(), logger, logging.LevelError, "failed to unmarshal data", err)
+		c.note(file, "failed to unmarshal data", err)
 		return nil, nil, err
 	}
 
+	c.note(file, "", nil)
 	return value, data, nil
 }
 

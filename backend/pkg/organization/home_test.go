@@ -145,7 +145,7 @@ func TestWhatAPluginKeepsIsShownAndCannotBeChangedHere(t *testing.T) {
 	r.Listed("acme", listOf("a", "b"))
 	r.must("ann", r.sets("id-a", "owner", "red"), r.sets("id-a", "favourite", true))
 	kept := Rows{
-		Words: []Word{{ID: "production", Label: "Production"}}, Favourites: []string{"id-b"},
+		Words: append(StandardWords(), Word{ID: "edge", Label: "Edge"}), Favourites: []string{"id-b"},
 		Marks:   map[string]Marks{"id-b": {Environment: Field[WordID]{Set: true, Value: "production"}}},
 		Folders: []KeptFolder{{Group: Group{Alias: "f", Name: Field[string]{Set: true, Value: "Mine"}, Rule: Field[[]Test]{Set: true, Value: make([]Test, 1)}}, Members: []string{"id-a", "id-gone"}}},
 	}
@@ -162,7 +162,7 @@ func TestWhatAPluginKeepsIsShownAndCannotBeChangedHere(t *testing.T) {
 	home := r.Home()
 	a, b := home.row(t, "a"), home.row(t, "b")
 	assert.Equal(t, Row{Plugin: "acme", Key: "id-a", Name: "a", Place: PlaceListed}, a, "its plugin alone says what it is marked with, and it has no id")
-	assert.Equal(t, Row{Plugin: "acme", Key: "id-b", Name: "b", Word: "Production", Place: PlaceListed}, b)
+	assert.Equal(t, Row{Plugin: "acme", Key: "id-b", Name: "b", Word: "Production", Production: counts(true), Place: PlaceListed}, b)
 	assert.Equal(t, []string{"b"}, home.named(home.Favourites.Rows))
 	require.Len(t, home.Folders, 1)
 	assert.Equal(t, Folder{Shelf: Shelf{Rows: home.Apps[0].Rows[:1], Unlisted: 1}, Key: "acme/f", Name: "Mine", Keeper: "acme", Count: new(1), Rule: RuleUnreadable}, home.Folders[0])
@@ -590,4 +590,43 @@ func TestHomeStaysSmallWhateverAPluginKeeps(t *testing.T) {
 	out, err := json.Marshal(first)
 	require.NoError(t, err)
 	assert.Less(t, len(out), 2<<20)
+}
+
+func counts(production bool) *bool { return &production }
+
+func TestAWordSaysWhetherItIsProductionWhereSomebodyDid(t *testing.T) {
+	r := newRig(t)
+	r.Listed("acme", listOf("a", "b", "c"))
+	marked := func(word WordID) Marks { return Marks{Environment: Field[WordID]{Set: true, Value: word}} }
+	r.Lay("acme", Rows{
+		Words: append(StandardWords(), Word{ID: "edge", Label: "Edge"}),
+		Marks: map[string]Marks{"id-a": marked("production"), "id-b": marked("staging"), "id-c": marked("edge")},
+	}, nil)
+	home := r.Home()
+	assert.Equal(t, counts(true), home.row(t, "a").Production)
+	assert.Equal(t, counts(false), home.row(t, "b").Production)
+	assert.Nil(t, home.row(t, "c").Production, "a word of the plugin's own that nobody classified")
+	assert.Equal(t, "Edge", home.row(t, "c").Word)
+}
+
+func TestACardThatItsPluginKeepsSaysTheWordWhereverTheConnectionIs(t *testing.T) {
+	r := newRig(t)
+	r.options.Keepers = []string{"acme"}
+	assert.Equal(t, &KeptWord{Unread: true}, r.Card("acme", "id-a").Says, "nothing was read of it so far")
+
+	marked := func(word WordID) Marks { return Marks{Environment: Field[WordID]{Set: true, Value: word}} }
+	words := append(StandardWords(), Word{ID: "edge", Label: "Edge"})
+	r.Lay("acme", Rows{Words: words, Marks: map[string]Marks{"id-a": marked("production"), "id-c": marked("edge")}}, Report{{Name: KindCards, Read: 2, Taken: 2}})
+	assert.Equal(t, &KeptWord{Word: "Production", Production: counts(true)}, r.Card("acme", "id-a").Says, "it is not listed, and on no page of Home")
+	assert.Equal(t, &KeptWord{}, r.Card("acme", "id-b").Says, "nobody marked it")
+	assert.Equal(t, &KeptWord{Word: "Edge"}, r.Card("acme", "id-c").Says)
+
+	r.Listed("acme", listOf("a", "b"))
+	r.Lay("acme", Rows{Words: StandardWords()}, Report{{Name: KindCards, Refused: "x"}})
+	assert.Equal(t, &KeptWord{Word: "Production", Production: counts(true), Unread: true}, r.Card("acme", "id-a").Says, "the last that was read stays, and says so")
+	assert.Equal(t, &KeptWord{Unread: true}, r.Card("acme", "id-b").Says, "it may have been marked since")
+	assert.Equal(t, "Production", r.Home().row(t, "a").Word)
+
+	r.Lay("acme", Rows{Words: words}, Report{{Name: KindCards}})
+	assert.Equal(t, &KeptWord{}, r.Card("acme", "id-a").Says, "a good read that has none takes it away")
 }

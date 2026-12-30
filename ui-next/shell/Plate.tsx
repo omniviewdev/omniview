@@ -3,6 +3,7 @@ import { tip } from '@omniviewdev/kit';
 import styles from './Plate.module.css';
 
 const DOUBT = 'It may not be this system any more';
+const UNREAD = 'Whether it is production cannot be read now';
 
 /** A plugin that keeps the word may not say what it means: the word alone says it then. */
 const isProduction = ({ word, production }: Environment): boolean =>
@@ -19,7 +20,9 @@ export function Plate({ environment }: { readonly environment: Environment | und
       className={styles.plate}
       data-shell-part="plate"
       data-production={isProduction(environment) ? '' : undefined}
-      {...(environment.doubt === undefined ? {} : tip(DOUBT))}
+      {...(environment.doubt === undefined
+        ? {}
+        : tip(environment.doubt === 'unread' ? UNREAD : DOUBT))}
     >
       {environment.word}
     </span>

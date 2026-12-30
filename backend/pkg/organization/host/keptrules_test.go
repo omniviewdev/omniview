@@ -114,14 +114,21 @@ func TestAKeptFolderHasTheMembersThatThePageOfThePluginShows(t *testing.T) {
 		}
 		h.kept.read(imports.Kubernetes)
 		h.lists(connections...)
+		read, _ := imports.Read(map[string]imports.Document{"identities.v1": {Value: one.Identities}})
+		unreadable := read.Unreadable
 		require.Len(t, h.service.Home().Folders, len(one.Want), one.Says)
 		for id, want := range one.Want {
 			members, count, state := h.folder(id)
 			slices.Sort(members)
-			assert.Equal(t, want, members, "%s: %s", one.Says, id)
 			if state == organization.RuleUnknown {
+				// The page takes a card that it cannot read for one without tags. The host does not say that of it.
 				assert.Equal(t, -1, count, "%s: %s", one.Says, id)
+				assert.Subset(t, want, members, "%s: %s", one.Says, id)
+				for _, left := range want {
+					assert.True(t, slices.Contains(members, left) || slices.Contains(unreadable, left), "%s: %s: %s", one.Says, id, left)
+				}
 			} else {
+				assert.Equal(t, want, members, "%s: %s", one.Says, id)
 				assert.Len(t, want, count, "%s: %s", one.Says, id)
 				added += count
 			}
@@ -221,6 +228,52 @@ func TestAKeptFolderFollowsWhatTheWindowsShow(t *testing.T) {
 	assert.Equal(t, []string{"b"}, members)
 	assert.Equal(t, 1, count, "the page of the plugin says that number too")
 	assert.Equal(t, organization.RuleUnreadable, state)
+}
+
+// The tags of a card that cannot be read are not none: nobody knows whether the rule adds that connection.
+func TestAKeptFolderDoesNotGuessTheTagsOfACardThatCannotBeRead(t *testing.T) {
+	h := newKubernetesHome(t)
+	h.lists(cluster("a", "a", nil), cluster("b", "b", nil), cluster("c", "c", nil))
+	h.saves(t, "identities.v1", `{"version":1,"entries":{"a":{"tags":["prod"],"environment":"production"}}}`)
+	for _, op := range []string{"equals", "not-equals"} {
+		h.saves(t, "folders.v1", rules(`{"field":"tag","op":"`+op+`","value":"prod"}`))
+		_, _, state := h.folder("f")
+		assert.Empty(t, state, op)
+	}
+	h.saves(t, "identities.v1", `{"version":1,"entries":{"a":{"tags":"prod"}}}`)
+	for _, items := range []string{
+		`{"field":"tag","op":"equals","value":"prod"}`, `{"field":"tag","op":"not-equals","value":"prod"}`, `{"field":"environment","op":"not-equals","value":"production"}`,
+	} {
+		h.saves(t, "folders.v1", rules(items))
+		members, count, state := h.folder("f")
+		assert.Equal(t, organization.RuleUnknown, state, items)
+		assert.Equal(t, -1, count, items)
+		assert.NotContains(t, members, "a", items)
+	}
+
+	// Another test says that it is not of the folder, whatever its tags are.
+	h.saves(t, "folders.v1", rules(`{"field":"tag","op":"not-equals","value":"prod"},{"field":"name","op":"equals","value":"c"}`))
+	members, _, state := h.folder("f")
+	assert.Empty(t, state)
+	assert.Equal(t, []string{"b", "c"}, members)
+
+	// Nothing states the platform or the region: the page adds nobody then, whatever the card says.
+	for _, items := range []string{
+		`{"field":"platform","op":"equals","value":"eks"}`, `{"field":"region","op":"contains","value":"eu"}`,
+		`{"field":"platform","op":"equals","value":"eks"},{"field":"tag","op":"equals","value":"prod"}`,
+		`{"field":"tag","op":"not-equals","value":"prod"},{"field":"region","op":"not-contains","value":"eu"}`,
+	} {
+		h.saves(t, "folders.v1", rules(items))
+		shown, count, doubt := h.folder("f")
+		assert.Empty(t, doubt, items)
+		assert.Equal(t, 1, count, items)
+		assert.Equal(t, []string{"b"}, shown, items)
+	}
+	h.lists(cluster("a", "a", map[string]any{"kubernetes.platform": "eks"}), cluster("b", "b", nil))
+	h.saves(t, "folders.v1", rules(`{"field":"platform","op":"equals","value":"eks"},{"field":"tag","op":"equals","value":"prod"}`))
+	_, count, state := h.folder("f")
+	assert.Equal(t, organization.RuleUnknown, state, "the tag alone decides")
+	assert.Equal(t, -1, count)
 }
 
 // Another list is on its way to the windows while the service has it already, or the other way round.

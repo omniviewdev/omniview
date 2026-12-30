@@ -116,6 +116,11 @@ export class Card {
     "kept"?: boolean;
 
     /**
+     * Says is what the plugin that keeps it says of the environment. It is said of every connection of the plugin, on Home or not.
+     */
+    "says"?: KeptWord | null;
+
+    /**
      * Locked says why nothing can be changed now, if it cannot.
      */
     "locked"?: string;
@@ -173,38 +178,42 @@ export class Card {
      * Creates a new Card instance from a string or object.
      */
     static createFrom($$source: any = {}): Card {
-        const $$createField3_0 = $$createType1;
-        const $$createField4_0 = $$createType1;
-        const $$createField5_0 = $$createType1;
-        const $$createField6_0 = $$createType1;
-        const $$createField7_0 = $$createType1;
+        const $$createField2_0 = $$createType2;
+        const $$createField4_0 = $$createType3;
+        const $$createField5_0 = $$createType3;
+        const $$createField6_0 = $$createType3;
+        const $$createField7_0 = $$createType3;
         const $$createField8_0 = $$createType3;
         const $$createField9_0 = $$createType5;
         const $$createField10_0 = $$createType7;
+        const $$createField11_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("says" in $$parsedSource) {
+            $$parsedSource["says"] = $$createField2_0($$parsedSource["says"]);
+        }
         if ("owner" in $$parsedSource) {
-            $$parsedSource["owner"] = $$createField3_0($$parsedSource["owner"]);
+            $$parsedSource["owner"] = $$createField4_0($$parsedSource["owner"]);
         }
         if ("note" in $$parsedSource) {
-            $$parsedSource["note"] = $$createField4_0($$parsedSource["note"]);
+            $$parsedSource["note"] = $$createField5_0($$parsedSource["note"]);
         }
         if ("environment" in $$parsedSource) {
-            $$parsedSource["environment"] = $$createField5_0($$parsedSource["environment"]);
+            $$parsedSource["environment"] = $$createField6_0($$parsedSource["environment"]);
         }
         if ("criticality" in $$parsedSource) {
-            $$parsedSource["criticality"] = $$createField6_0($$parsedSource["criticality"]);
+            $$parsedSource["criticality"] = $$createField7_0($$parsedSource["criticality"]);
         }
         if ("favourite" in $$parsedSource) {
-            $$parsedSource["favourite"] = $$createField7_0($$parsedSource["favourite"]);
+            $$parsedSource["favourite"] = $$createField8_0($$parsedSource["favourite"]);
         }
         if ("tags" in $$parsedSource) {
-            $$parsedSource["tags"] = $$createField8_0($$parsedSource["tags"]);
+            $$parsedSource["tags"] = $$createField9_0($$parsedSource["tags"]);
         }
         if ("links" in $$parsedSource) {
-            $$parsedSource["links"] = $$createField9_0($$parsedSource["links"]);
+            $$parsedSource["links"] = $$createField10_0($$parsedSource["links"]);
         }
         if ("words" in $$parsedSource) {
-            $$parsedSource["words"] = $$createField10_0($$parsedSource["words"]);
+            $$parsedSource["words"] = $$createField11_0($$parsedSource["words"]);
         }
         return new Card($$parsedSource as Partial<Card>);
     }
@@ -405,7 +414,7 @@ export class Change {
      * Creates a new Change instance from a string or object.
      */
     static createFrom($$source: any = {}): Change {
-        const $$createField2_0 = $$createType9;
+        const $$createField2_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("steps" in $$parsedSource) {
             $$parsedSource["steps"] = $$createField2_0($$parsedSource["steps"]);
@@ -606,13 +615,13 @@ export class FolderCard {
      * Creates a new FolderCard instance from a string or object.
      */
     static createFrom($$source: any = {}): FolderCard {
-        const $$createField4_0 = $$createType1;
-        const $$createField5_0 = $$createType1;
-        const $$createField6_0 = $$createType1;
-        const $$createField7_0 = $$createType1;
-        const $$createField8_0 = $$createType1;
-        const $$createField9_0 = $$createType1;
-        const $$createField10_0 = $$createType5;
+        const $$createField4_0 = $$createType3;
+        const $$createField5_0 = $$createType3;
+        const $$createField6_0 = $$createType3;
+        const $$createField7_0 = $$createType3;
+        const $$createField8_0 = $$createType3;
+        const $$createField9_0 = $$createType3;
+        const $$createField10_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("name" in $$parsedSource) {
             $$parsedSource["name"] = $$createField4_0($$parsedSource["name"]);
@@ -636,6 +645,38 @@ export class FolderCard {
             $$parsedSource["links"] = $$createField10_0($$parsedSource["links"]);
         }
         return new FolderCard($$parsedSource as Partial<FolderCard>);
+    }
+}
+
+/**
+ * KeptWord is the word of a connection for its environment, by the plugin that keeps the card. No word: the plugin has none for it.
+ */
+export class KeptWord {
+    "word"?: string;
+
+    /**
+     * Production says whether the word counts as production. Nothing says it of a word of the plugin's own.
+     */
+    "production"?: boolean | null;
+    "doubt"?: Doubt;
+
+    /**
+     * Unread says that the card, or all of the plugin's, cannot be read now. The word is the one that was read last, and without one nobody knows whether there is any.
+     */
+    "unread"?: boolean;
+
+    /** Creates a new KeptWord instance. */
+    constructor($$source: Partial<KeptWord> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KeptWord instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KeptWord {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new KeptWord($$parsedSource as Partial<KeptWord>);
     }
 }
 
@@ -779,8 +820,8 @@ export class Result {
      * Creates a new Result instance from a string or object.
      */
     static createFrom($$source: any = {}): Result {
-        const $$createField1_0 = $$createType11;
-        const $$createField3_0 = $$createType12;
+        const $$createField1_0 = $$createType13;
+        const $$createField3_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("conflicts" in $$parsedSource) {
             $$parsedSource["conflicts"] = $$createField1_0($$parsedSource["conflicts"]);
@@ -808,6 +849,11 @@ export class Row {
      * Word is the word of its environment. It is a label: nothing asks or blocks because of it.
      */
     "word"?: string;
+
+    /**
+     * Production says whether the word counts as production, and is absent where nobody said so.
+     */
+    "production"?: boolean | null;
 
     /**
      * Doubt says that the word may not be of the system that the connection reaches now.
@@ -857,7 +903,7 @@ export enum RuleState {
     $zero = "",
 
     /**
-     * RuleUnknown: what the rule asks for is not known now, so nobody knows who it adds.
+     * RuleUnknown: what the rule asks for is not known now, of all or of one whose card cannot be read, so nobody knows whether it adds them.
      */
     RuleUnknown = "unknown",
 
@@ -1141,15 +1187,17 @@ export type WordID = string;
 
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = CardField.createFrom;
-const $$createType2 = CardTag.createFrom;
-const $$createType3 = $Create.Array($$createType2);
-const $$createType4 = CardLink.createFrom;
+const $$createType1 = KeptWord.createFrom;
+const $$createType2 = $Create.Nullable($$createType1);
+const $$createType3 = CardField.createFrom;
+const $$createType4 = CardTag.createFrom;
 const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = CardWord.createFrom;
+const $$createType6 = CardLink.createFrom;
 const $$createType7 = $Create.Array($$createType6);
-const $$createType8 = Step.createFrom;
+const $$createType8 = CardWord.createFrom;
 const $$createType9 = $Create.Array($$createType8);
-const $$createType10 = Conflict.createFrom;
+const $$createType10 = Step.createFrom;
 const $$createType11 = $Create.Array($$createType10);
-const $$createType12 = $Create.Array($Create.Any);
+const $$createType12 = Conflict.createFrom;
+const $$createType13 = $Create.Array($$createType12);
+const $$createType14 = $Create.Array($Create.Any);
