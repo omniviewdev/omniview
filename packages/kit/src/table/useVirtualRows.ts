@@ -139,14 +139,11 @@ export function useVirtualRows({
     [step, anticipate],
   );
   const estimateSize = useCallback(() => rowHeight, [rowHeight]);
-  // A resize is read in the next frame: React renders a new window at once, and a render inside the observer's own callback changes what it
-  // observes, which WebKit reports as "ResizeObserver loop completed with undelivered notifications".
   const virtualizer = useVirtualizerSnapshot<Element, Element>({
     count,
     getScrollElement,
     estimateSize,
     overscan,
-    useAnimationFrameWithResizeObserver: true,
     ...(rangeExtractor === undefined ? {} : { rangeExtractor }),
   });
   const { measure } = virtualizer;
