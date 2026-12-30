@@ -92,39 +92,40 @@ test('negative control: a row that is not a line (the marker where lines were dr
 });
 
 const POD = 'nightly-report-gzjwl';
+const AT = 'kind-check';
 
-test('a session alone in the tool is named for its Pod while it runs, and for the Pod and its state once it has ended (A22: no scope for a lone session; SCT1: the name carries the state)', () => {
-  assert.equal(tabNameOf(POD, 'running'), POD);
-  assert.equal(tabNameOf(POD, 'ended'), `${POD}, ended`);
-  assert.deepEqual(compareTabName(POD, POD, 'running'), []);
-  assert.deepEqual(compareTabName(`${POD}, ended`, POD, 'ended'), []);
+test("a session's tab is named for its Pod and its connection while it runs, and says its state once it has ended (#2710: the strip holds all connections; SCT1: the name carries the state)", () => {
+  assert.equal(tabNameOf(POD, AT, 'running'), `${POD} · kind-check`);
+  assert.equal(tabNameOf(POD, AT, 'ended'), `${POD} · kind-check, ended`);
+  assert.deepEqual(compareTabName(`${POD} · kind-check`, POD, AT, 'running'), []);
+  assert.deepEqual(compareTabName(`${POD} · kind-check, ended`, POD, AT, 'ended'), []);
 });
 
-test('negative control: the name of the old rule (the Pod, then the connection), an ended session named without its state, a running one named with it, another Pod and no tab are each reported', () => {
+test('negative control: a name without the connection, another connection, an ended session named without its state, a running one named with it, another Pod and no tab are each reported', () => {
   assert.match(
-    compareTabName(`${POD} · kind-check`, POD, 'ended').join('\n'),
-    /named "nightly-report-gzjwl · kind-check", wanted "nightly-report-gzjwl, ended"/,
+    compareTabName(POD, POD, AT, 'running').join('\n'),
+    /named "nightly-report-gzjwl", wanted "nightly-report-gzjwl · kind-check"/,
   );
   assert.match(
-    compareTabName(`${POD} · kind-check, ended`, POD, 'ended').join('\n'),
-    /named "nightly-report-gzjwl · kind-check, ended", wanted "nightly-report-gzjwl, ended"/,
+    compareTabName(`${POD} · kind-other`, POD, AT, 'running').join('\n'),
+    /named "nightly-report-gzjwl · kind-other", wanted "nightly-report-gzjwl · kind-check"/,
   );
   assert.match(
-    compareTabName(POD, POD, 'ended').join('\n'),
-    /named "nightly-report-gzjwl", wanted "nightly-report-gzjwl, ended"/,
+    compareTabName(`${POD} · kind-check`, POD, AT, 'ended').join('\n'),
+    /named "nightly-report-gzjwl · kind-check", wanted "nightly-report-gzjwl · kind-check, ended"/,
   );
   assert.match(
-    compareTabName(`${POD}, ended`, POD, 'running').join('\n'),
-    /named "nightly-report-gzjwl, ended", wanted "nightly-report-gzjwl"/,
+    compareTabName(`${POD} · kind-check, ended`, POD, AT, 'running').join('\n'),
+    /named "nightly-report-gzjwl · kind-check, ended", wanted "nightly-report-gzjwl · kind-check"/,
   );
   assert.match(
-    compareTabName('another-pod, ended', POD, 'ended').join('\n'),
-    /named "another-pod, ended"/,
+    compareTabName('another-pod · kind-check', POD, AT, 'running').join('\n'),
+    /named "another-pod · kind-check"/,
   );
-  assert.match(compareTabName(undefined, POD, 'ended').join('\n'), /there is no tab to name/);
+  assert.match(compareTabName(undefined, POD, AT, 'ended').join('\n'), /there is no tab to name/);
 });
 
-// LOGS-MS: a Completed Pod's session stays open (its sources end, it does not), so the check reads the strip's words and a tab named for the Pod alone.
+// LOGS-MS: a Completed Pod's session stays open (its sources end, it does not), so the check reads the strip's words and a tab that says no state.
 test("every source ended is told by the strip's words, with the line count that follows them", () => {
   assert.equal(SOURCES_ENDED, 'Every source has ended');
   assert.deepEqual(compareEnded('Every source has ended1 line'), []);
@@ -141,50 +142,43 @@ test('negative control: a strip that says the session is still following, or not
 });
 
 const RUNNING = LOGS_RUNNING.name;
+const RUNNING_TAB = `${RUNNING} · kind-check`;
 const repressed = {
   before: 2,
-  first: { tabs: [RUNNING], sessions: 3 },
-  second: { tabs: [RUNNING], sessions: 3 },
+  first: { tabs: [RUNNING_TAB], sessions: 3 },
+  second: { tabs: [RUNNING_TAB], sessions: 3 },
   closed: { sessions: 2 },
 };
+const repressProblems = (over) => compareRepress({ ...repressed, ...over }, RUNNING, AT).join('\n');
 
-test('a running Pod pressed twice shows its one session: one tab named for the Pod, one log session more, and the host back to what it held once the tab is closed', () => {
+test('a running Pod pressed twice shows its one session: one tab named for the Pod and its connection, one log session more, and the host back to what it held once the tab is closed', () => {
   assert.deepEqual(LOGS_RUNNING, { namespace: 'checkout', name: 'logs-twice' });
-  assert.deepEqual(compareRepress(repressed, RUNNING), []);
+  assert.deepEqual(compareRepress(repressed, RUNNING, AT), []);
 });
 
-test('negative control: a second tab, a second stream, a tab named with a number or a scope, a session left open and no first session are each reported', () => {
+test('negative control: a second tab, a second stream, a tab named with a number or without its connection, a session left open and no first session are each reported', () => {
   assert.match(
-    compareRepress(
-      { ...repressed, second: { tabs: [RUNNING, `${RUNNING} (2)`], sessions: 3 } },
-      RUNNING,
-    ).join('\n'),
+    repressProblems({ second: { tabs: [RUNNING_TAB, `${RUNNING} (2)`], sessions: 3 } }),
     /after the second press the Logs tool holds 2 tabs/,
   );
   assert.match(
-    compareRepress({ ...repressed, second: { tabs: [RUNNING], sessions: 4 } }, RUNNING).join('\n'),
+    repressProblems({ second: { tabs: [RUNNING_TAB], sessions: 4 } }),
     /the SDK holds 4 sessions after the second press, wanted 3/,
   );
   assert.match(
-    compareRepress(
-      { ...repressed, second: { tabs: [`${RUNNING} (2)`], sessions: 3 } },
-      RUNNING,
-    ).join('\n'),
-    /after the second press: the session's tab is named "logs-twice \(2\)", wanted "logs-twice"/,
+    repressProblems({ second: { tabs: [`${RUNNING} (2) · kind-check`], sessions: 3 } }),
+    /after the second press: the session's tab is named "logs-twice \(2\) · kind-check", wanted "logs-twice · kind-check"/,
   );
   assert.match(
-    compareRepress(
-      { ...repressed, first: { tabs: [`${RUNNING} · kind-check`], sessions: 3 } },
-      RUNNING,
-    ).join('\n'),
-    /after the first press: the session's tab is named "logs-twice · kind-check"/,
+    repressProblems({ first: { tabs: [RUNNING], sessions: 3 } }),
+    /after the first press: the session's tab is named "logs-twice", wanted "logs-twice · kind-check"/,
   );
   assert.match(
-    compareRepress({ ...repressed, closed: { sessions: 3 } }, RUNNING).join('\n'),
+    repressProblems({ closed: { sessions: 3 } }),
     /the SDK holds 3 sessions after the tab was closed, wanted 2/,
   );
   assert.match(
-    compareRepress({ ...repressed, first: { tabs: [], sessions: 2 } }, RUNNING).join('\n'),
+    repressProblems({ first: { tabs: [], sessions: 2 } }),
     /after the first press the Logs tool holds 0 tabs/,
   );
 });
@@ -324,7 +318,7 @@ test('the process that carries the readiness wait outlives the wait it carries, 
 // The Pod writes 5 lines a second in each of two containers: the strip is held to the 10 it makes, and the session replays its tail budget of 1,000 lines, 500 of each (LOGS-MS section 3.3; it replayed 1,000 of each before v2).
 const BUSY = { perSecond: busyRate(LOGS_BUSY), replayed: busyReplayed(LOGS_BUSY) };
 const strip = (lines, rate) =>
-  `${lines.toLocaleString('en-US')} lines · ${typeof rate === 'number' ? `${rate.toFixed(1)} lines/s` : NO_RATE} · Following`;
+  `Following · ${lines.toLocaleString('en-US')} lines · ${typeof rate === 'number' ? `${rate.toFixed(1)}/s` : NO_RATE}`;
 // The series a plugin that marks its replay gives: no rate until the source's word, then 0.0, then the Pod's own.
 const told = [
   strip(250, undefined),
@@ -390,13 +384,18 @@ test("the Pod's manifest has a container for each name, each with the script, an
 });
 
 test("readStrip reads the count and the rate off the strip's text, and tells a rate from the words that say there is none", () => {
-  assert.deepEqual(readStrip('1,000 lines · 4.9 lines/s · Following'), { lines: 1000, rate: 4.9 });
-  assert.deepEqual(readStrip('27 of 1,170 lines · 1,234.6 lines/s · Following'), {
+  // The numbers in the window's status bar (#2710): the state, the lines, the rate and what was dropped.
+  assert.deepEqual(readStrip('Following · 1,000 lines · 4.9/s'), { lines: 1000, rate: 4.9 });
+  assert.deepEqual(readStrip('Following · 27 of 1,170 lines · 1,234.6/s'), {
     lines: 1170,
     rate: 1234.6,
   });
-  assert.deepEqual(readStrip('250 lines · No rate · Following'), { lines: 250, rate: 'none' });
-  assert.deepEqual(readStrip('3 lines · 0.0 lines/s · Following'), { lines: 3, rate: 0 });
+  assert.deepEqual(readStrip('Following · 250 lines · No rate'), { lines: 250, rate: 'none' });
+  assert.deepEqual(readStrip('Scrolled back · 1 line · 0.0/s'), { lines: 1, rate: 0 });
+  assert.deepEqual(readStrip('Following · 1,000 lines · No rate · 12 older lines dropped'), {
+    lines: 1000,
+    rate: 'none',
+  });
   assert.deepEqual(readStrip(''), { lines: undefined, rate: undefined });
   assert.equal(NO_RATE, 'No rate');
 });

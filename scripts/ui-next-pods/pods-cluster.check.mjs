@@ -259,9 +259,12 @@ if (mode === 'control-fixture-absent') {
       `the page was sampled every 10 ms from the press: ${String(frames.samples)} samples read ${String(frames.distinct)} distinct pages, ${String(frames.loading.distinct)} of them with a row that was Loading (${String(frames.loading.samples)} samples), and it settled ${String(frames.settledAt)} ms after the press`,
     );
     assert.deepEqual(
-      read.tabs.map((tab) => tab.title),
-      ['Overview'],
-      "one tab: the landing's, turned into the Overview by the press on the connection",
+      read.tabs.map((tab) => [tab.title, tab.selected]),
+      [
+        ['Kubernetes', false],
+        ['Overview', true],
+      ],
+      "two tabs: the landing's as it was, and the Overview the press on the connection opened beside it, on screen",
     );
     assert.deepEqual(
       read.headings,
@@ -439,16 +442,16 @@ if (mode === 'control-fixture-absent') {
   });
 
   // The first real log stream of the new stack (P1b-3b): the Logs command of a Pod's page opens a session in the host's Logs tool, whose rows are the lines `kubectl logs --timestamps` prints, and closing its tab
-  // closes the host's session (logs.mjs). Parity mode only. The Pod is a finished Job's: its source ends at once. P1b-3d (A22): a session alone in the tool draws no scope (no `<pod> · <connection>`). LOGS-MS (log contract v2):
-  // the session outlives its sources, so after the Job's source has ended the tab is still named for the Pod alone (it read `<pod>, ended` when the whole session ended) and
+  // closes the host's session (logs.mjs). Parity mode only. The Pod is a finished Job's: its source ends at once. A session's tab says the Pod and its connection, `<pod> · <connection>`, whatever page is beside it (#2710). LOGS-MS (log contract v2):
+  // the session outlives its sources, so after the Job's source has ended the tab still says no state (it read `ended` when the whole session ended) and
   // the strip says "Every source has ended"; both are asserted, the name as the one exact name (compareTabName, compareEnded, with their controls in logs.test.mjs).
   test("the Logs command of a Pod opens a session with the lines kubectl logs prints, and closing its tab closes the host's session", async () => {
-    const { read, pod } = await checkLogs({ browser, baseURL, kubeconfig });
+    const { read, pod, connection } = await checkLogs({ browser, baseURL, kubeconfig });
     assert.ok(read.rows.length > 0, 'the session has lines');
     assert.deepEqual(
-      compareTabName(read.tabs[0], pod.name, 'running'),
+      compareTabName(read.tabs[0], pod.name, connection, 'running'),
       [],
-      `the session's tab is named for the Pod alone, its session stays open: ${JSON.stringify(read.tabs)}`,
+      `the session's tab is named for the Pod and its connection, and says no state, its session stays open: ${JSON.stringify(read.tabs)}`,
     );
     assert.deepEqual(
       compareEnded(read.status),
@@ -457,7 +460,7 @@ if (mode === 'control-fixture-absent') {
     );
   });
 
-  // P1b-3d (A22: a session is its plugin and its target): the Logs command of a RUNNING Pod, pressed twice, shows its one session: one tab, named for the Pod, one log session more and not two (logs.mjs, `compareRepress`,
+  // P1b-3d (A22: a session is its plugin and its target): the Logs command of a RUNNING Pod, pressed twice, shows its one session: one tab, named for the Pod and its connection, one log session more and not two (logs.mjs, `compareRepress`,
   // with its controls in logs.test.mjs; parity.mjs, `checkLogsTwice`). The first proof of a re-activation against a real cluster. Parity mode only; last, because it makes a Pod of its own.
   test('the Logs command of a running Pod pressed twice shows its one session: one tab, one log session', async () => {
     const { found } = await checkLogsTwice({ browser, baseURL, kubeconfig });

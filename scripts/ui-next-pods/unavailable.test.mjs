@@ -14,6 +14,8 @@ import {
   MANIFEST,
   REASON,
   refusedRequests,
+  closedSignalSession,
+  SIGNAL_CLOSE,
   VERSION,
 } from './unavailable.mjs';
 
@@ -86,6 +88,31 @@ test('negative control: the admission the host refused (what the page drew as "C
   assert.deepEqual(refusedRequests([failure(422, ADMISSION, asked)]), [
     `POST /wails/runtime -> 422: asked ${asked} | answered ${ADMISSION}`,
   ]);
+});
+
+test("the second Close of a signal session that a Close ended is the runtime's own word and no refusal; a session no Close ended, a third Close, another answer and another call are each reported", () => {
+  const close = (id) =>
+    `{"object":0,"method":0,"args":{"call-id":"c1","methodID":${String(SIGNAL_CLOSE)},"args":["${id}"]}}`;
+  const gone =
+    '{"message":"{\\"type\\":\\"omniview:resource/not-found\\",\\"status\\":404,\\"code\\":\\"NOT_FOUND\\"}"}';
+  const closed = new Set(['a']);
+  assert.equal(closedSignalSession(close('a')), 'a');
+  assert.equal(closedSignalSession(ENUMERATE), undefined);
+  assert.equal(closedSignalSession(''), undefined);
+  assert.deepEqual(refusedRequests([failure(422, gone, close('a'))], closed), []);
+  assert.equal(refusedRequests([failure(422, gone, close('b'))], closed).length, 1);
+  assert.equal(refusedRequests([failure(422, gone, close('a'))]).length, 1);
+  assert.equal(
+    refusedRequests([failure(422, gone, close('a')), failure(422, gone, close('a'))], closed)
+      .length,
+    1,
+  );
+  assert.equal(refusedRequests([failure(422, CANCELLED, close('a'))], closed).length, 1);
+  assert.equal(
+    refusedRequests([failure(422, gone, '{"args":{"methodID":3276991559,"args":["a"]}}')], closed)
+      .length,
+    1,
+  );
 });
 
 test('negative control: a cancelled answer is a refused request whatever call it answers, and so is any other 4xx or 5xx: the page hangs up on what it cancels, so one that arrives is not its own', () => {

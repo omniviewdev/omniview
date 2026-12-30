@@ -39,16 +39,49 @@ export function compareAvailability(printed) {
   return [];
 }
 
+/** `Close` of the host's signals service (`_desktop_service.Close` in ui-next/telemetry/bindingNames.gen.ts), by the number the page calls it with. */
+export const SIGNAL_CLOSE = 3578989126;
+
+/** The signal session a call asks to close, from the call's body; `undefined` for any other call. */
+export function closedSignalSession(asked) {
+  try {
+    const { methodID, args } = JSON.parse(asked).args;
+    return methodID === SIGNAL_CLOSE ? args[0] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * The requests the page made that the host refused (status 400 or more), as readable lines. None is excused: a call the page cancels hangs up on its own request (the Wails runtime patch,
+ * The requests the page made that the host refused (status 400 or more), as readable lines. A call the page cancels hangs up on its own request (the Wails runtime patch,
  * `patches/@wailsio__runtime@3.1.0.patch`), so a 422 with code CANCELLED that arrives here is the host cancelling a call the page did not.
+ *
+ * ONE answer is not a refusal. The runtime that leaves a signal session before the call that opens it has answered says Close twice, at once and again after the answer, because either call may come before there is a session
+ * (packages/omniviewdev-runtime/src/signals/session.ts, `release`): one of the two is answered NOT_FOUND. So a session that one Close ended may have ONE Close answered NOT_FOUND. A session no Close ended has none excused.
  *   failures   { status, method, path, asked, answered } of each response of 400 or more
+ *   closed     the signal sessions a Close of the page ended
  */
-export function refusedRequests(failures) {
-  return failures.map(
-    (failure) =>
-      `${failure.method} ${failure.path} -> ${String(failure.status)}: asked ${failure.asked} | answered ${failure.answered}`,
-  );
+export function refusedRequests(failures, closed = new Set()) {
+  const excused = new Set();
+  return failures
+    .filter((failure) => {
+      const session = closedSignalSession(failure.asked);
+      if (
+        session === undefined ||
+        !closed.has(session) ||
+        excused.has(session) ||
+        !failure.answered.includes('omniview:resource/not-found')
+      ) {
+        return true;
+      }
+
+      excused.add(session);
+      return false;
+    })
+    .map(
+      (failure) =>
+        `${failure.method} ${failure.path} -> ${String(failure.status)}: asked ${failure.asked} | answered ${failure.answered}`,
+    );
 }
 
 /** The fact's value as an object: the host hands it over as the JSON the plugin put there, an object, or (an older shape) the text of one. */
