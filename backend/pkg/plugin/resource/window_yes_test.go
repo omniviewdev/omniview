@@ -15,6 +15,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -283,14 +284,10 @@ func TestADeleteThatIsProvenUnsentIsSentOnceMore(t *testing.T) {
 	}
 }
 
-// untilStopped waits for an end to stop the write of ctx.
-func untilStopped(ctx context.Context, t *testing.T) {
+// untilEnding waits for an end that has its yes, which lets nothing more start.
+func untilEnding(t *testing.T, f deleteEndFixture) {
 	t.Helper()
-	select {
-	case <-ctx.Done():
-	case <-time.After(10 * time.Second):
-		t.Error("the write was not stopped")
-	}
+	assert.Eventually(t, func() bool { return f.ctrl.Runs().Refuses("p1", "conn-1") != nil }, 10*time.Second, time.Millisecond, "nothing ends")
 }
 
 // deleteEndFixture is a delete that is on its way when something ends it.
@@ -312,20 +309,20 @@ func deleteEnds() map[string]func(context.Context, *testing.T, deleteEndFixture)
 				}
 			}
 		},
-		"a quit": func(ctx context.Context, t *testing.T, f deleteEndFixture) {
+		"a quit": func(_ context.Context, t *testing.T, f deleteEndFixture) {
 			quit, over := context.WithCancel(t.Context())
 			t.Cleanup(over)
 			go actions.NewEndings(f.ctrl.Hub, nil).StopNow(quit)
-			untilStopped(ctx, t)
+			untilEnding(t, f)
 		},
-		"a disconnect that was said yes to": func(ctx context.Context, t *testing.T, f deleteEndFixture) {
+		"a disconnect that was said yes to": func(_ context.Context, t *testing.T, f deleteEndFixture) {
 			go func() {
 				release, _, err := actions.NewEndings(f.ctrl.Hub, nil).PrepareConnection(t.Context(), "p1", "conn-1", "Disconnect", "disconnect")
 				if err == nil {
 					release()
 				}
 			}()
-			untilStopped(ctx, t)
+			untilEnding(t, f)
 		},
 		"a disconnect that is over": func(_ context.Context, t *testing.T, f deleteEndFixture) {
 			_, err := f.ctrl.StopConnection(testInvocationContext(), "p1", "conn-1")
@@ -343,15 +340,32 @@ func deleteEnds() map[string]func(context.Context, *testing.T, deleteEndFixture)
 // What a person does between the refusal and the second send holds for the second send: nothing goes out after a stop, a disconnect or the end of the window.
 func TestNoDeleteIsSentAgainAfterAnEnd(t *testing.T) {
 	for name, end := range deleteEnds() {
-		t.Run(name+", in the dialog", func(t *testing.T) { synctest.Test(t, func(t *testing.T) { testNoDeleteIsSentAgain(t, end, true) }) })
+		t.Run(name+", in the dialog", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) { testNoDeleteIsSentAgain(t, end, true, false) })
+		})
+		if name == "a stop" || name == "a disconnect that was said yes to" {
+			t.Run(name+", while the gate is asked", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) { testNoDeleteIsSentAgain(t, end, true, true) })
+			})
+		}
 		// The delete of the host's own window has no task to stop.
 		if name != "a stop" {
-			t.Run(name+", in the host's window", func(t *testing.T) { synctest.Test(t, func(t *testing.T) { testNoDeleteIsSentAgain(t, end, false) }) })
+			t.Run(name+", in the host's window", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) { testNoDeleteIsSentAgain(t, end, false, false) })
+			})
 		}
 	}
 }
 
-func testNoDeleteIsSentAgain(t *testing.T, end func(context.Context, *testing.T, deleteEndFixture), dialog bool) {
+// gateOnce lets every write pass, and runs first.
+type gateOnce func(context.Context)
+
+func (g gateOnce) Check(ctx context.Context, _ writegate.Ask) error {
+	g(ctx)
+	return nil
+}
+
+func testNoDeleteIsSentAgain(t *testing.T, end func(context.Context, *testing.T, deleteEndFixture), dialog, atGate bool) {
 	t.Helper()
 	f := deleteEndFixture{}
 	f.ctrl, _ = newTestControllerWithEmitter(t)
@@ -365,12 +379,21 @@ func testNoDeleteIsSentAgain(t *testing.T, end func(context.Context, *testing.T,
 	provider.MutateFunc = func(ctx context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
 		if sent.Add(1) == 1 {
 			now.Store(catalogWithAnother)
-			end(ctx, t, f)
+			if !atGate {
+				end(ctx, t, f)
+			}
 			return resourcev2.Record{}, resourcev2.WriteRefused(resourcev2.NewError(scopeCodeResetRequired, "The accepted catalog revision is no longer current."))
 		}
 		return batchDeleteRecord(resourcev2.GetRequest{Route: req.Route, Reference: req.Reference, Representation: "native"}), nil
 	}
 	registerMockPlugin(f.ctrl, "p1", provider)
+	if atGate {
+		f.ctrl.WriteGate().Use(gateOnce(func(ctx context.Context) {
+			if sent.Load() == 1 {
+				end(ctx, t, f)
+			}
+		}))
+	}
 	f.ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) { return true, nil })))
 	var open func(uint) context.Context
 	f.windows, open = newActionTestWindows(t.Context(), t, nil)
@@ -381,6 +404,9 @@ func testNoDeleteIsSentAgain(t *testing.T, end func(context.Context, *testing.T,
 		result, err = f.ctrl.RunDeleteBatch(f.windows.Context(f.call), "p1", nativeDeleteBatchRequest(t, f.ctrl, "one"))
 		for _, outcome := range result.Outcomes {
 			require.NotEqual(t, "accepted", outcome.Status)
+			if atGate {
+				require.Equal(t, "skipped", outcome.Status)
+			}
 		}
 	} else {
 		_, err = f.ctrl.Mutate(f.windows.Context(f.call), "p1", deleteConsentRequest(t, f.ctrl))

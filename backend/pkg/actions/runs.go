@@ -334,6 +334,10 @@ func (r *Runs) letGo(id string) (bool, <-chan struct{}) {
 		return false, r.changed
 	}
 	handle.outlived = true
+	if handle.stoppable != nil {
+		handle.stoppable.within = nil
+		r.changedLocked()
+	}
 	return true, nil
 }
 

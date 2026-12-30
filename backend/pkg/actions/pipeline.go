@@ -415,12 +415,15 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 		action = again
 		send = catalogContext(send, action.Request.Route, action.observation.key.stamp.Revision)
 		// The first call was made, whatever becomes of this one.
-		if pass, replyErr = h.ownPass(send, pluginID, action); replyErr == nil {
-			value, reached, replyErr = h.callUnary(send, pluginID, action, pass, prepared, func() {})
-		} else {
-			reached = false
+		next, refused := h.ownPass(send, pluginID, action)
+		switch {
+		case refused != nil:
+			reached, replyErr = false, refused
+		case !Stopped(send): // The gate can wait too.
+			value, reached, replyErr = h.callUnary(send, pluginID, action, next, prepared, func() {})
 		}
 	}
+	replyErr = UnsentIfStopped(send, replyErr)
 	if !dispatched {
 		// The grant of a borrowed connection could not be made: nothing reached the plugin, as for any refusal before dispatch.
 		if observation != nil {

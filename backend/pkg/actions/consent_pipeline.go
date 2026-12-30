@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -876,6 +877,7 @@ type batchApproval struct {
 	runCtx   context.Context
 	// leaveWindow stops the run of the whole batch ending with its window.
 	leaveWindow func() bool
+	batch       *countedBatch
 	principal   invocation.Principal
 	target      invocation.Target
 	fences      *batchDispatchFences
@@ -933,7 +935,8 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 		confirmation.Target.ResourceType != target.ResourceType {
 		return nil, nil, nil, resourcev2.NewError("FORBIDDEN", "The batch does not match the admitted invocation.")
 	}
-	ctx = h.withTraceStageFilter(ctx)
+	batch := &countedBatch{run: nil, answered: func() {}, stopped: atomic.Bool{}, gentle: atomic.Pointer[func()]{}, cut: nil, last: atomic.Bool{}}
+	ctx = h.withTraceStageFilter(context.WithValue(ctx, countedBatchKey{}, batch))
 	if err := recheckActionPolicy(ctx); err != nil {
 		return nil, nil, nil, err
 	}
@@ -958,11 +961,13 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 		stopRun()
 		return nil, nil, nil, err
 	}
+	batch.cut = stopRun
 	wait, stopWait := context.WithTimeout(pending.ctx, confirmationTimeout)
 	approval := &batchApproval{
-		hub: h, lifetime: lifetime, pending: pending, parent: nil, ctx: wait, runCtx: runCtx, leaveWindow: leaveWindow,
+		hub: h, lifetime: lifetime, pending: pending, parent: nil, ctx: wait, runCtx: runCtx, leaveWindow: leaveWindow, batch: batch,
 		principal: request.Principal(), target: target, fences: nil,
 		cleanup: func() {
+			batch.answered()
 			pending.end()
 			stopWait()
 			stopRun()
@@ -970,7 +975,7 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 		release: nil, done: sync.Once{},
 	}
 	requestCancel := func() error {
-		stopRun()
+		batch.stop()
 		if cancel != nil {
 			return cancel()
 		}
@@ -996,6 +1001,11 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 	if !approved(ctx) {
 		err = h.askApprover(approval.ctx, confirmation)
 	}
+	if err == nil {
+		// Before what the yes rests on is read again, which an end would cut without a question.
+		descriptor := requests[0].ExpectedDescriptor
+		err = batch.count(approval.ctx, h, target.Provider, cmp.Or(owner, ownerOf(descriptor)), parent.Current().Presentation.Title, parent)
+	}
 	if err != nil {
 		finishBatchRefusal(wait, parent, children, err)
 		approval.end()
@@ -1015,6 +1025,9 @@ func (a *batchApproval) checkOwner(ctx context.Context) error {
 	}
 	if err := a.runCtx.Err(); err != nil {
 		return err
+	}
+	if a.batch.stopped.Load() {
+		return context.Canceled
 	}
 	if err := a.hub.consentLifetime.Err(); err != nil {
 		return err

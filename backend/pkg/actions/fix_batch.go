@@ -392,6 +392,9 @@ func (h *Hub) askAndFix(
 		}
 		return outcome, err
 	}
+	window, stop := context.WithCancelCause(window)
+	defer stop(nil)
+	approval.batch.stopGently(func() { stop(errPlanStopped) })
 	writeCtx, cancel := context.WithCancel(writeCtx)
 	defer cancel()
 	defer context.AfterFunc(asking, cancel)()
@@ -518,7 +521,7 @@ func (h *Hub) writeFixes(
 			ended = replaced
 		}
 	}
-	tally.own = errors.Is(context.Cause(window), errPlanStopped)
+	tally.own = tally.own || errors.Is(context.Cause(window), errPlanStopped)
 	tally.leave(left)
 	tally.said = append(leftWords(left, name), said...)
 	if why := untried(&tally, ended, approval.windowGone(ctx, window), parent); why != "" {

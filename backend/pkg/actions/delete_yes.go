@@ -32,6 +32,8 @@ func actsOnYes(ctx context.Context) bool {
 // deleteRun is what the sends of one confirmed delete share: whether its server still answers. Once it does not, no further object is started and nothing more passes its gate, so that nothing is deleted by
 // itself when the server is back.
 type deleteRun struct {
+	// open ends when nothing more is to be sent: a person stopped the delete, or allowed an end.
+	open context.Context //nolint:containedctx // it is a signal, as halted is.
 	// halted ends when the server does not answer.
 	halted context.Context //nolint:containedctx // it is the signal the sends of one delete wait on.
 	halt   context.CancelFunc
@@ -41,9 +43,9 @@ type deleteRun struct {
 }
 
 // newDeleteRun watches the answers of one delete until the returned function is called. lost may be nil.
-func newDeleteRun(lost func() bool) (*deleteRun, func()) {
+func newDeleteRun(open context.Context, lost func() bool) (*deleteRun, func()) {
 	halted, halt := context.WithCancel(context.Background())
-	run := &deleteRun{halted: halted, halt: halt, heard: atomic.Int64{}, lost: lost}
+	run := &deleteRun{open: open, halted: halted, halt: halt, heard: atomic.Int64{}, lost: lost}
 	began, over := time.Now(), make(chan struct{})
 	go func() {
 		for {
