@@ -457,6 +457,39 @@ for (const engine of engines) {
     }
 
     await shell.close();
+
+    // The other lists of the two rows, by the same ways.
+    const rows = await open('tabs=30');
+    await rows.waitForTimeout(400);
+    const centre = async (selector) => {
+      const box = await rows.locator(selector).first().boundingBox();
+      return [box.x + box.width / 2, box.y + box.height / 2];
+    };
+    const LISTS = {
+      'the menu of Home': ['button[aria-label^="Apps and pages"]', 'left', '[role="menu"]'],
+      'the list of all tabs': ['[data-all-tabs] button', 'left', '[role="dialog"]'],
+      'the menu of a tab': [`${TAB}[data-active]`, 'right', '[role="menu"]'],
+      'the menu of a place': ['[data-shell-part="place"]', 'right', '[role="menu"]'],
+    };
+    for (const [name, [opener, button, list]] of Object.entries(LISTS)) {
+      for (const [way, act] of Object.entries({
+        'the page': () => rows.mouse.click(1000, 500),
+        'what moves the window': async () =>
+          rows.mouse.click(...(await centre('[data-shell-part="dragLane"]'))),
+        Escape: () => rows.keyboard.press('Escape'),
+      })) {
+        await rows.mouse.click(...(await centre(opener)), { button });
+        await rows.waitForTimeout(250);
+        const opened = await rows.locator(`${list}:visible`).count();
+        await act();
+        await rows.waitForTimeout(300);
+        const left = await rows.locator(`${list}:visible`).count();
+        if (opened === 0 || left > 0)
+          say('away', `${name}, ${way}`, opened === 0 ? 'it did not open' : 'it stays open');
+      }
+    }
+
+    await rows.close();
   } finally {
     await browser.close();
   }
