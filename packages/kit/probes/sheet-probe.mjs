@@ -351,7 +351,7 @@ async function steps(page, engine, where, size) {
 
     // axe (colour contrast included, which jsdom cannot judge) in Void and Light
     if (theme !== 'solarized-light') {
-      if (!(await page.evaluate(() => typeof window.axe !== 'undefined'))) await settled(page);
+      await settled(page);
       await page.addScriptTag({ path: AXE });
       const found = await page.evaluate(async () => {
         const result = await window.axe.run(

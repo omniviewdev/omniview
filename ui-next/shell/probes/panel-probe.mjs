@@ -43,10 +43,31 @@ import {
   NATIVE_VIEWPORTS,
   SAMPLER,
   buildFixtures,
-  open,
+  open as openPage,
   serveFixtures,
   sleep,
 } from './harness.mjs';
+
+/** Every page is opened at 2:35 in the morning, as the reference was: a card says since when a session is connected, and its width is that of the time's figures. */
+const CLOCK = `{
+  const early = new Date();
+  const late = early.getTime() - early.setHours(2, 35, 0, 0);
+  const now = Date.now;
+  const Real = Date;
+  window.Date = class extends Real {
+    constructor(...at) {
+      super(...(at.length === 0 ? [now() - late] : at));
+    }
+    static now() {
+      return now() - late;
+    }
+  };
+}`;
+const open = (browser, url, viewport, options = {}) =>
+  openPage(browser, url, viewport, {
+    ...options,
+    init: options.init === undefined ? CLOCK : `${CLOCK}\n;${options.init}`,
+  });
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REFERENCE = path.join(here, 'panel-reference.json');
