@@ -8,7 +8,8 @@ import {
   sameAction,
   type ActionIdentity,
 } from '../../../../shell/core/keymap/document';
-import { isRouted, type Context } from '../../../../shell/core/keymap/keymap';
+import { createKeymap, isRouted, type Context } from '../../../../shell/core/keymap/keymap';
+import { builtinRows } from '../../../../shell/core/keymap/schemes';
 import type { ActionHost } from '../host';
 import { followActive, triggerAction } from '../run';
 import { isOfferedToPeople, type ActionItemV1 } from '../types';
@@ -119,15 +120,17 @@ const runsHere = (command: string): boolean => isActionCommand(command) || !isRo
 /**
  * The `actions` route: what the window's keymap binds that no route of its own runs. An action the person accepted a chord for runs against the foreground target at the time of the press, not a captured
  * catalog frame; a host command the person gave a chord to (one without a route of its own) runs as the palette runs it.
+ * An action whose plugin is not there any more holds no key: what the host has on it for the tabs runs.
  */
 export function useActionChords(
   host: Pick<ActionHost, 'active' | 'current' | 'gone' | 'pin' | 'runner'> | undefined,
   run?: (command: string) => void,
+  pluginGone?: (plugin: string) => boolean,
 ): void {
   const bindings = keymapBindingsOf(window);
   useChordRoute(
     'actions',
-    (event, { keymap }) => {
+    (event, { keymap, platform, nativeWindow }) => {
       const hit = keymap.find(event, ACTION_CONTEXTS, runsHere);
       if (hit === undefined) {
         return;
@@ -147,6 +150,22 @@ export function useActionChords(
       }
 
       const item = actionFor(host.active(), binding);
+      if (item === undefined && pluginGone?.(binding.pluginID) === true) {
+        const { base, commands } = bindings.getSnapshot();
+        const free = createKeymap({
+          platform,
+          nativeWindow,
+          defaults: builtinRows(base),
+          commands,
+        }).route('tabs', event);
+        if (free !== undefined) {
+          event.preventDefault();
+          run?.(free.command);
+        }
+
+        return;
+      }
+
       if (item === undefined || !host.current(item)) {
         return;
       }

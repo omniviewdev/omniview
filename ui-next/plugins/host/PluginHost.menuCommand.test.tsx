@@ -66,6 +66,7 @@ afterEach(() => {
 /** The host's window service as far as the tree reads it: it keeps the listeners by event name, and tells the test which are listening. */
 function service() {
   const listeners = new Map<string, Set<(data: unknown) => void>>();
+  const emitted = vi.fn<WindowService['emit']>(async () => undefined);
   const on = vi.fn<WindowService['on']>((event, listener) => {
     const set = listeners.get(event) ?? new Set();
     set.add(listener);
@@ -81,10 +82,12 @@ function service() {
     confirmDiscard: async () => false,
     list: async () => [],
     on,
+    emit: emitted,
   } as unknown as WindowService;
   return {
     windows,
     on,
+    emitted,
     listening: () => listeners.get(EVENT)?.size ?? 0,
     emit: (data: unknown) => {
       act(() => {
@@ -362,6 +365,23 @@ describe("the menu's commands in a native window", () => {
       await Promise.resolve();
     });
     expect(heard.said).toHaveLength(2);
+    heard.stop();
+  });
+
+  it('goes back from the menu, says why when there is nowhere to go, and tells the app which of the two can go', async () => {
+    const world = service();
+    mount(world.windows);
+    await waitFor(() => {
+      expect(world.emitted).toHaveBeenLastCalledWith('window/history', {
+        back: false,
+        forward: false,
+      });
+    });
+    const heard = told();
+    world.emit('host.tab.back');
+    await waitFor(() => {
+      expect(heard.said).toEqual(['There is no tab']);
+    });
     heard.stop();
   });
 

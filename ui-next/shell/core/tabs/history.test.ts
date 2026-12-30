@@ -9,6 +9,77 @@ const sound = (h: Harness) => {
   expect(checkInvariants(h.state())).toEqual([]);
 };
 
+describe('a step to an entry of the list', () => {
+  it('goes there at once, keeps what is ahead, and gives each page what it kept', () => {
+    const h = boot({ home: false });
+    const a = h.open(cloudPage('alpha'));
+    h.store.setPageState(a, { at: 'alpha' });
+    h.store.navigate(a, cloudPage('beta'));
+    h.store.navigate(a, cloudPage('gamma'));
+    h.store.setPageState(a, { at: 'gamma' });
+
+    expect(h.store.goToEntry(0, a)).toMatchObject({ status: 'done' });
+    expect(tab(h, a).location.route).toMatchObject({ contribution: 'alpha' });
+    expect(tab(h, a).pageState).toEqual({ at: 'alpha' });
+    expect(tab(h, a).history.entries).toHaveLength(3);
+
+    h.store.goToEntry(2, a);
+    expect(tab(h, a).pageState).toEqual({ at: 'gamma' });
+    sound(h);
+  });
+
+  it('does nothing for the entry on screen, or one that is not there', () => {
+    const h = boot({ home: false });
+    const a = h.open(cloudPage('alpha'));
+    const before = h.state();
+
+    for (const index of [0, 1, -1, 0.5]) {
+      expect(h.store.goToEntry(index, a)).toMatchObject({ status: 'noop' });
+    }
+    expect(h.state()).toBe(before);
+  });
+
+  it.each(['a pin', 'an edit'])(
+    'opens the page beside a tab that holds its own, as Back does, and leaves that tab as it is (%s)',
+    (holds) => {
+      const h = boot({ home: false });
+      const a = h.open(cloudPage('alpha'));
+      h.store.setPageState(a, { at: 'alpha' });
+      h.store.navigate(a, cloudPage('beta'));
+      h.store.navigate(a, cloudPage('gamma'));
+      if (holds === 'a pin') {
+        h.store.pin(a, true);
+      } else {
+        h.store.setUnsaved(a, true);
+      }
+
+      expect(h.store.goToEntry(0, a)).toMatchObject({ status: 'done' });
+      const beside = h.active()!;
+      expect(beside).not.toBe(a);
+      expect(tab(h, beside).location.route).toMatchObject({ contribution: 'alpha' });
+      expect(tab(h, beside).pageState).toEqual({ at: 'alpha' });
+      expect(tab(h, a).location.route).toMatchObject({ contribution: 'gamma' });
+      expect(tab(h, a).history.index).toBe(2);
+      sound(h);
+    },
+  );
+
+  it('lists nothing ahead of a tab that holds its page, and goes nowhere there', () => {
+    const h = boot({ home: false });
+    const a = h.open(cloudPage('alpha'));
+    h.store.navigate(a, cloudPage('beta'));
+    h.store.navigate(a, cloudPage('gamma'));
+    h.store.goToEntry(0, a);
+    expect(h.store.historyList(a, 'forward')).toHaveLength(2);
+    h.store.pin(a, true);
+
+    expect(h.store.canForward(a)).toBe(false);
+    expect(h.store.historyList(a, 'forward')).toEqual([]);
+    expect(h.store.goToEntry(2, a)).toMatchObject({ status: 'noop' });
+    expect(h.state().order).toEqual([a]);
+  });
+});
+
 describe('history (ch16 S60)', () => {
   it('pushes on a navigation, replaces on an in-page change and a scope change, walks with Back and Forward, and is the same after tabs switch', () => {
     const h = boot({ home: false });

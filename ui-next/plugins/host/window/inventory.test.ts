@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { listedPlugin } from '../../testing';
 import {
   describePlugins,
+  pluginsOn,
   pluginsWithoutPage,
   themeRoleOwners,
   type InstalledPlugin,
@@ -57,6 +58,16 @@ describe('a plugin the host refused for its id', () => {
       { id: 'acme', name: 'Name of acme' },
     ]);
   });
+});
+
+it('counts a plugin with no interface as there, and one that is turned off as not', () => {
+  const listed = [
+    plugin({ id: 'faceless', hasPage: false, extension: { generation: 'g1' } }),
+    plugin({ id: 'off', enabled: false }),
+  ];
+
+  expect(describePlugins(listed)).toEqual([]);
+  expect([...pluginsOn(listed)]).toEqual(['faceless']);
 });
 
 describe('describePlugins', () => {

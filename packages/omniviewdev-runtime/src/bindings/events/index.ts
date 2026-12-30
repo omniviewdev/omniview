@@ -364,6 +364,11 @@ export const ViewdataBatch = "viewdata/batch";
 export const WebviewNotice = "webview/notice";
 
 /**
+ * Name of the custom event "window/history".
+ */
+export const WindowHistory = "window/history";
+
+/**
  * Name of the custom event "windows/changed".
  */
 export const WindowsChanged = "windows/changed";
