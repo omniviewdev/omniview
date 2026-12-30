@@ -83,6 +83,9 @@ type configTarget struct {
 // provider that was asked about; it needs a [ConfigCall.Current] to ask afterwards. A connection has one operation at a time: a second is [ErrBusy]. A Save or a Delete
 // that was sent retires the connection unless the plugin refused it before doing it, and a new Save whose outcome is not known is an [UncertainSaveError].
 //
+// A read of the settings of a plugin that keeps no datasources is answered with no form: Settings is nil, and there is no error. Every other operation on it is refused
+// with [ClassUnsupported].
+//
 // The request is copied: the caller may change it, and what it points to, once Configure has been called. A text that reads as a credential is refused wherever it stands.
 func (h *Hub) Configure(ctx context.Context, caller invocation.Principal, call ConfigCall) (signals.ConfigureResponse, error) {
 	ctx, end := startOp(ctx, "signals.configure")
@@ -90,6 +93,10 @@ func (h *Hub) Configure(ctx context.Context, caller invocation.Principal, call C
 	err := error(NewError(ClassFailed))
 	defer end(&err)
 	response, err := h.configure(ctx, caller, call)
+	if call.Request.Settings != nil && ClassOf(err) == ClassUnsupported {
+		// Whether a plugin keeps datasources is what a read of the form asks, and no is an answer to it.
+		err = nil
+	}
 	return response, err
 }
 
@@ -155,6 +162,12 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 	}
 	target.cross, target.front = cross, call.Front
 	h.settle(target)
+	if request.Settings != nil && !h.keepsDatasources(target) {
+		if err = h.mayAnswer(target); err == nil {
+			err = NewError(ClassUnsupported)
+		}
+		return none, err
+	}
 	// What a set-up left and its plugin could not remove is no datasource.
 	if h.unfinished(key.Plugin, namedDatasource(request)) {
 		return none, NewError(ClassNotFound)
@@ -379,6 +392,23 @@ func (h *Hub) configTarget(op *configOp, caller invocation.Principal, current fu
 	}
 	target.provider, target.settings = provider, settings
 	return target, nil
+}
+
+// keepsDatasources reports whether the provider may serve settings, by what its catalog declares: the one that the hub holds, or else one that is read for it. A catalog that
+// cannot be read says nothing, and the provider is then asked for the settings themselves.
+func (h *Hub) keepsDatasources(target configTarget) bool {
+	h.mu.Lock()
+	held := h.catalogs[target.op.key]
+	if held != nil && held.job == nil && held.failure == "" && time.Now().Before(held.expires) {
+		keeps := held.catalog.Configure
+		h.mu.Unlock()
+		return keeps
+	}
+	h.mu.Unlock()
+	ctx, cancel := context.WithTimeout(target.op.ctx, DescribeDeadline)
+	defer cancel()
+	catalog, err := target.provider.Describe(ctx, signals.DescribeRequest{Connection: target.op.key.Connection})
+	return err != nil || catalog.Configure
 }
 
 // mayAnswer asks again what let the caller in: its window is still there, and the rules still let it read the connection; and then whether the operation still stands,

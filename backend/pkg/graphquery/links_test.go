@@ -345,7 +345,7 @@ func TestAReadOfAnotherInstantSaysWhichLiveEndsItLeftOut(t *testing.T) {
 // that asks the host to list again, and it asks only for the connections the person reads.
 func TestACallSaysWhatTheIndexDoesNotKnowYet(t *testing.T) {
 	w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{gadget(), widget("far", farName, true, false)}, 1)
-	w.src.Follow(graphextract.KeySource{Plugin: "globex", Connection: "c-" + globexEnv, Type: "gadgets", Session: 2, Polled: true})
+	w.src.Follow(graphextract.KeySource{Plugin: "globex", Connection: "c-" + globexEnv, Type: "gadgets", Session: 2, Polled: true}, nil)
 	w.src.left[access.Key{Plugin: "globex", Connection: "c-" + globexEnv}] = []KeyLeft{{Kind: serialKind, Reason: "unresolved", Count: 2}}
 
 	hood, err := w.read(invocation.NewScope(invocation.KindWindow), "gadget", NeighbourhoodRequest{Up: 1, Down: 1}, WithPerson())
@@ -407,7 +407,7 @@ func TestALinkIntoTheHostEnvironmentIsShownToTheHostAlone(t *testing.T) {
 func TestAnAgentThatMayReadBothConnectionsAsksNoConnectionToListAgainAndIsToldNothingOfTheIndex(t *testing.T) {
 	bothConnections := access.WithAgents(accesstest.NewAgents("session-1", access.Key{Plugin: "acme", Connection: "c-" + acmeEnv}, access.Key{Plugin: "globex", Connection: "c-" + globexEnv}))
 	w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{gadget(), widget("far", farName, true, false)}, 1, bothConnections)
-	w.src.Follow(graphextract.KeySource{Plugin: "globex", Connection: "c-" + globexEnv, Type: "gadgets", Session: 2, Polled: true})
+	w.src.Follow(graphextract.KeySource{Plugin: "globex", Connection: "c-" + globexEnv, Type: "gadgets", Session: 2, Polled: true}, nil)
 	w.src.left[access.Key{Plugin: "globex", Connection: "c-" + globexEnv}] = []KeyLeft{{Kind: serialKind, Reason: "unresolved", Count: 2}}
 
 	person, err := w.read(invocation.NewScope(invocation.KindWindow), "gadget", NeighbourhoodRequest{Up: 1, Down: 1, Links: LinksAll}, WithPerson(), WithStubs())
@@ -441,7 +441,7 @@ func TestLinkedConnectionAdmissionPrecedesTheWalkAndCoverage(t *testing.T) {
 			t.Run(fmt.Sprintf("liveRoot=%v/%s", live, deny), func(t *testing.T) {
 				w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{root, widget("far", farName, false, false)}, 1,
 					access.WithRecording(func(plugin, _ string) bool { return deny != "recording" || plugin != "globex" }))
-				w.src.Follow(graphextract.KeySource{Plugin: "globex", Connection: "c-" + globexEnv, Type: "another", Session: 2, Polled: true})
+				w.src.Follow(graphextract.KeySource{Plugin: "globex", Connection: "c-" + globexEnv, Type: "another", Session: 2, Polled: true}, nil)
 				scope := invocation.NewScope(invocation.KindWindow)
 				boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
 					if deny == "boundary" && target.Provider == "globex" {

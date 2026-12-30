@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { LinkProvider, type LinkHandler } from '../Link';
 import { MenuHost } from '../Menu';
+import { Columns } from './engine/columns';
 import { MarkdownDocument } from './engine/document';
 import type { DocumentNode, HtmlAttributes } from './engine/html';
 import { createAddresses } from './view/addresses';
@@ -319,4 +320,85 @@ it('keeps the limits in names, notes, regions, the outline and the parts of a pl
   for (const { id } of headings) {
     expect(container.querySelector(`[id$="h-${id}"]`)).not.toBeNull();
   }
+});
+
+it('breaks a word in a cell only when it is longer than a key, first where it divides, and never one outside of a table', async () => {
+  const key = 'server.certificate.privateKey.rotation'; // 38
+  const long = 'configs.params.applicationSetController.allowed.scm.providers';
+  const { container } = render(
+    <Markdown
+      source={`${long}\n\n| Key | \`${long}\` |\n|--|--|\n| ${key} | ${long} |\n| ${'a'.repeat(5000)} | |`}
+    />,
+  );
+  await vi.waitFor(() => {
+    expect(container.querySelector('td')).not.toBeNull();
+  });
+  const [inKey, inLong, inEndless] = [...container.querySelectorAll('td')];
+  expect(inKey?.innerHTML).toBe(key);
+  expect(inLong?.textContent).toBe(long);
+  expect(inLong?.innerHTML).toContain('configs.<wbr>params.application<wbr>SetController.<wbr>');
+  expect(inEndless?.querySelectorAll('*')).toHaveLength(1);
+  expect(container.querySelector('th code wbr')).not.toBeNull();
+  expect(container.querySelector('p wbr')).toBeNull();
+});
+
+it('gives the parts of a long table the same widths, by the words of all of them', async () => {
+  const row = (at: number) => `| key.${at} | int | ${'word '.repeat(30)} |`;
+  const rows = Array.from({ length: 400 }, (_, at) => row(at));
+  const source = `| Key | Type | Description |\n|--|--|--|\n${rows.join('\n')}\n| ${'k'.repeat(30)} | boolean | b |`;
+  const { container } = render(<Markdown source={source} />);
+  const widthsOf = (table: Element) =>
+    [...table.querySelectorAll('col')].map((col) => col.style.getPropertyValue('--_characters'));
+  await vi.waitFor(() => {
+    expect(container.querySelectorAll('table').length).toBeGreaterThan(1);
+  });
+  for (const table of container.querySelectorAll('table')) {
+    expect(widthsOf(table)).toEqual(['36', '8', '']);
+  }
+});
+
+it('gives a part of a table the columns of its heading, however long a row is, and one without words its place', async () => {
+  const rows = Array.from({ length: 400 }, (_, at) => `| ${at} | | ${'word '.repeat(30)} |`);
+  const source = `| Key | | Text |\n|--|--|--|\n${rows.join('\n')}\n${'|a'.repeat(50_000)}\n${rows.join('\n')}`;
+  const { container } = render(<Markdown source={source} />);
+  await vi.waitFor(() => {
+    expect(container.querySelectorAll('table').length).toBeGreaterThan(1);
+  });
+  for (const table of container.querySelectorAll('table')) {
+    expect(
+      [...table.querySelectorAll('col')].map((col) => col.style.getPropertyValue('--_characters')),
+    ).toEqual(['5', '0', '']);
+  }
+});
+
+it('counts each kind of character as wide as it is', () => {
+  const widthOf = (cell: string) => {
+    const columns = new Columns(1);
+    columns.add('| a |\n|--|');
+    columns.add(`| ${cell} |`);
+    return columns.widths()[0]!;
+  };
+  const plain = widthOf('server.replicas');
+  for (const wider of ['`server.replicas`', '**server.replicas**', 'SERVER_REPLICAS']) {
+    expect(widthOf(wider), wider).toBeGreaterThan(plain);
+  }
+
+  // A digit is 1 / 0.8.
+  expect(widthOf('1234567890123456789012345678')).toBeGreaterThanOrEqual(35);
+  expect(widthOf('fill.list.trill')).toBeLessThan(plain);
+});
+
+it('says of a cell whether its long word stands in one piece', async () => {
+  const half = 'a'.repeat(30);
+  const { container } = render(
+    <Markdown
+      source={`| A | B | C |\n|--|--|--|\n| ${half} | \`${half}${half}\` | **${half}**.${half} |`}
+    />,
+  );
+  await vi.waitFor(() => {
+    expect(container.querySelector('td')).not.toBeNull();
+  });
+  expect(
+    [...container.querySelectorAll('td')].map((cell) => cell.getAttribute('data-ov-long')),
+  ).toEqual([null, 'whole', 'pieces']);
 });

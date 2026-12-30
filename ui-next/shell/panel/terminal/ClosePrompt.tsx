@@ -49,13 +49,7 @@ function PromptDialog({ guard, prompt }: PromptDialogProps) {
     return () => {
       const result = answered.current;
       if (result?.status === 'done') {
-        // The session is gone: focus its neighbour or the tool itself when this was the last session.
-        if (result.active === null) {
-          focusTab('panelTools', TERMINAL_TOOL_ID);
-        } else {
-          focusTab('sessionTabs', result.active);
-        }
-
+        guard.closed(result);
         return;
       }
 

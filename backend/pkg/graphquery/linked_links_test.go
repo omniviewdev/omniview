@@ -159,7 +159,7 @@ func TestALinkedReadSaysThatTheIndexDoesNotKnowTheTypesOfALiveEndYet(t *testing.
 	for _, typ := range awsFixtureTypes {
 		source := graphextract.KeySource{Plugin: "aws", Connection: accountConnection, Type: typ, Session: 1, Polled: true}
 		w.src.Forget(source)
-		w.src.Follow(source)
+		w.src.Follow(source, nil)
 	}
 
 	got := w.windowLinked(LinkedRequest{Types: awsFixtureTypes}, ingressWeb)
@@ -317,10 +317,10 @@ func TestAPageOfAPluginIsGivenNoLinkByAnAnchoredLinkedRead(t *testing.T) {
 	index := links.New(links.DefaultLimits())
 	t.Cleanup(index.Close)
 	source := graphextract.KeySource{Plugin: "acme", Connection: "a1", Type: "gadgets", Session: 1, Polled: false}
-	index.Follow(source)
+	index.Follow(source, nil)
 	index.Begin(source, "")
 	index.Part(source, "", []graphextract.KeyMember{{Scope: "", Name: "gadget-2", Keys: holder.Keys}})
-	index.End(source, "", true, time.Unix(1, 0))
+	index.End(source, true, time.Unix(1, 0))
 	w.hub.links = &worldSource{
 		Index: index, rules: rules, sensitive: nil, left: nil, recorded: map[access.Key][]string{{Plugin: "acme", Connection: "a1"}: {"gadgets"}},
 		bearing: []KeyBearing{{Plugin: "acme", Connection: "a1", Planned: true, Types: []string{"gadgets"}}}, unplanned: nil, holds: nil,

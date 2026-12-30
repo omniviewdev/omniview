@@ -221,6 +221,7 @@ export function createHostSlots(
   slots.registerEditor({
     id: 'host:theme-picker',
     concise: true,
+    wide: true,
     rollback: true,
     render: ({ field, choose }) => (
       <ThemePicker

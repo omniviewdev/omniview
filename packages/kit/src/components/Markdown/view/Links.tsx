@@ -69,7 +69,7 @@ type DocumentLinkProps = {
 
 export function DocumentLink({ href, isAddress, children }: DocumentLinkProps): ReactNode {
   const { addresses, openLink } = useSettings();
-  const leaves = useLinkHandler()?.external !== undefined;
+  const isHosted = useLinkHandler() !== null;
   if (href.startsWith('#')) {
     return <FragmentLink fragment={href.slice(1)}>{children}</FragmentLink>;
   }
@@ -81,7 +81,7 @@ export function DocumentLink({ href, isAddress, children }: DocumentLinkProps): 
 
   // The words of a link are the author's, and so is a title, which could name another address: the tip shows the true one.
   const addressTip = tip(address)['data-ov-tip'];
-  if (openLink === undefined && leaves) {
+  if (openLink === undefined && isHosted) {
     return <ExternalLink address={address}>{children}</ExternalLink>;
   }
 

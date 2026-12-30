@@ -9,23 +9,6 @@
     min-block-size: 0;
   }
 
-  /* 36 px, as the row of a log. It is always there, so no state moves the screen. */
-  .row {
-    display: flex;
-    flex: 0 0 36px;
-    align-items: center;
-    gap: var(--ov-spacing-8);
-    box-sizing: border-box;
-    min-inline-size: 0;
-    block-size: 36px;
-    padding-inline: var(--ov-spacing-12) var(--ov-spacing-8);
-    border-block-end: 1px solid var(--ov-border-subtle);
-  }
-
-  .row[data-tone='warning'] {
-    background-color: var(--ov-warning-bg);
-  }
-
   /* The box of the screen. It is the positioning context of what floats over the screen (the find bar, `find/FindBar.module.css`), which covers the screen and moves nothing in it. */
   .main {
     position: relative;
@@ -126,11 +109,12 @@
 
   /* How the terminal stands, and once it is over what that means for the person: input is off, the output stays readable. It takes the room between the name and the tools and gives way with an ellipsis. A running terminal says nothing here. */
   .lane {
+    position: relative;
     display: flex;
-    flex: 1 1 0;
+    flex: 1 0 0;
     align-items: center;
     gap: var(--ov-spacing-12);
-    min-inline-size: 0;
+    min-inline-size: min-content;
     color: var(--ov-fg-muted);
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);
@@ -145,18 +129,58 @@
     white-space: nowrap;
   }
 
+  /* How it ended is never cut. */
   .laneWords {
     flex: 0 0 auto;
     color: var(--ov-fg);
   }
 
+  /* What that means takes only the room that is left: its tip has it whole. */
   .laneNote {
+    flex: 1 1 0;
+    inline-size: 0;
     min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  /* What the person can do about it (Take it back, Restart), after the words. */
+  /* The least room: how it ended is on two lines, and what is longer is in its tip. */
+  :is([data-ov-room='least'], [data-ov-room='last']) .lane {
+    gap: var(--ov-spacing-6);
+  }
+
+  :is([data-ov-room='least'], [data-ov-room='last']) .laneWords {
+    display: -webkit-box;
+    inline-size: 72px;
+    overflow: hidden;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  :is([data-ov-room='least'], [data-ov-room='last']) .laneNote {
+    position: absolute;
+    inline-size: 1px;
+    min-inline-size: 0;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  [data-ov-room='last'] .laneWords:has(~ .laneActions > [data-shell-part='terminalTakeBack']) {
+    inline-size: 44px;
+  }
+
+  .laneWords[data-unseen] {
+    position: absolute;
+    inline-size: 1px;
+    min-inline-size: 0;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  /* What the person can do about it (Take it back, Restart), after the words. Never cut and never covered. */
   .laneActions {
     display: inline-flex;
     flex: 0 0 auto;

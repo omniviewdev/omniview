@@ -45,6 +45,8 @@ type ingestScopes struct {
 	mode ingestScopeMode
 	// keys holds the scope key of every population of a finite scope, sorted.
 	keys []string
+	// selected holds, for the scopes that the members name, the values that the session lists of each dimension that it does not list all of, sorted.
+	selected map[string][]string
 }
 
 // ingestType is one type of a catalog the ingest records, with everything its session needs.
@@ -82,6 +84,26 @@ type ingestType struct {
 	// keysOnly says that the source of the type writes nothing to the history: the type is not recorded, and is followed for its keys alone, which go to the feed of keys. A type that is recorded
 	// is not keysOnly, and its source writes to the history, and to the feed of keys too when the type declares keys and something takes them.
 	keysOnly bool
+}
+
+// asks says whether the session of the type lists the members of a scope: one of the dimensions that identify them now, in the values that the session lists of each.
+func (t *ingestType) asks(scope string) bool {
+	entries, err := graphhistory.ParseScopeKey(scope)
+	if err != nil || len(entries) != len(t.identity) {
+		return false
+	}
+	for _, entry := range entries {
+		if !slices.Contains(t.identity, entry.Dimension) {
+			return false
+		}
+		if selected, some := t.scopes.selected[entry.Dimension]; some && !slices.Contains(selected, entry.Value) {
+			return false
+		}
+	}
+	if t.scopes.mode == ingestScopeFinite {
+		return slices.Contains(t.scopes.keys, scope)
+	}
+	return true
 }
 
 // recorded says that the source of the type writes what it sees to the history.
@@ -177,19 +199,19 @@ func ingestScopesOf(descriptor resourcev2.ResourceType, scope resourcev2.QuerySc
 		}
 	}
 	if len(values) == 0 {
-		return ingestScopes{mode: ingestScopeWhole, keys: nil}, true
+		return ingestScopes{mode: ingestScopeWhole, keys: nil, selected: nil}, true
 	}
 	if !finite {
-		return ingestScopes{mode: ingestScopeMember, keys: nil}, true
+		return ingestScopes{mode: ingestScopeMember, keys: nil, selected: values}, true
 	}
 	keys, within := ingestScopeProduct(identity, values)
 	if !within {
-		return ingestScopes{mode: ingestScopeMember, keys: nil}, true
+		return ingestScopes{mode: ingestScopeMember, keys: nil, selected: values}, true
 	}
 	if slices.ContainsFunc(keys, func(key string) bool { return !graphhistory.ValidText(key) }) {
 		return none, false
 	}
-	return ingestScopes{mode: ingestScopeFinite, keys: keys}, true
+	return ingestScopes{mode: ingestScopeFinite, keys: keys, selected: nil}, true
 }
 
 // ingestScopeProduct returns the scope key of every combination of the selected values, sorted, and false when there

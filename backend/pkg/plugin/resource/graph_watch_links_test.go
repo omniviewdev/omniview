@@ -114,10 +114,10 @@ func TestGraphWatchTheLiveKeyIndexNudgesTheWindowsThatFollowLinksAndReadTheConne
 	require.Empty(t, rig.a.window.nudges(), "a watch is told of what changes after it was taken")
 
 	source := graphextract.KeySource{Plugin: "p1", Connection: "busy", Type: "pods", Session: 1, Polled: false}
-	index.Follow(source)
+	index.Follow(source, nil)
 	index.Begin(source, "")
 	index.Part(source, "", []graphextract.KeyMember{{Scope: "", Name: "pod-busy", Keys: []graphhistory.Key{{Kind: link.KindAWSVPCID, Value: "sg-1", Relationship: "uses"}}}})
-	index.End(source, "", true, time.Unix(1, 0))
+	index.End(source, true, time.Unix(1, 0))
 
 	told := rig.a.told(t, 1)
 	assert.Equal(t, []graphquery.Nudge{{Token: reads.Token, Data: true, Recording: false, Record: false, Ended: ""}}, told[:1], "the window that reads the connection is told, and the nudge says nothing but that")

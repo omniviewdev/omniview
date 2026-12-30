@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
@@ -33,6 +35,9 @@ type FoundSource struct {
 // FoundAnswer is what a connection holds that a window may be told. More says that it holds more than are said, Hidden is how many of them a person hid and
 // ReadKinds are the kinds of object that were read for it: none says nothing of kinds.
 type FoundAnswer struct {
+	// Served says that the plugin looks for such things at all, and Known that it could say what it found. Only an answer with both says what is there, or that nothing is.
+	Served, Known bool
+
 	Sources   []FoundSource
 	More      bool
 	Hidden    int
@@ -64,7 +69,7 @@ type hiddenDocumentBody struct {
 
 // FindSources answers what the connection's plugin says looks like a data source, less what a person hid, for a window that may read the connection: all that
 // the plugin sent, which the page cuts to what it shows once it has left out what cannot be offered. The plugin
-// answers from what it already reads and contacts nothing; an error says that it is not known, which is not that there is none. Every text is held to what a
+// answers from what it already reads and contacts nothing. Where it has read nothing yet the answer is not Known, which is not that there is none; a failure is an error. Every text is held to what a
 // person may be shown, and an address is left out where a person has to type it to contact it ([foundAddress]). It takes no turn of the connection: a change of
 // its settings does not wait for it.
 func (h *Hub) FindSources(ctx context.Context, caller invocation.Principal, key access.Key) (FoundAnswer, error) {
@@ -76,7 +81,7 @@ func (h *Hub) FindSources(ctx context.Context, caller invocation.Principal, key 
 }
 
 func (h *Hub) findSources(ctx context.Context, caller invocation.Principal, key access.Key) (FoundAnswer, error) {
-	none := FoundAnswer{Sources: []FoundSource{}, More: false, Hidden: 0, ReadKinds: nil}
+	none := FoundAnswer{Served: false, Known: false, Sources: []FoundSource{}, More: false, Hidden: 0, ReadKinds: nil}
 	if caller.Kind() != invocation.KindWindow || !h.policy.Permits(caller, key) {
 		return none, denied()
 	}
@@ -89,14 +94,11 @@ func (h *Hub) findSources(ctx context.Context, caller invocation.Principal, key 
 	}
 	finder, ok := provider.(signals.SourceFinder)
 	if !ok {
-		return none, NewError(ClassUnsupported)
+		return none, nil
 	}
 	asked, cancel := context.WithTimeout(ctx, findDeadline)
 	defer cancel()
-	answer, err := finder.FindSources(asked, signals.FindSourcesRequest{Connection: key.Connection, Deadline: findDeadline})
-	if err != nil {
-		return none, NewError(ProviderClassOf(err))
-	}
+	answer, err := askFinder(asked, finder, key)
 	// What was retired or taken away while the plugin answered is not told.
 	if now, held := h.providers.Provider(key.Plugin); !held || now != provider {
 		return none, NewError(ClassUnavailable)
@@ -104,13 +106,21 @@ func (h *Hub) findSources(ctx context.Context, caller invocation.Principal, key 
 	if !h.policy.Permits(caller, key) {
 		return none, denied()
 	}
+	if err != nil {
+		class := ProviderClassOf(err)
+		none.Served = class == ClassUnavailable
+		if class == ClassUnsupported || class == ClassUnavailable {
+			return none, nil
+		}
+		return none, NewError(class)
+	}
 	var hidden hiddenSet
 	if h.saved != nil {
 		hidden = h.saved.hiddenOf(key)
 	}
 	cleaned := answer.Cleaned()
 	// In the plugin's order, which gives each type and namespace its turn: the first few that a page shows are then not all of one.
-	out := FoundAnswer{Sources: []FoundSource{}, More: cleaned.More, Hidden: 0, ReadKinds: cleaned.ReadKinds}
+	out := FoundAnswer{Served: true, Known: true, Sources: []FoundSource{}, More: cleaned.More, Hidden: 0, ReadKinds: cleaned.ReadKinds}
 	// The words of a kind are the plugin's: none that reads as a secret is told, and an answer cannot be told without one.
 	if slices.ContainsFunc(out.ReadKinds, looksSecret) {
 		return none, NewError(ClassFailed)
@@ -137,6 +147,18 @@ func (h *Hub) findSources(ctx context.Context, caller invocation.Principal, key 
 		out.Sources = append(out.Sources, FoundSource{FoundSource: one, Inside: inside})
 	}
 	return out, nil
+}
+
+// askFinder asks the plugin, in a span of its own: that it could not say is an answer to the window, and a failure in the trace. That it looks for no sources is none.
+func askFinder(ctx context.Context, finder signals.SourceFinder, key access.Key) (signals.FoundSources, error) {
+	ctx, end := startOp(ctx, "signals.find.call", attribute.String("signals.plugin", key.Plugin))
+	failure := error(NewError(ClassFailed))
+	defer end(&failure)
+	answer, err := finder.FindSources(ctx, signals.FindSourcesRequest{Connection: key.Connection, Deadline: findDeadline})
+	if failure = err; err != nil && ProviderClassOf(err) == ClassUnsupported {
+		failure = nil
+	}
+	return answer, err
 }
 
 // HideFound remembers that a person hid these of what was found in the connection.

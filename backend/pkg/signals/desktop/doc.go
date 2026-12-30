@@ -20,7 +20,7 @@
 //	Close(id)
 //	ListSessions()      -> [{session}]
 //
-//	Settings(request)         -> SettingsAnswer
+//	Settings(request)         -> SettingsAnswer (takesSources false: the plugin keeps no datasources, and the form is empty)
 //	ListDatasources(request)  -> DatasourceListAnswer
 //	SaveDatasource(request)   -> SaveAnswer
 //	DeleteDatasource(request)
@@ -38,7 +38,7 @@
 //	ListSaved()               -> SavedAnswer
 //
 //	SourceHealth()            -> SourceHealthAnswer
-//	FoundSources(request)     -> FoundAnswer (request: the connection)
+//	FoundSources(request)     -> FoundAnswer (request: the connection; served false: the plugin looks for none; known false: it could not say yet)
 //	HideFound(request)        -> nothing (request: the connection and found: [{type, where, id}], id where the source was said with one)
 //	ShowFound(request)        -> nothing (request: the connection): brings back what was hidden
 //

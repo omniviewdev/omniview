@@ -58,8 +58,9 @@ describe('the status bar', () => {
   it('draws the panel toggle, the place of the session, the path, the items the host seats and the bell, in that order', () => {
     const bar = mount();
 
-    expect(partsOf(bar)).toEqual(['div', 'div', 'nav', 'span', 'button']);
-    const [toolbar, session, path, item, bell] = [...bar.children];
+    expect(partsOf(bar)).toEqual(['div', 'nav', 'span', 'button']);
+    const [side, path, item, bell] = [...bar.children];
+    const [toolbar, session] = [...(side as HTMLElement).children];
     expect(
       within(toolbar as HTMLElement)
         .getAllByRole('button')

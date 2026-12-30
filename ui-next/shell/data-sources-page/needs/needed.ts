@@ -1,4 +1,3 @@
-import { parseAppError } from '../../../../packages/omniviewdev-runtime/src/errors/parseAppError';
 import type { HostConnection } from '../../connections/types';
 import { givesOf, keyOf, makerOf, nameOf, standingOf, typeOf, type Standing } from '../model';
 import { DELAYS, patient } from '../patient';
@@ -117,14 +116,8 @@ export async function needOf(
         async (keeper) =>
           [
             keyOf(keeper.target),
-            await ask(async () => client.settings(keeper.target)).catch((error: unknown) => {
-              // A plugin that takes no source has no form.
-              if (parseAppError(error).code === 'UNSUPPORTED') {
-                return undefined;
-              }
-
-              throw error;
-            }),
+            // A plugin that takes no source has no form.
+            await ask(async () => client.settings(keeper.target)),
           ] as const,
       ),
     ),

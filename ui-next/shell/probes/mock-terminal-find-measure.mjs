@@ -1,12 +1,11 @@
-// Measures the design mock's FIND BAR of the terminal tool: the REFERENCE the host's find bar (step T3a, assertion find.open of terminal-find.mjs) is compared with. The rest of the terminal's body is measured by
-// mock-terminal-measure.mjs, whose raw file has no find bar in it (the bar is a reading of its `hints` scenario, not a rectangle in the reference).
+// Measures the design mock's FIND BAR of the terminal tool: the REFERENCE the host's find bar (step T3a, assertion find.open of terminal-find.mjs) is compared with.
 //
 // What it measures, per engine (webkit, chromium) and viewport (1440x900, 1280x800), in a FRESH page with the mock's default context (no text scale, default density, default theme; the UI font normalized as
 // probe-lib's normalizeFont does for the other probes; the page runs in UTC and en-US): the panel on the Terminal tool, one `zsh` session (Shell.panel.terminal.open on the `local/zsh` target of the host's group),
 // the toolbar's Find button pressed, and then the rectangles of the bar (`.pterm__find`), the screen it sits on (`.pterm__screen`), its field (`.pterm__find > .search`) and its buttons, and the computed box
 // of the bar (its position, padding, border, radius, gap). The bar is read as it opens: the field is empty, no count is written.
 //
-// Serve the mock first or let the script do it, as mock-terminal-measure.mjs does: without MOCK_URL it serves the mock itself (MOCK_DIR, default: the lab's frontend/mock) on the first free port from 49475,
+// Serve the mock first or let the script do it: without MOCK_URL it serves the mock itself (MOCK_DIR, default: the lab's frontend/mock) on the first free port from 49475,
 // and before any measurement or write it verifies the mock the browser will load against the git tree MOCK_TREE, file by file (a different, partial or unverifiable mock stops the run with nothing written). It also hashes, as git
 // does, every response the browser then receives from the mock's origin and holds it to the tree's blob for its path: a file that changed after the verification, or one that is not in the tree, fails the measurement, so what is
 // measured is the bytes that were verified (the browser is not served from the verified copy: the smaller design, which fails where a copy would hide). The one path with no blob, `/__modules` (the server's list of the files to

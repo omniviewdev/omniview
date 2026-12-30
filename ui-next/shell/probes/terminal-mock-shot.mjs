@@ -1,5 +1,5 @@
 // Photographs the design mock's Terminal tool (read-only) in WebKit and Chromium, in the states the host's look script (terminal-look.mjs) photographs the host's: the empty tool and a running shell after `echo hello`, `ls` and
-// `pwd`. The mock is served from a CommonJS copy of its server.js with `root` set to the mock directory (see mock-panel-measure.mjs); the mock itself is never written to.
+// `pwd`. The mock is served from a CommonJS copy of its server.js with `root` set to the mock directory; the mock itself is never written to.
 //
 //   node ui-next/shell/probes/terminal-mock-shot.mjs      MOCK_DIR=<dir>  ENGINES=webkit  VIEWPORT=1280x800  SHOTS=<dir>  THEME=<id>
 import { spawn } from 'node:child_process';

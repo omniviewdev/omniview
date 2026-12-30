@@ -48,6 +48,8 @@ export type EditorSlotContext = {
 export type EditorSlot = {
   readonly id: string;
   readonly concise?: boolean | undefined;
+  /** The control is as wide as the row, under the setting's name. */
+  readonly wide?: boolean | undefined;
   readonly rollback?: boolean | undefined;
   readonly render: (context: EditorSlotContext) => ReactElement | null;
 };

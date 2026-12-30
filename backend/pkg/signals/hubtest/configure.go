@@ -23,7 +23,10 @@ var _ signals.Configurer = (*ConfigFake)(nil)
 
 // NewConfigFake returns a provider with the form and the datasources.
 func NewConfigFake(form signals.Form, datasources ...signals.Datasource) *ConfigFake {
-	return &ConfigFake{Fake: NewFake(), configMu: sync.Mutex{}, form: form, datasources: datasources, configure: nil, requests: nil}
+	fake := NewFake()
+	// The SDK's server declares it of every provider that serves settings.
+	fake.catalog.Configure = true
+	return &ConfigFake{Fake: fake, configMu: sync.Mutex{}, form: form, datasources: datasources, configure: nil, requests: nil}
 }
 
 // OnConfigure sets the script of Configure, which replaces the answers without one. A script that answers with an empty response and no error leaves the answer to the

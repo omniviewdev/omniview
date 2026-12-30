@@ -201,12 +201,10 @@
       "same-name",
       "axe-name",
       "over-lines",
-      "toolbar-moved",
       "pause-leaks",
       "copy-no-source",
       "clear-miscount",
       "state-lost",
-      "more-missing",
       "wrap-ignored",
       "pause-commits",
       "toolbar-timer",
@@ -305,6 +303,10 @@
       "scope-name",
       "late-early"
     ]
+  },
+  "ui-next/shell/probes/panel-rows-probe.mjs": {
+    "probe": true,
+    "controls": ["covered", "left", "cut"]
   },
   "ui-next/shell/probes/plugins-page-perf-probe.mjs": {
     "probe": true,

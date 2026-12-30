@@ -33,48 +33,61 @@ type ControlsProps = {
   readonly onPrevious: (on: boolean) => void;
 };
 
+/** The choices of how the log is read, in a menu. */
+const readsItems = ({
+  options,
+  since,
+  previous,
+  onSince,
+  onPrevious,
+}: ControlsProps): readonly MenuItem[] => [
+  ...(options.since === undefined
+    ? []
+    : [
+        {
+          kind: 'radio',
+          id: 'since',
+          label: options.since.label,
+          value: since ?? LATEST,
+          options: [
+            { id: LATEST, label: SINCE_DEFAULT.label },
+            ...SINCE_CHOICES.map(({ id, label }) => ({ id, label })),
+          ],
+          onChange: (value: string) => {
+            onSince(SINCE_CHOICES.find((choice) => choice.id === value)?.id ?? null);
+          },
+        } as const,
+      ]),
+  ...(options.previous === undefined
+    ? []
+    : [
+        { kind: 'separator', id: 'previous-group' } as const,
+        {
+          kind: 'checkbox',
+          id: 'previous',
+          label: options.previous.label,
+          checked: previous,
+          onChange: onPrevious,
+        } as const,
+      ]),
+];
+
 /**
  * How the log is read, in one control: a menu of the ranges and the previous reading, each only where the feed says its resource supports it and in the plugin's words, with what is in force on its face. The previous reading is on the ground of a warning: its
  * lines are not of what runs now. The control keeps one width, whatever it says.
  */
 function LogReadControls({ options, since, previous, reason, onSince, onPrevious }: ControlsProps) {
   const menu = useMenu(
-    (): readonly MenuItem[] => [
-      ...(options.since === undefined
-        ? []
-        : [
-            {
-              kind: 'radio',
-              id: 'since',
-              label: options.since.label,
-              value: since ?? LATEST,
-              options: [
-                { id: LATEST, label: SINCE_DEFAULT.label },
-                ...SINCE_CHOICES.map(({ id, label }) => ({ id, label })),
-              ],
-              onChange: (value: string) => {
-                onSince(SINCE_CHOICES.find((choice) => choice.id === value)?.id ?? null);
-              },
-            } as const,
-          ]),
-      ...(options.previous === undefined
-        ? []
-        : [
-            { kind: 'separator', id: 'previous-group' } as const,
-            {
-              kind: 'checkbox',
-              id: 'previous',
-              label: options.previous.label,
-              checked: previous,
-              onChange: onPrevious,
-            } as const,
-          ]),
-    ],
+    () => readsItems({ options, since, previous, reason, onSince, onPrevious }),
     `${since ?? ''}/${String(previous)}`,
   );
   const face = readsFace({ since, previous }, options.previous?.label);
   return (
-    <span className={styles.reads} data-previous={previous ? '' : undefined}>
+    <span
+      className={styles.reads}
+      data-set={previous || since !== undefined ? '' : undefined}
+      data-previous={previous ? '' : undefined}
+    >
       <Button
         size="compact"
         icon="history"
@@ -90,6 +103,14 @@ function LogReadControls({ options, since, previous, reason, onSince, onPrevious
     </span>
   );
 }
+
+/** The control of how the log is read, and the same as an item of a menu for a row that has no room for it. */
+export type LogReads = {
+  readonly control: ReactElement;
+  readonly item: MenuItem;
+  /** How it is read, in words, where that is not the latest lines. */
+  readonly as: string | undefined;
+};
 
 /** What the body gives the hook. */
 export type LogReadsInput = {
@@ -123,7 +144,7 @@ export function useLogReads({
   changing,
   dismiss,
   onNote,
-}: LogReadsInput): ReactElement | undefined {
+}: LogReadsInput): LogReads | undefined {
   const snapshot = useSyncExternalStore(status.subscribe, status.getSnapshot);
   const { options } = snapshot;
   if (
@@ -163,26 +184,36 @@ export function useLogReads({
   // While the new feed starts the controls say what was asked for, off; when it fails they say what they said before.
   const shown = snapshot.reading ?? { since, previous };
 
-  return (
-    <LogReadControls
-      options={options}
-      since={shown.since}
-      previous={shown.previous}
-      reason={readsReason({
-        connecting: snapshot.state === 'starting' || snapshot.reading !== undefined,
-        changing,
-      })}
-      onSince={(choice) => {
-        // A range that is pressed again reads again (the time is counted from now); the feed's own tail has no time to count, so pressing it when it is in force is no press.
-        if (choice !== null || since !== undefined) {
-          ask({ since: choice });
-        }
-      }}
-      onPrevious={(on) => {
-        if (on !== previous) {
-          ask({ previous: on });
-        }
-      }}
-    />
-  );
+  const props: ControlsProps = {
+    options,
+    since: shown.since,
+    previous: shown.previous,
+    reason: readsReason({
+      connecting: snapshot.state === 'starting' || snapshot.reading !== undefined,
+      changing,
+    }),
+    onSince: (choice) => {
+      // A range that is pressed again reads again (the time is counted from now); the feed's own tail has no time to count, so pressing it when it is in force is no press.
+      if (choice !== null || since !== undefined) {
+        ask({ since: choice });
+      }
+    },
+    onPrevious: (on) => {
+      if (on !== previous) {
+        ask({ previous: on });
+      }
+    },
+  };
+  const face = readsFace(shown, options.previous?.label);
+  return {
+    as: shown.previous || shown.since !== undefined ? face : undefined,
+    control: <LogReadControls {...props} />,
+    item: {
+      kind: 'submenu',
+      id: 'reads',
+      label: `What is read: ${face}`,
+      disabled: props.reason,
+      items: readsItems(props),
+    },
+  };
 }

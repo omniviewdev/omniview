@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"testing"
 	"testing/synctest"
@@ -75,13 +76,13 @@ func newGadgetRig(t *testing.T, strength link.Strength, polled bool) *weakLinkRi
 	rig.gadgets = rig.source.keySource()
 
 	pods := graphextract.KeySource{Plugin: "p1", Connection: "busy", Type: "pods", Session: 1, Polled: false}
-	rig.index.Follow(pods)
+	rig.index.Follow(pods, nil)
 	for _, listed := range []graphextract.KeySource{pods, rig.gadgets} {
 		rig.index.Begin(listed, "")
 	}
 	rig.index.Part(pods, "", []graphextract.KeyMember{{Scope: "", Name: "pod-busy", Keys: []graphhistory.Key{{Kind: link.KindAWSVPCID, Value: "vpc-1", Relationship: "uses"}}}})
-	rig.index.End(pods, "", true, time.Unix(1, 0))
-	rig.index.End(rig.gadgets, "", true, time.Unix(1, 0))
+	rig.index.End(pods, true, time.Unix(1, 0))
+	rig.index.End(rig.gadgets, true, time.Unix(1, 0))
 	return rig
 }
 
@@ -94,11 +95,9 @@ func (r *weakLinkRig) followGadgets(t *testing.T, connection string, polled bool
 		typ: "gadgets", polled: polled, keysOnly: true, keys: ingestKeys{owner: "p1", fields: []link.KeyField{{Kind: link.KindAWSVPCID, Path: "spec.groups"}}},
 	}, "", "r1", nil)
 	source.listing.Store(false)
-	source.watching.Lock()
-	source.observed.following, source.observed.units = true, []string{""}
-	source.watching.Unlock()
 	held.mu.Lock()
 	held.sources["gadgets"] = source
+	held.plan.keyOnly = append(slices.Clone(held.plan.keyOnly), source.typ)
 	held.mu.Unlock()
 	source.followFeed()
 	t.Cleanup(func() {
@@ -115,7 +114,7 @@ func (r *weakLinkRig) followGadgets(t *testing.T, connection string, polled bool
 func (r *weakLinkRig) followQuiet(t *testing.T) graphextract.KeySource {
 	t.Helper()
 	quiet := r.quietPods(t, true)
-	r.index.End(quiet, "", true, time.Unix(1, 0))
+	r.index.End(quiet, true, time.Unix(1, 0))
 	return quiet
 }
 
@@ -132,7 +131,7 @@ func (r *weakLinkRig) quietPods(t *testing.T, polled bool) graphextract.KeySourc
 	pods.session, pods.typ.polled = 1, polled
 	pods.typ.keys = ingestKeys{owner: "p1", fields: []link.KeyField{{Kind: link.KindAWSVPCID, Path: "spec.vpc"}}}
 	quiet := pods.keySource()
-	r.index.Follow(quiet)
+	r.index.Follow(quiet, nil)
 	r.index.Begin(quiet, "")
 	return quiet
 }
@@ -214,7 +213,7 @@ func TestASignalOfWhatLeftTheWalkIsHeldToWhatTheReaderCouldReadBeforeIt(t *testi
 		rig.settle()
 		before := len(reader.window.told(opened.ViewID))
 
-		rig.index.End(quiet, "", true, time.Unix(1, 0))
+		rig.index.End(quiet, true, time.Unix(1, 0))
 		synctest.Wait()
 		release := rig.hold(graphquery.OperationNeighbourhood)
 		rig.unrelated()
@@ -305,7 +304,7 @@ func TestASignalThatOnlyTheWalkCarriesIsHeldToItsConnectionsAtHandOff(t *testing
 		rig.settle()
 		before := len(reader.window.told(opened.ViewID))
 
-		rig.index.FailPoll(quiet)
+		rig.index.Suspend(quiet)
 		synctest.Wait()
 		gate := &graphBudgetGate{Delivery: rig.delivery, entered: make(chan struct{}), resume: make(chan struct{})}
 		rig.arm.delivery = gate
@@ -336,7 +335,7 @@ func TestASignalThatOnlyTheWalkCarriesIsHeldToItsConnectionsAtAPullRetry(t *test
 		first := pull(opened.PullCursor)
 		require.Equal(t, []string{viewdata.KindAnswer}, kindsOf(first.Events))
 
-		rig.index.FailPoll(quiet)
+		rig.index.Suspend(quiet)
 		rig.unrelated()
 		rig.settleLinks()
 		cursor := first.Cursors[opened.ViewID]

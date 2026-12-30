@@ -3470,7 +3470,10 @@ export type LogViewCopy = {
 // @public
 export type LogViewOneRow = {
     readonly start?: ReactNode | undefined;
-    readonly end?: ((room: LogViewRoom) => ReactNode) | undefined;
+    readonly end?: ((gone: readonly MenuItem[]) => ReactNode) | undefined;
+    readonly room?: LogViewRoom | undefined;
+    readonly readAs?: string | undefined;
+    readonly keepsSources?: boolean | undefined;
     readonly status: Element | null;
     readonly tone?: 'warning' | undefined;
 };
@@ -3499,7 +3502,7 @@ export type LogViewProps = {
 } & DataAttributes;
 
 // @public
-export type LogViewRoom = 'wide' | 'narrow' | 'tight';
+export type LogViewRoom = 'wide' | 'narrow' | 'menus' | 'tight' | 'glyph' | 'least' | 'last' | 'bare';
 
 // @public
 export type LogViewRow = {

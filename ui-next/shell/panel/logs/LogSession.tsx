@@ -1,9 +1,15 @@
-import { createLogViewControls, LogView, type LogTimestamps } from '@omniviewdev/kit';
+import {
+  createLogViewControls,
+  LogView,
+  type LogTimestamps,
+  type LogViewRoom,
+} from '@omniviewdev/kit';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { DEFAULT_SELECTION, type LogSelectionResult, type LogSourceSelection } from './catalog';
 import { copyToClipboard } from './clipboard';
 import type { LogFeedHandle } from './feed';
 import { useLogExport } from './LogExport';
+import { useGiveWay } from '../useGiveWay';
 import { useLogReads } from './LogReads';
 import { LogToolbar } from './LogToolbar';
 import { useLogSources } from './LogSources';
@@ -63,6 +69,18 @@ type LogSessionProps = {
 const refuse = async (): Promise<LogSelectionResult> =>
   Promise.reject(new Error('This log session cannot change its sources.'));
 
+/** The order in which the row gives way (`LogViewRoom`). */
+const ROOMS: readonly LogViewRoom[] = [
+  'wide',
+  'narrow',
+  'menus',
+  'tight',
+  'glyph',
+  'least',
+  'last',
+  'bare',
+];
+
 /** How long the view says that lines were copied, or could not be. */
 const COPY_NOTE_MS = 2000;
 
@@ -120,7 +138,7 @@ export function LogSession({
       setNews(undefined);
     },
   });
-  const readOptions = useLogReads({
+  const reads = useLogReads({
     status: status ?? feed,
     since,
     previous: previous ?? false,
@@ -234,6 +252,11 @@ export function LogSession({
   const pane = usePaneSeat();
   const seat = useStatusSeat(pane === null || pane.active);
   const beside = useBesideEntry(session);
+  const step = useGiveWay({
+    row: () => view.current?.querySelector<HTMLElement>('[aria-label="Log filters"]') ?? null,
+    last: ROOMS.length - 1,
+  });
+  const room = ROOMS[step];
   return (
     <div ref={view} className={styles.view}>
       <LogView
@@ -242,7 +265,7 @@ export function LogSession({
         controls={controls}
         timestamps={timestamps}
         wrap={wrap}
-        readOptions={readOptions}
+        readOptions={reads?.control}
         sources={sources.sources}
         hiddenSources={sources.hiddenSources}
         onSourcesChange={sources.onSourcesChange}
@@ -251,19 +274,27 @@ export function LogSession({
         statusNote={moved ?? exporter.note ?? copied?.text ?? sources.statusNote}
         oneRow={{
           start: <SessionPlace session={{ title, scope, context }} other={other} />,
-          end: (room) => (
+          room,
+          readAs: reads?.as,
+          keepsSources: select !== undefined,
+          end: (gone) => (
             <>
-              <BesideButtons id={session} />
+              <BesideButtons id={session} spare={step >= 2} />
               <LogToolbar
                 tools={logToolsOf({
                   state,
                   timestamps,
                   wrap,
-                  steps: room === 'tight' || (room === 'narrow' && sources.sources !== undefined),
+                  steps: step >= 2,
                   exporting: exporter.running,
                   beside,
                 })}
-                inRow={toolsInRow(room, sources.sources !== undefined)}
+                inRow={toolsInRow(room)}
+                more={
+                  step >= ROOMS.indexOf('last') && reads !== undefined
+                    ? [...gone, reads.item]
+                    : gone
+                }
                 onPress={press}
               />
             </>

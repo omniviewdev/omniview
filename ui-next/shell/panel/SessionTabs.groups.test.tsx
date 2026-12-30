@@ -153,5 +153,28 @@ describe('the list of all sessions', () => {
     expect(south.previousElementSibling).toHaveTextContent(/^south\s*Production$/);
     await user.click(screen.getByRole('button', { name: 'Close 1 ended' }));
     expect(strip()).toEqual(['a · north', 'b · south']);
+    await waitFor(() => {
+      expect(document.activeElement).toHaveAttribute('role', 'tab');
+    });
+    expect(document.activeElement).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('has the sessions of a plugin that says no connection apart from those of this computer', async () => {
+    installPopover();
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(900);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
+    const { user, store } = mount([session('here')]);
+    act(() => {
+      store.syncPlugins([{ id: 'github-actions', tools: [] }]);
+      store.openSession({ tool: 'logs', plugin: 'github-actions', title: 'Watch run 812' });
+      store.openSession({ tool: 'logs', plugin: 'host', title: 'here too', state: 'running' });
+    });
+    await user.click(await screen.findByRole('button', { name: /^All Logs sessions/ }));
+    const rows = (name: string) =>
+      within(screen.getByRole('list', { name }))
+        .getAllByRole('listitem')
+        .map((one) => one.querySelector('[data-tab-row]')?.getAttribute('aria-label'));
+    expect(rows('This computer')).toEqual(['here', 'here too']);
+    expect(rows('No connection')).toEqual([expect.stringContaining('Watch run 812')]);
   });
 });

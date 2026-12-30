@@ -20,6 +20,8 @@ type FindBarProps = {
   readonly inField: boolean;
   /** The buttons for the previous and the next match have room. Enter and Shift+Enter in the field do the same. */
   readonly steps: boolean;
+  /** The keyboard left the bar, or Escape found the field empty. */
+  readonly onLeave?: (() => void) | undefined;
 };
 
 /**
@@ -36,6 +38,7 @@ export function FindBar({
   listRef,
   inField,
   steps,
+  onLeave,
 }: FindBarProps) {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (
@@ -58,11 +61,20 @@ export function FindBar({
       // The field took the Escape that cleared its text; one that arrives here found it empty.
       event.preventDefault();
       listRef.current?.focus();
+      onLeave?.();
     }
   };
 
   return (
-    <div className={styles.find} onKeyDown={onKeyDown}>
+    <div
+      className={styles.find}
+      onKeyDown={onKeyDown}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          onLeave?.();
+        }
+      }}
+    >
       <div className={styles.field}>
         <SearchField
           label="Search logs"

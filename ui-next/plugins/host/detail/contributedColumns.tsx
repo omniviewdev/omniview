@@ -166,7 +166,7 @@ function LinkedNames({
 
   if (answer.n === 0 || answer.first === undefined) {
     if (answer.indexing) {
-      return <Missing header={header} state="unknown" why="Still listing." />;
+      return <Missing header={header} state="unknown" why={answer.indexing} />;
     }
 
     return answer.atLeast || answer.n !== 0 ? (

@@ -37,7 +37,7 @@
 
   /* The tools keep their room, and the sessions take what is left. */
   .toolTabs {
-    flex: 0 0 auto;
+    flex: 0 1 auto;
     max-inline-size: 60%;
   }
 
@@ -116,9 +116,9 @@
   /* The session tabs and the `+`: the strip takes what the tool tabs and the actions leave, and a face keeps its width (SCT1: a strip squeezed to a minimum width is illegible), so it scrolls. */
   .sessions {
     display: flex;
-    flex: 1 1 0;
+    flex: 1 0 150px;
     align-items: center;
-    min-inline-size: 150px;
+    min-inline-size: 0;
     overflow: hidden;
   }
 

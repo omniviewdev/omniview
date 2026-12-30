@@ -2,8 +2,6 @@
   .picker {
     display: grid;
     gap: var(--ov-spacing-12);
-    inline-size: 480px;
-    max-inline-size: 100%;
     min-inline-size: 0;
   }
 

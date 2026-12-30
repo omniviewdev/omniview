@@ -51,7 +51,7 @@ const (
 	IndexListing IndexState = "listing"
 	// IndexIndexed means a list ended, at the time ListedAt says, and the type is as that list said, and as the updates that followed it.
 	IndexIndexed IndexState = "indexed"
-	// IndexFailed means the last list failed: what is held is the last that was seen.
+	// IndexFailed means the last list failed, or did not read all of the type: what is held is the last that was seen, and may not be all.
 	IndexFailed IndexState = "failed"
 )
 

@@ -1,9 +1,24 @@
 // Which linked facts of a header's identity line show, and which fold into its `+n` menu. The header measures; this decides.
 
-/** The least a fact that only says is cut to, in px, before a linked one folds (the `min-width` of the stylesheet). */
-export const LEAST = 48;
-/** The same for one with a Copy: its button stays whole beside the cut text. */
-export const LEAST_WITH_COPY = 80;
+/** How many characters of its words a cut fact keeps at least: what stands beside a name gives way first. */
+const CHARACTERS = 8;
+/** The width of a character, as a share of the size of its face (a figure's). */
+const CHARACTER = 0.6;
+/** The least where the words have no width to read, and the same beside a Copy button. */
+const LEAST = 48;
+const LEAST_WITH_COPY = 80;
+
+/**
+ * The least a fact that only says is cut to, in px, before a linked one folds: about eight characters of its words, or all of them, and whole beside them what stands there (separator, tile, Copy).
+ * `natural` is the fact's uncut width, `words` that of its words, `size` that of their face.
+ */
+export function leastOf(natural: number, words: number, size: number, copy: boolean): number {
+  if (words === 0) {
+    return copy ? LEAST_WITH_COPY : LEAST;
+  }
+
+  return natural - words + Math.min(words, Math.ceil(CHARACTERS * CHARACTER * size));
+}
 /** The room of the `+n` button with its separator, in px. */
 export const MORE = 48;
 

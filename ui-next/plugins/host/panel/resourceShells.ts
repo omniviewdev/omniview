@@ -1,3 +1,4 @@
+import { routeInputOf } from './panel';
 import {
   extensionRootOf,
   type ExtensionRootV1,
@@ -283,6 +284,12 @@ export function createResourceShells({
             label: named || address.id,
             icon: page?.kind === 'detail' ? page.definition.tile.icon : undefined,
             addressKey: record.addressKey,
+            // The page the shell was opened from, for the way back to it.
+            route: routeInputOf(entry.id, {
+              page: locator.page,
+              connection,
+              params: locator.params,
+            }),
             type: { provider: address.provider, type: address.type },
           },
           open: () => {

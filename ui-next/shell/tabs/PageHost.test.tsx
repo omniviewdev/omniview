@@ -16,6 +16,8 @@ import { Shell } from '../Shell';
 import { useHeldDraft } from '../useHeldDraft';
 import { useDrawnPage, usePageLocation, type DrawnPage } from './drawn';
 import { PAGE_HOLD_MS, useReportSettled } from './settle';
+// A part the window reads for later, which no test here waits for. Read first, so that the file does not end in the middle of it.
+import '../stripLists';
 
 // The page host draws the pages of the tabs the model says are mounted. Every page here is the same invented one, keyed by the page it was opened for: a counter with state, and an
 // interval that is the stand-in for a subscription. The effects it logs are what React's Activity releases when a page is hidden.

@@ -47,8 +47,9 @@ type LinkSource interface {
 	// Binding says what the host names the resources of a type of a connection by: the provider and the authority their addresses carry. It reports false for a connection that is not open
 	// or a type that the host does not follow.
 	Binding(ctx context.Context, plugin, connection, typ string) (provider, authority string, ok bool)
-	// LiveScopes identifies a type followed for keys alone and the scopes of its current listing. An empty list admits no resource.
-	LiveScopes(plugin, connection, typ string) ([]string, bool)
+	// LiveOnly says that a type of a connection is followed for its keys alone, so that the index is all that the host holds of it. The index holds no resource of a scope that the connection does
+	// not list, and what it holds of a type goes when the plugin refuses the type.
+	LiveOnly(plugin, connection, typ string) bool
 	// HistoryHolds says whether these are the rules in force and the history has accepted them, so that it joins the pairs that it records by them.
 	HistoryHolds(rules []graphhistory.KeyLinkRule) bool
 	// Bearing says, of each connection that is open, which of its types declare keys, whether or not the index holds any of them yet: what is not listed here as bearing can be linked by no
@@ -159,7 +160,7 @@ type linkCall struct {
 	held   bool
 	// indexed is the snapshot of the types that the index follows. A live-only type needs its own positive listing.
 	indexed map[access.Key][]links.TypeState
-	live    map[access.Key]map[string][]string
+	live    map[access.Key][]string
 	used    map[access.Key]bool
 }
 
@@ -283,7 +284,7 @@ func (c *call) beginLinks(ctx context.Context, mode LinkMode, relationships []st
 	}
 	c.link = &linkCall{
 		rules: rules, src: c.hub.links, mode: mode, stubs: c.stubs, only: make(map[access.Key]struct{}), walk: c.hub.policy.LinkWalk(), widened: false, historyCaps: false, bearing: bearing, active: active, held: held,
-		indexed: make(map[access.Key][]links.TypeState), live: make(map[access.Key]map[string][]string), used: make(map[access.Key]bool),
+		indexed: make(map[access.Key][]links.TypeState), live: make(map[access.Key][]string), used: make(map[access.Key]bool),
 	}
 }
 
@@ -333,7 +334,8 @@ type endpointKeys [2][]links.Key
 func (l *linkCall) endpoint(target *Target) ([]links.Key, KeyReasonKind) {
 	address := &target.Reference.Address
 	connection := access.Key{Plugin: target.PluginID, Connection: target.Route.Connection}
-	if !slices.ContainsFunc(l.indexed[connection], func(state links.TypeState) bool { return state.Type == address.Type }) {
+	at := slices.IndexFunc(l.indexed[connection], func(state links.TypeState) bool { return state.Type == address.Type })
+	if at < 0 {
 		return nil, KeyReasonNoKey
 	}
 	if !l.current(connection, address.Type) {
@@ -341,41 +343,41 @@ func (l *linkCall) endpoint(target *Target) ([]links.Key, KeyReasonKind) {
 	}
 	resource := links.Resource{Plugin: target.PluginID, Connection: target.Route.Connection, Type: address.Type, Scope: access.ScopeKey(address.Scope), Name: address.ID}
 	keys, _ := l.src.Keys(resource, nil)
-	if len(keys) == 0 {
-		return nil, KeyReasonNoKey
+	switch {
+	case len(keys) > 0:
+		return keys, ""
+	case !l.indexed[connection][at].Complete():
+		return nil, KeyReasonCold
 	}
-	return keys, ""
+	return nil, KeyReasonNoKey
 }
 
 // hasLive asks the host once, after connection admission. Absence from recorded reach alone never admits a type.
 func (l *linkCall) hasLive(key access.Key) bool {
-	if types, known := l.live[key]; known {
-		return len(types) > 0
-	}
-	var types map[string][]string
-	for _, state := range l.indexed[key] {
-		if scopes, live := l.src.LiveScopes(key.Plugin, key.Connection, state.Type); live {
-			if types == nil {
-				types = make(map[string][]string)
+	types, known := l.live[key]
+	if !known {
+		for _, state := range l.indexed[key] {
+			if l.src.LiveOnly(key.Plugin, key.Connection, state.Type) {
+				types = append(types, state.Type)
 			}
-			types[state.Type] = scopes
 		}
+		l.live[key] = types
 	}
-	l.live[key] = types
 	return len(types) > 0
 }
 
-func (l *linkCall) listed(key access.Key, typ, scope string) bool {
-	if !l.hasLive(key) {
-		return false
-	}
-	scopes := l.live[key][typ]
-	return slices.Contains(scopes, "") || slices.Contains(scopes, scope)
+// awaited says that a connection records a type and does not observe it just now, by its own answer, and not that the plugin refused the type or that the connection could not be asked.
+func awaited(reach access.Reach, key access.Key, typ string) bool {
+	return slices.ContainsFunc(reach.Connections(), func(one access.Connection) bool {
+		return one.Key == key && slices.ContainsFunc(one.Unobserved, func(waited access.Unobserved) bool { return waited.Type == typ && waited.Reason == access.Pending })
+	})
 }
 
+// current says that what the index holds of a type may be read now. While the type is listed again, or its last list failed or was not whole, that is what was seen last, and the coverage of the
+// answer says that it may not be all.
 func (l *linkCall) current(key access.Key, typ string) bool {
 	return !l.walk.Stalled(key) && slices.ContainsFunc(l.indexed[key], func(state links.TypeState) bool {
-		return state.Type == typ && state.Phase == links.Indexed
+		return state.Type == typ && state.Shown()
 	})
 }
 

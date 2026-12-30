@@ -78,24 +78,6 @@ const HELPERS = () => {
       tabIndex: element.tabIndex,
       orientation: element.getAttribute('aria-orientation'),
     }));
-  /** The Split button of the pane at `index` (left to right): where it is and whether it says it cannot. */
-  panes.split = (index) => {
-    const slots = panes.bodies();
-    const slot = document.querySelector(
-      `[data-shell-part="panelBody"][data-session-id="${slots[index]?.session}"]`,
-    );
-    const button = slot?.querySelector('[data-terminal-tool="split"]') ?? null;
-    return button === null
-      ? null
-      : {
-          box: box(button),
-          disabled: button.getAttribute('aria-disabled') === 'true',
-          described: [...(button.getAttribute('aria-describedby') ?? '').split(' ')]
-            .map((id) => document.getElementById(id)?.textContent ?? '')
-            .join(' ')
-            .trim(),
-        };
-  };
   /** Which pane the keyboard is in, by its index from the left, and what it is on. */
   panes.focus = () => {
     const active = document.activeElement;
@@ -396,7 +378,7 @@ export const PANES_CONTROLS = {
     after: (page) =>
       page.evaluate(() =>
         document
-          .querySelectorAll('[data-terminal-tool="split"]')
+          .querySelectorAll('[data-terminal-tool="split"], [role="menuitem"]')
           .forEach((button) => button.removeAttribute('aria-disabled')),
       ),
   },
@@ -525,15 +507,44 @@ export function createPanesSections({ check, note, report, runAxe }) {
     return sizes.at(-1)?.cols ?? null;
   };
 
-  /** Presses Split terminal in the pane at `index` and waits until the host made one more terminal and the page draws one more body with its screen. */
-  async function split(page, host, index) {
-    const before = host.log.created.length;
-    const pane = page
+  const paneAt = (page, index) =>
+    page
       .locator(
         '[data-shell-part="panelDeck"] > [data-shell-part="panelBody"][data-session-id]:not([hidden])',
       )
       .nth(index);
-    await pane.locator('[data-terminal-tool="split"]').click();
+
+  /** Split terminal of the pane at `index`: its button where the pane has room for it, else the item of More actions, whose menu is then open. */
+  const splitOf = async (page, index) => {
+    const pane = paneAt(page, index);
+    const button = pane.locator('[data-terminal-tool="split"]');
+    if ((await button.count()) > 0) return button;
+    await pane.locator('[data-terminal-tool="more"]').click();
+    const item = page.getByRole('menuitem', { name: 'Split terminal' });
+    await item.waitFor({ timeout: 5000 });
+    return item;
+  };
+
+  /** Whether Split terminal of the pane at `index` says that it cannot, and why. */
+  const splitSays = async (page, index, plant = () => undefined) => {
+    const item = await splitOf(page, index);
+    await plant();
+    const said = await item.evaluate((one) => ({
+      disabled: one.getAttribute('aria-disabled') === 'true',
+      described: (one.getAttribute('aria-describedby') ?? '')
+        .split(' ')
+        .map((id) => document.getElementById(id)?.textContent ?? '')
+        .join(' ')
+        .trim(),
+    }));
+    await page.keyboard.press('Escape');
+    return said;
+  };
+
+  /** Presses Split terminal in the pane at `index` and waits until the host made one more terminal and the page draws one more body with its screen. */
+  async function split(page, host, index) {
+    const before = host.log.created.length;
+    await (await splitOf(page, index)).click();
     const made = await until(() => host.log.created.length === before + 1);
     const drawn = await until(
       async () =>
@@ -1406,31 +1417,23 @@ export function createPanesSections({ check, note, report, runAxe }) {
       let made = 1;
       for (let guard = 0; guard < 12; guard += 1) {
         const last = (await bodies(page)).length - 1;
-        const state = await page.evaluate((index) => window.__panes.split(index), last);
-        if (state === null || state.disabled) break;
+        if ((await splitSays(page, last)).disabled) break;
         if (!(await split(page, host, last))) break;
         made += 1;
       }
 
-      await perturb(ctx, page, 'full');
       const shown = await bodies(page);
-      const last = await page.evaluate((index) => window.__panes.split(index), shown.length - 1);
       const deck = await page.evaluate(() => window.__panes.deck());
       const before = host.log.created.length;
-      await page
-        .locator(
-          '[data-shell-part="panelDeck"] > [data-shell-part="panelBody"][data-session-id]:not([hidden])',
-        )
-        .nth(shown.length - 1)
-        .locator('[data-terminal-tool="split"]')
-        .click({ force: true });
+      const last = await splitSays(page, shown.length - 1, () => perturb(ctx, page, 'full'));
+      await (await splitOf(page, shown.length - 1)).click({ force: true });
       await sleep(250);
       const problems = [];
       if (made < 2)
         problems.push(
           `only ${String(made)} pane(s) fit in a deck of ${String(deck.clientWidth)} px`,
         );
-      if (last === null || !last.disabled)
+      if (!last.disabled)
         problems.push('Split terminal does not say it cannot when no other pane fits');
       else if (!/No room/.test(last.described))
         problems.push(`it says ${JSON.stringify(last.described)}, not why (no room)`);

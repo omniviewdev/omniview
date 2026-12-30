@@ -137,6 +137,16 @@ function workspace() {
 }
 
 describe("the name of a resource shell's tab", () => {
+  it('goes with the page the shell was opened from, which leads back to it', async () => {
+    const w = workspace();
+    const id = await w.opened(w.asked('app'));
+    expect(w.panel.getSnapshot().sessions[id]?.route).toEqual({
+      plugin: owner,
+      contribution: 'item',
+      params: { name: item, child: 'app', connection },
+    });
+  });
+
   it('is the title the plugin gives, so two shells in two places of one resource are two names and not twins', async () => {
     const w = workspace();
     const first = await w.opened(w.asked('app', { title: `${item}/app` }));

@@ -12,7 +12,6 @@ import {
   type ReactNode,
 } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
-import { useMeasure } from '../../shared/useMeasure';
 import type { SearchOptions } from '../../log/lineSearch';
 import { DEFAULT_MAX_LINES, LogViewModel } from '../../log/logViewModel';
 import { wrapCapNote } from '../../log/statText';
@@ -20,11 +19,13 @@ import { structuredOf } from '../../log/structured';
 import type { LogFeed, LogTimestamps } from '../../log/types';
 import { emptyText, failureWords } from '../../log/words';
 import { Button } from '../Button';
+import type { MenuItem } from '../Menu';
 import { Icon } from '../Icon';
+import { IconButton } from '../IconButton';
 import type { SourceChips, SourceChipsProps } from '../SourceChips';
 import { SourceTagsContext } from '../SourceChips/tags';
 import { FindBar } from './FindBar';
-import { LevelFilter, LevelMenu } from './LevelFilter';
+import { LevelFilter, levelItem, LevelMenu, levelWord } from './LevelFilter';
 import { LogList } from './LogList';
 import { bindLogViewControls, bindWrittenChoice, type LogViewControls } from './LogViewControls';
 import { StatusStrip } from './StatusStrip';
@@ -33,29 +34,43 @@ import styles from './LogView.module.css';
 
 /** How long a log that is still starting waits for any answer before it says there is none. */
 const NO_ANSWER_MS = 10_000;
-/** The widths, in px, under which one row shows less: a menu of the levels in place of a button for each, then its glyphs without their words. */
-const NARROW = 1300;
-const TIGHT = 760;
-
-/** How much room one row has. `narrow`: the levels are a menu, and beside `sources` there are no buttons of the previous and the next match. `tight`: there are none in any case, and the menus are glyphs. */
-export type LogViewRoom = 'wide' | 'narrow' | 'tight';
-const ROOMS: readonly LogViewRoom[] = ['tight', 'narrow', 'wide'];
-
-/** Which of the rooms a view has, from 1, and not its width: a view is drawn again when the answer changes. 0 while it is not laid out. */
-const roomOf = ({ clientWidth }: Element): number => {
-  if (clientWidth === 0) {
-    return 0;
-  }
-
-  return 1 + [TIGHT, NARROW].filter((width) => clientWidth >= width).length;
-};
+/**
+ * How much room one row has, from all of it to the least, each with what gave way before it: `narrow`, where the host shows fewer of its tools and the view all it has; `menus`, the levels are a menu and the buttons of the previous and the next match are gone;
+ * `tight`, the menus are glyphs; `glyph`, the search is one too, which opens it over the row; `least`, what the row begins with is at its least; `last`, the levels and `readOptions` are gone, and `end` is given what they were;
+ * `bare`, the search is too. A value that is not the usual one keeps its word at every width: a level, and how the log is read (`LogViewOneRow.readAs`).
+ */
+export type LogViewRoom =
+  | 'wide'
+  | 'narrow'
+  | 'menus'
+  | 'tight'
+  | 'glyph'
+  | 'least'
+  | 'last'
+  | 'bare';
+const ROOMS: readonly LogViewRoom[] = [
+  'wide',
+  'narrow',
+  'menus',
+  'tight',
+  'glyph',
+  'least',
+  'last',
+  'bare',
+];
 
 /** The one row of a view that has no other line of its own (`LogViewProps.oneRow`). */
 export type LogViewOneRow = {
   /** What the row begins with: whose log it is. */
   readonly start?: ReactNode | undefined;
-  /** What the row ends with: the host's tools. It is told how much room the row has, as the view itself shows less where there is less of it. `LogViewControls.stepMatch` is for a match whose buttons are gone. */
-  readonly end?: ((room: LogViewRoom) => ReactNode) | undefined;
+  /** What the row ends with: the host's tools. It is given what the view itself has no room for, as items of a menu. `LogViewControls.stepMatch` is for a match whose buttons are gone. */
+  readonly end?: ((gone: readonly MenuItem[]) => ReactNode) | undefined;
+  /** How much room the row has. The host measures: what stands at its ends is its own. Absent: all of it. */
+  readonly room?: LogViewRoom | undefined;
+  /** How the log is read, where that is not as usual (another time to start from, a reading of before): said where `readOptions`, which says it, has no room. */
+  readonly readAs?: string | undefined;
+  /** More sources may come to a log of one: the room of `sources` is kept in the row where there is any to spare, so that nothing moves when they do. */
+  readonly keepsSources?: boolean | undefined;
   /** Where the numbers are drawn (how many lines, how fast, whether the list follows): an element of the host's, outside the view. `null`: they are not drawn now. */
   readonly status: Element | null;
   /** `warning`: the whole row is drawn in the ground of a warning (the log is of another place than the page beside it). It moves nothing. */
@@ -142,6 +157,8 @@ export type LogViewProps = {
    */
   readonly oneRow?: LogViewOneRow | undefined;
 } & DataAttributes;
+
+const NO_ITEMS: readonly MenuItem[] = [];
 
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent);
 
@@ -273,8 +290,22 @@ export function LogView({
 
   const listRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
-  const measured = ROOMS[useMeasure(rootRef, roomOf, ROOMS.length) - 1] ?? 'wide';
-  const room = single ? measured : 'wide';
+  const rowRef = useRef<HTMLDivElement>(null);
+  const gives = ROOMS.indexOf(oneRow?.room ?? 'wide');
+  // The search that has gone behind its glyph and was opened: it has the row until the keyboard leaves it.
+  const [seeking, setSeeking] = useState(false);
+  const levelGone = gives >= ROOMS.indexOf('last');
+  const searchGone = gives >= ROOMS.indexOf('bare');
+  const inGlyph = gives >= ROOMS.indexOf('glyph');
+  if (seeking && !inGlyph) {
+    setSeeking(false);
+  }
+
+  useLayoutEffect(() => {
+    if (seeking) {
+      rowRef.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+    }
+  }, [seeking]);
 
   useLayoutEffect(() => {
     model.setHiddenSources(hiddenSources);
@@ -290,17 +321,17 @@ export function LogView({
 
   // A new model (another feed) starts with the level the reader chose, as it starts with the search the reader typed: a feed the host reads again is the same log to the reader. The reader's level is what the level filter and
   // the button of the empty list set, so it is kept as they set it, and told to the model that has none of it before anything is drawn.
-  const level = useRef(0);
+  const [level, setLevel] = useState(0);
   const chooseLevel = (rank: number) => {
-    level.current = rank;
+    setLevel(rank);
     model.setMinRank(rank);
   };
 
   useLayoutEffect(() => {
-    if (level.current !== 0) {
-      model.setMinRank(level.current);
+    if (level !== 0) {
+      model.setMinRank(level);
     }
-  }, [model]);
+  }, [model, level]);
 
   const onRootKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     // An excerpt has no find bar: the chord is the page's.
@@ -315,6 +346,10 @@ export function LogView({
     if (chord && !event.altKey && event.key.toLowerCase() === 'f') {
       event.preventDefault();
       const input = rootRef.current?.querySelector('input[type="search"]');
+      if (inGlyph) {
+        setSeeking(true);
+      }
+
       if (input instanceof HTMLInputElement) {
         input.focus();
         input.select();
@@ -369,6 +404,27 @@ export function LogView({
       </div>
     );
 
+  const gone: readonly MenuItem[] = levelGone
+    ? [
+        ...(searchGone
+          ? [
+              {
+                kind: 'action',
+                id: 'search',
+                label: 'Search logs',
+                onSelect: () => {
+                  setSeeking(true);
+                },
+              } as const,
+            ]
+          : []),
+        levelItem(snapshot.minRank, chooseLevel),
+      ]
+    : NO_ITEMS;
+  const set = levelGone
+    ? [levelWord(snapshot.minRank), oneRow?.readAs].filter((one) => one !== undefined)
+    : [];
+
   return (
     <div
       {...dataAttributes(rest)}
@@ -380,13 +436,16 @@ export function LogView({
       data-ov-timestamps={timestamps}
       data-ov-excerpt={whole ? undefined : 'true'}
       data-ov-one-row={single ? 'true' : undefined}
-      data-ov-room={single ? room : undefined}
+      data-ov-room={oneRow === undefined ? undefined : (oneRow.room ?? 'wide')}
       style={{ '--_most': excerpt }}
       onKeyDown={onRootKeyDown}
     >
       {whole ? (
         <div
+          ref={rowRef}
           className={styles.filters}
+          data-ov-seeking={inGlyph && seeking ? '' : undefined}
+          data-ov-search-glyph={inGlyph ? '' : undefined}
           role="group"
           aria-label="Log filters"
           data-ov-tone={oneRow?.tone}
@@ -402,12 +461,35 @@ export function LogView({
             model={model}
             listRef={listRef}
             inField={single}
-            steps={room === 'wide' || (room === 'narrow' && sources === undefined)}
+            steps={gives < ROOMS.indexOf('menus') || (inGlyph && seeking)}
+            onLeave={
+              inGlyph
+                ? () => {
+                    setSeeking(false);
+                  }
+                : undefined
+            }
           />
-          {room === 'wide' ? (
+          {inGlyph && !searchGone ? (
+            <IconButton
+              icon="search"
+              label="Search logs"
+              variant="ghost"
+              pressed={options.query !== ''}
+              data-ov-part="search-glyph"
+              onClick={() => {
+                setSeeking(true);
+              }}
+            />
+          ) : null}
+          {levelGone ? null : gives < ROOMS.indexOf('menus') ? (
             <LevelFilter rank={snapshot.minRank} onChange={chooseLevel} />
           ) : (
-            <LevelMenu rank={snapshot.minRank} onChange={chooseLevel} iconOnly={room === 'tight'} />
+            <LevelMenu
+              rank={snapshot.minRank}
+              onChange={chooseLevel}
+              iconOnly={gives >= ROOMS.indexOf('tight') && snapshot.minRank === 0}
+            />
           )}
           {json && !wrap && !single ? (
             <Button
@@ -421,15 +503,26 @@ export function LogView({
               Raw JSON
             </Button>
           ) : null}
-          {readOptions === undefined ? null : (
+          {set.length === 0 ? null : (
+            <span className={styles.set} data-ov-part="log-set" data-ov-tip={set.join('\n')}>
+              {set.map((word) => (
+                <span key={word}>{word}</span>
+              ))}
+            </span>
+          )}
+          {readOptions === undefined || levelGone ? null : (
             <div className={styles.readOptions} data-ov-part="read-options">
               {readOptions}
             </div>
           )}
-          {sources === undefined ? null : (
+          {sources === undefined ? (
+            oneRow?.keepsSources === true && gives < ROOMS.indexOf('glyph') ? (
+              <span className={styles.sourcesRoom} data-ov-part="sources-room" />
+            ) : null
+          ) : (
             <SourceTagsContext.Provider value={strip}>{sources}</SourceTagsContext.Provider>
           )}
-          {oneRow?.end === undefined ? null : <div className={styles.end}>{oneRow.end(room)}</div>}
+          {oneRow?.end === undefined ? null : <div className={styles.end}>{oneRow.end(gone)}</div>}
         </div>
       ) : null}
       <div className={styles.main}>

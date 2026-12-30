@@ -80,16 +80,6 @@ func TestARecordedHolderThatAdmissionRefusesChangesNothing(t *testing.T) {
 		"a holder that is refused within the history's cap changes nothing: rows, order, counts, truncation or coverage")
 }
 
-// namedScopes is a source whose live types are listed in one named scope.
-type namedScopes struct{ *worldSource }
-
-func (s namedScopes) LiveScopes(plugin, connection, typ string) ([]string, bool) {
-	if _, live := s.worldSource.LiveScopes(plugin, connection, typ); !live {
-		return nil, false
-	}
-	return []string{scopeKeyOf("a")}, true
-}
-
 // A count is exact only when no live end was added and none could have been: a followed rule of the root reaches no type asked that lives only in the index, or the index is warm for those
 // types and holds none.
 func TestACountOfARecordedRootIsExactOnlyWhenNoLiveEndCouldBeAdded(t *testing.T) {
@@ -112,11 +102,10 @@ func TestACountOfARecordedRootIsExactOnlyWhenNoLiveEndCouldBeAdded(t *testing.T)
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := serialWorld(t, nil, tc.root, recorded, elsewhere)
-			w.hub.links = namedScopes{w.src}
 			if tc.cold {
 				source := w.widgetSource(annexEnv, "widgets")
 				w.src.Forget(source)
-				w.src.Follow(source)
+				w.src.Follow(source, nil)
 			}
 
 			got := w.windowLinked(LinkedRequest{Types: tc.types}, "gadget")
@@ -292,10 +281,10 @@ func TestALinkedReadSaysWhatTheIndexDidNotKnowWhenItJoined(t *testing.T) {
 	w := serialWorld(t, nil, gadget(), holderOf("widgets", "live", sharedKey, true, false))
 	source := w.widgetSource(annexEnv, "widgets")
 	w.src.Forget(source)
-	w.src.Follow(source)
+	w.src.Follow(source, nil)
 	w.src.Begin(source, "")
 	w.src.Part(source, "", []graphextract.KeyMember{{Scope: "", Name: "live", Keys: []graphhistory.Key{{Kind: serialKind, Value: sharedKey, Relationship: ""}}}})
-	w.hub.links = &warmingSource{worldSource: w.src, warm: func() { w.src.End(source, "", true, time.Unix(2, 0)) }}
+	w.hub.links = &warmingSource{worldSource: w.src, warm: func() { w.src.End(source, true, time.Unix(2, 0)) }}
 
 	got := w.windowLinked(LinkedRequest{}, "gadget")
 

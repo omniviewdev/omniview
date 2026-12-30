@@ -281,6 +281,8 @@ type SettingRowProps = {
   readonly id: string;
   /** A short row: no help line. */
   readonly concise?: boolean;
+  /** The control is as wide as the row, under the setting's name. */
+  readonly wide?: boolean;
   /** A concise row that still says its help under its title. */
   readonly helpLine?: boolean;
   readonly rollback?: boolean;
@@ -319,6 +321,7 @@ export function SettingRow({
   session,
   id,
   concise,
+  wide,
   helpLine,
   rollback,
   disabledReason,
@@ -427,7 +430,7 @@ export function SettingRow({
   );
   const drawn = renderControl ? renderControl(field, choose, () => control) : control;
 
-  const stacked = field.kind === 'list' || field.kind === 'multiselect';
+  const stacked = wide === true || field.kind === 'list' || field.kind === 'multiselect';
   const message =
     saveError !== ''
       ? { kind: 'error' as const, text: saveError }

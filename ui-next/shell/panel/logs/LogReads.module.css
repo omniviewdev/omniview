@@ -16,17 +16,28 @@
     display: none;
   }
 
-  [data-ov-room='tight'] .reads {
+  :is([data-ov-room='tight'], [data-ov-room='glyph'], [data-ov-room='least'])
+    .reads:not([data-set]) {
     inline-size: auto;
   }
 
-  [data-ov-room='tight'] .reads > button {
+  :is([data-ov-room='tight'], [data-ov-room='glyph'], [data-ov-room='least'])
+    .reads:not([data-set])
+    > button {
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- no size of type: it takes the words out of sight and leaves them the name of the button */
     font-size: 0;
   }
 
-  [data-ov-room='tight'] .reads svg:not([data-ov-chevron]) {
+  :is([data-ov-room='tight'], [data-ov-room='glyph'], [data-ov-room='least'])
+    .reads:not([data-set])
+    svg:not([data-ov-chevron]) {
     display: block;
+  }
+
+  /* Not the latest lines: the word stays at every width, whole. */
+  .reads[data-set] {
+    inline-size: auto;
+    min-inline-size: 132px;
   }
 
   .reads[data-previous] > button {

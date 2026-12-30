@@ -5,7 +5,7 @@ import type { TerminalMenu } from './menu/useTerminalMenu';
 
 // The tools at the end of a terminal's row: `role="toolbar"` with its name, 28 px ghost icon buttons 4 px apart, one Tab stop with the arrows of a row, Home and End. Find, Clear, Copy selection, Rename session (the tab's own name field), Split terminal (a new
 // terminal where this one is, in a pane beside it), and More actions, which opens the terminal's own menu: what the buttons do, Paste, and what the plugins add. A button that cannot apply stays focusable and says why, in its description and the second line of
-// its tooltip (S117, ch14 P2). In a narrow pane Copy, Rename and Split are in the menu alone.
+// its tooltip (S117, ch14 P2). Where the row has no room for them Copy, Rename and Split are in the menu alone, and then Find and Clear too.
 
 export const TERMINAL_TOOLS_LABEL = 'Terminal tools';
 export const NO_SELECTION = 'Select text in the terminal first';
@@ -18,7 +18,7 @@ export const NO_DIRECTORY = 'This terminal cannot say where it is, so a split ca
 export const HELD_RENAME =
   'The plugin was unloaded: this session stays as it is until it is closed.';
 
-type TerminalToolbarProps = {
+export type TerminalToolbarProps = {
   /** Some of the output is selected: Copy has something to copy. */
   readonly selected: boolean;
   /** A copy was just made: the Copy button confirms itself with a check (the mock's `confirmCopy`). */
@@ -39,7 +39,7 @@ type TerminalToolbarProps = {
   /** Why Split terminal cannot apply; with no `splitReason` too, the toolbar has no Split at all (a window that gives no way to split). */
   readonly splitReason?: string | undefined;
   /** The pane has little room: Copy, Rename and Split are in the menu alone. */
-  readonly narrow?: boolean | undefined;
+  readonly room?: 'wide' | 'narrow' | 'tight' | undefined;
   /** What opens the terminal's menu from the last button. */
   readonly menu: TerminalMenu['button'];
 };
@@ -56,29 +56,33 @@ export function TerminalToolbar({
   renameReason,
   onSplit,
   splitReason,
-  narrow = false,
+  room = 'wide',
   menu,
 }: TerminalToolbarProps) {
   return (
     <RovingGroup label={TERMINAL_TOOLS_LABEL} kind="row" role="toolbar" gap={4} align="center">
-      <IconButton
-        icon="search"
-        label="Find"
-        variant="ghost"
-        pressed={finding}
-        data-terminal-tool="find"
-        {...tip(`Find\n${chordGlyphs('Mod+F', platform)}`)}
-        onClick={onFind}
-      />
-      <IconButton
-        icon="eraser"
-        label="Clear"
-        variant="ghost"
-        data-terminal-tool="clear"
-        {...tip('Clear')}
-        onClick={onClear}
-      />
-      {narrow ? null : (
+      {room === 'tight' ? null : (
+        <>
+          <IconButton
+            icon="search"
+            label="Find"
+            variant="ghost"
+            pressed={finding}
+            data-terminal-tool="find"
+            {...tip(`Find\n${chordGlyphs('Mod+F', platform)}`)}
+            onClick={onFind}
+          />
+          <IconButton
+            icon="eraser"
+            label="Clear"
+            variant="ghost"
+            data-terminal-tool="clear"
+            {...tip('Clear')}
+            onClick={onClear}
+          />
+        </>
+      )}
+      {room !== 'wide' ? null : (
         <>
           <IconButton
             icon={copied ? 'check' : 'copy'}

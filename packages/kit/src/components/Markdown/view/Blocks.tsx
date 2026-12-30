@@ -39,7 +39,7 @@ function drawBlock(block: Block, settings: Settings, stamp = ''): ReactNode {
   const nodes = settings.document.nodesOf(block);
   const [first] = nodes;
   if (block.kind === 'table' && first?.type === 'table') {
-    const table = drawTable(first, block.split, { settings, stamp });
+    const table = drawTable(first, block.columns, { settings, stamp });
     return nodes.length === 1 ? (
       table
     ) : (

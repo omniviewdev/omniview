@@ -46,7 +46,13 @@ export function SessionPlace({
   session,
   other,
   home,
+  unsaid = false,
+  tile = false,
 }: {
+  /** There is no room for its name: its picture stands for it. */
+  readonly tile?: boolean | undefined;
+  /** There is no room for what the page shows: the tip says it. */
+  readonly unsaid?: boolean | undefined;
   readonly session: Pick<Session, 'title' | 'scope' | 'context'>;
   /** What `useOtherPage` said, which the row takes its ground from too. */
   readonly other: string | undefined;
@@ -60,7 +66,15 @@ export function SessionPlace({
   const name = connection === undefined || connection.name === '' ? home : connection.name;
   const object = scope === '' || scope === name ? title : `${title} · ${scope}`;
   return (
-    <div className={styles.place} data-shell-part="sessionPlace">
+    <div
+      className={styles.place}
+      data-shell-part="sessionPlace"
+      data-page-unsaid={unsaid ? '' : undefined}
+      data-place-tile={tile ? '' : undefined}
+      {...(tile || (unsaid && other !== undefined)
+        ? tip([name ?? title, ...(other === undefined ? [] : [`Page shows ${other}`])].join('\n'))
+        : {})}
+    >
       {identity !== undefined ? (
         <Avatar identity={identity} size={24} />
       ) : home === undefined ? null : (

@@ -455,7 +455,7 @@ export function createFollowupSections({ check, note, runAxe, helpers }) {
       const laneHeight = async () =>
         a.evaluate(
           () =>
-            document.querySelector('[data-shell-part="terminalLane"]')?.getBoundingClientRect()
+            document.querySelector('[data-shell-part="terminalRow"]')?.getBoundingClientRect()
               .height ?? 0,
         );
 

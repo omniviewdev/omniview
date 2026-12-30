@@ -56,12 +56,15 @@ describe('whose session it is', () => {
     expect(screen.getByText('orders/app')).toBeInTheDocument();
   });
 
-  it('says no word of an environment that is not production, and one that nobody can say it of without the plate', () => {
+  it('says no word of an environment that is not production, and one that nobody can say it of without the plate, unless the word itself does', () => {
     draw(at('north'), { word: 'Staging', production: false });
     expect(screen.queryByText('Staging')).toBeNull();
     cleanup();
+    draw(at('north'), { word: 'Staging' });
+    expect(screen.getByText('Staging')).not.toHaveAttribute('data-production');
+    cleanup();
     draw(at('north'), { word: 'Production' });
-    expect(screen.getByText('Production')).not.toHaveAttribute('data-production');
+    expect(screen.getByText('Production')).toHaveAttribute('data-production');
   });
 
   it('says that the page is of another connection beside all it says, in a place that is there before', () => {

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { MarkdownDocument } from './document';
 import type { DocumentNode } from './html';
+import { settle } from './settle';
 import { rowsWithoutLongTargets, withoutLongTargets } from './targets';
 
 const DATA = `data:image/png;base64,${'iVBORw0KGgo'.repeat(3000)}`;
@@ -58,9 +59,13 @@ it.each(SOURCES)('draws a picture that carries its data %s', (_, source, picture
 
 it.each(SOURCES)('never shows the data while the text grows, %s', (_, source) => {
   const document = new MarkdownDocument();
-  for (let end = 9000; end < source.length; end += 5000) {
-    const { types } = drawnFrom(document, source.slice(0, end), true);
+  // Right behind the data and what closes it is where it can show.
+  const last = source.lastIndexOf('iVBORw0KGgo') + 11;
+  const ends = Array.from({ length: 12 }, (_, at) => last - 2 + at);
+  for (const end of [100, 4000, 9000, 14_000, 20_000, 26_000, ...ends]) {
+    const { types, longest } = drawnFrom(document, source.slice(0, end), true);
     expect(types).not.toContain('written');
+    expect(longest).toBeLessThan(100);
   }
 
   expect(drawnFrom(document, source)).toEqual(drawnFrom(new MarkdownDocument(), source));
@@ -189,4 +194,48 @@ it('ends a row where the parser does', () => {
     const rows = `|${'x'.repeat(1_000_000)}${separator}|y|\n|z|`;
     expect(rowsWithoutLongTargets(rows)).toBe(rows);
   }
+});
+
+it('leaves what follows a mark that is escaped', () => {
+  const long = 'a'.repeat(9000);
+  for (const source of [`\\[a](${long})`, `[a\\](${long})`, `\\<a title="${long}">`]) {
+    expect(withoutLongTargets(source)).toBe(source);
+  }
+
+  expect(withoutLongTargets(`\\\\[a](${long})`)).toBe('\\\\[a](data:,)');
+});
+
+it('reads a text of marks in front of nothing once', () => {
+  const target = `](${'a'.repeat(9000)})`;
+  const marks = '\\'.repeat(1_000_000);
+  const from = performance.now();
+  for (const text of [`${target}${marks}x y`, `[${marks}${target}`, `${marks}${target}`]) {
+    withoutLongTargets(text);
+  }
+
+  // The square of a million steps takes minutes.
+  expect(performance.now() - from).toBeLessThan(2000);
+});
+
+it('finds the bracket that opens a picture whose words have brackets in them', () => {
+  for (const words of ['Logo \\[x\\]', 'Logo [x]', 'Logo \\[']) {
+    expect(withoutLongTargets(`![${words}](${DATA})`)).toBe(`![${words}](data:,)`);
+  }
+
+  expect(withoutLongTargets(`Logo](${DATA})`)).toBe(`Logo](${DATA})`);
+});
+
+it.each([
+  ['a comment', 'Words <!-- a note for the team', 'Words '],
+  ['the beginning of a comment', 'Words <!-', 'Words '],
+  ['a comment behind one that is closed', 'Words <!-- a --> b <!-- c', 'Words <!-- a --> b '],
+  ['a comment of nothing', 'Words <!--> more', undefined],
+  ['an address in angle brackets', 'See <https://bank.co', 'See '],
+  ['a mailbox in angle brackets', 'See <me@exa', 'See '],
+  ['an address with a mark in it that is closed', 'See <https://a.test/a_b> and', undefined],
+  ['a sign', 'a <3 and more', undefined],
+  ['an address that cannot be one any more', 'See <https://a.test b', undefined],
+  ['words behind a bracket', `[a](${'文'.repeat(400)}`, undefined],
+])('while a text is written, holds back %s or shows it', (_, text, shown = text) => {
+  expect(settle(text, 'paragraph')).toBe(shown);
 });

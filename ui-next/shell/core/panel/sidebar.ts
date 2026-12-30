@@ -25,10 +25,10 @@ export function sidebarLimits(viewport: number): SizeLimits {
   };
 }
 
-/** The width the expanded sidebar is drawn at: what the user chose, else the default, within the limits of this window. */
-export function resolveWidth(chosen: number | null, viewport: number): number {
+/** The width the expanded sidebar is drawn at: what the user chose, else the default and the room of a scroll bar that always stands (`lane`), within the limits of this window. */
+export function resolveWidth(chosen: number | null, viewport: number, lane = 0): number {
   const { min, max } = sidebarLimits(viewport);
-  return Math.min(max, Math.max(min, chosen ?? SIDEBAR_DEFAULT));
+  return Math.min(max, Math.max(min, chosen ?? SIDEBAR_DEFAULT + lane));
 }
 
 /** Whether a drag released at this raw width (not yet clamped) collapses the sidebar instead of resizing it. */

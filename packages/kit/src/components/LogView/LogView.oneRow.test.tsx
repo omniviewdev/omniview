@@ -3,8 +3,8 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
-import { MenuHost } from '../Menu';
-import { LogView, type LogViewProps } from './LogView';
+import { MenuHost, type MenuItem } from '../Menu';
+import { LogView, type LogViewProps, type LogViewRoom } from './LogView';
 import { createLogViewControls } from './LogViewControls';
 import { SyntheticFeed } from './syntheticFeed';
 
@@ -78,14 +78,6 @@ const frame = (count = 12) => {
 /** The width of the row; a change is told as a browser's observer tells it. */
 let width = 1400;
 const observers = new Set<() => void>();
-const resize = (next: number) => {
-  width = next;
-  act(() => {
-    for (const tell of observers) {
-      tell();
-    }
-  });
-};
 
 beforeEach(() => {
   width = 1400;
@@ -108,6 +100,10 @@ afterEach(() => {
   observers.clear();
   document.body.replaceChildren();
 });
+
+const Rest = ({ items }: { items: readonly MenuItem[] }) => (
+  <span>{items.map((one) => ('label' in one ? one.label : '')).join()}</span>
+);
 
 const seat = (): HTMLElement => document.body.appendChild(document.createElement('output'));
 const draw = (props: Partial<LogViewProps> & Pick<LogViewProps, 'feed' | 'oneRow'>) => {
@@ -204,26 +200,69 @@ describe('one row', () => {
     ).toBe('Exported 3 lines');
   });
 
-  it('makes a menu of the levels where the row is narrow, keeps the level and tells the host', () => {
+  it('says over the lines that the log is over, where no place has its numbers', () => {
     const feed = new SyntheticFeed({ rate: 0 });
-    draw({ feed, oneRow: { status: null, end: (room) => <span>{room}</span> } });
+    draw({ feed, oneRow: { status: null } });
+    act(() => {
+      feed.push([feed.line('last words', 'info')]);
+      feed.setState('ended');
+    });
+    frame();
+    expect(screen.getByRole('group', { name: 'Session status' }).textContent).toContain(
+      'Stream ended',
+    );
+  });
+
+  it('keeps the room of the sources in a log of one while the search has its field', () => {
+    const feed = new SyntheticFeed({ rate: 0 });
+    const kept = () => document.querySelector('[data-ov-part="sources-room"]');
+    const { again } = draw({ feed, oneRow: { status: null, keepsSources: true } });
+    expect(kept()).not.toBeNull();
+    again({ oneRow: { status: null, keepsSources: true, room: 'glyph' } });
+    expect(kept()).toBeNull();
+    again({ oneRow: { status: null } });
+    expect(kept()).toBeNull();
+  });
+
+  it('says less as the host says that there is less room, and keeps the level', () => {
+    const feed = new SyntheticFeed({ rate: 0 });
+    const at = (room: LogViewRoom): Partial<LogViewProps> => ({
+      oneRow: { status: null, room, end: (gone) => <Rest items={gone} /> },
+    });
+    const { again } = draw({ feed, oneRow: { status: null } });
     fireEvent.click(screen.getByRole('radio', { name: 'Warn+' }));
-    expect(screen.getByText('wide')).toBeTruthy();
-    resize(980);
+    again(at('menus'));
     expect(screen.queryByRole('radiogroup')).toBeNull();
-    expect(screen.getByText('narrow')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Next match' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Warn+' }));
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Error+' }));
     frame();
-    resize(700);
-    expect(screen.getByText('tight')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Next match' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Minimum level: Error+' }));
+    again(at('tight'));
+    fireEvent.click(screen.getByRole('button', { name: 'Error+' }));
     expect(screen.getByRole('menuitemradio', { name: 'Error+' }).getAttribute('aria-checked')).toBe(
       'true',
     );
-    resize(1400);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    again(at('last'));
+    expect(screen.queryByRole('button', { name: /^Minimum level/ })).toBeNull();
+    expect(screen.getByText('Minimum level: Error+')).toBeTruthy();
+    again(at('wide'));
     expect(screen.getByRole('radio', { name: 'Error+' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('opens the search over the row where it is a glyph, and forgets that once there is room', () => {
+    const feed = new SyntheticFeed({ rate: 0 });
+    const { again } = draw({ feed, oneRow: { status: null, room: 'glyph' } });
+    const row = screen.getByRole('group', { name: 'Log filters' });
+    fireEvent.click(screen.getByRole('button', { name: 'Search logs' }));
+    expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search logs' }));
+    expect(row.hasAttribute('data-ov-seeking')).toBe(true);
+    again({ oneRow: { status: null, room: 'wide' } });
+    act(() => {
+      (document.activeElement as HTMLElement).blur();
+    });
+    again({ oneRow: { status: null, room: 'glyph' } });
+    expect(row.hasAttribute('data-ov-seeking')).toBe(false);
   });
 
   it('gives the choice of JSON as it is written to the controls, once a line of JSON was drawn', () => {

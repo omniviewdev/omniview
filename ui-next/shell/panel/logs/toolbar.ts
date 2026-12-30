@@ -163,8 +163,8 @@ export function announcementOf(announcement: LogAnnouncement): string {
 }
 
 /** How many tools stand in the row: Clear gives way where it is narrow, and Wrap lines too where the sources need their room there or it is tight. The rest are behind More actions. */
-export const toolsInRow = (room: LogViewRoom, sources = false): number =>
-  room === 'wide' ? 4 : (room === 'tight' ? 2 : 3) - (sources ? 1 : 0);
+export const toolsInRow = (room: LogViewRoom): number =>
+  room === 'wide' ? 4 : room === 'narrow' ? 2 : room === 'last' || room === 'bare' ? 0 : 1;
 
 /**
  * What an overflow entry says for a button. A toggle in the row keeps one name and says its state in `aria-pressed`; the overflow uses command labels that say what pressing the entry does.

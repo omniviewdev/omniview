@@ -105,6 +105,14 @@ describe('two tools side by side', () => {
     expect(drawn(h)).toMatchObject({ word: 'terminal', panes: ['s2', 's5'] });
   });
 
+  it('are refused while one of them has panes of its own', () => {
+    const h = paired();
+    h.store.splitPane('terminal', { plugin: 'host', title: 'shell 3' }, { extent: 1000 });
+    const before = h.snapshot();
+    expect(h.store.showBeside('logs', 'terminal')).toMatchObject({ status: 'refused' });
+    expect(h.snapshot()).toBe(before);
+  });
+
   it('share the room as the sash says, neither under what its row needs', () => {
     const h = paired();
     h.store.moveSash('logs', 0, 0.6, 1400);

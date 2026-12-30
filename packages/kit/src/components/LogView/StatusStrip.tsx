@@ -89,8 +89,12 @@ export function StatusStrip({
   const heard = useSettled(unread, SETTLED_MS);
   const input = { ...stats, live: live && !quiet, paused, following };
   const floats = seat !== undefined;
-  const behind = floats && live ? behindText(input) : undefined;
   const parts = statParts(input);
+  // Where no place has the numbers, what a person must not miss of them is here: that the log is over. That older lines are gone is said with the numbers, once the log has the place: it is so of every long log, and would cover its last line for good.
+  const unsaid = seat === null ? (over ?? '') : '';
+  const behind =
+    [floats && live ? behindText(input) : undefined, unsaid].filter(Boolean).join(' · ') ||
+    undefined;
   return (
     <div
       className={floats ? styles.float : styles.strip}

@@ -76,7 +76,7 @@ function buildFixture() {
 /** The strip's rate: a number, 'none' when it says no rate, undefined when the strip is not drawn yet or says neither. */
 const rateOf = (text) => {
   if (text.includes(NO_RATE)) return 'none';
-  const found = /([\d,.]+) lines\/s/.exec(text);
+  const found = /([\d,.]+)\/s/.exec(text);
   return found === null ? undefined : Number(found[1].replace(/,/g, ''));
 };
 const countOf = (text) => {

@@ -10,6 +10,7 @@ const BEFORE =
   /\]\(\s*|(?:^|\n)(?:[ \t>]|[-+*][ \t]|\d{1,9}[.)][ \t])*\[(?!\^)[^\]\n]{1,999}\]:\s*|<[a-z][a-z\d-]*(?=\s)/gi;
 const ATTRIBUTE = /\s+([a-z][\w:.-]*)(?:\s*=\s*(["']?))?/iy;
 const TAG_END = /\s*\/?>/y;
+const OPEN_TAG_END = /\s*\/?(?:>|$)/y;
 /** What can follow the address of a link, and that of a definition. */
 const LINK_GOES_ON = /\s*(?:\)|["'(])/y;
 const DEFINITION_GOES_ON = /[ \t]*(?:$|\n|["'(])/y;
@@ -55,7 +56,7 @@ function find(pattern: RegExp, text: string, start: number): number {
 }
 
 /** The end of the target of a link: brackets in it have to be paired. */
-function targetEnd(text: string, start: number): number {
+export function targetEnd(text: string, start: number): number {
   let depth = 0;
   for (const { 0: character, index } of text.slice(start).matchAll(/[()\s]/g)) {
     depth += character === '(' ? 1 : -1;
@@ -72,6 +73,31 @@ const goesOn = (pattern: RegExp, text: string, at: number) => {
   here.lastIndex = at;
   return here.test(text);
 };
+
+/** Whether a mark in front of `at` makes a word of what stands there. */
+function isMarked(text: string, at: number): boolean {
+  let from = at;
+  while (text[from - 1] === '\\') {
+    from -= 1;
+  }
+
+  return (at - from) % 2 === 1;
+}
+
+/** Whether the bracket at `close` has one that opens it. Words as long as no address can be have none. */
+function isOpened(text: string, close: number): boolean {
+  let depth = 0;
+  for (let at = close - 1; at >= 0 && close - at <= LONGEST_ADDRESS; at -= 1) {
+    if ((text[at] === '[' || text[at] === ']') && !isMarked(text, at)) {
+      depth += text[at] === ']' ? 1 : -1;
+      if (depth < 0) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
 
 type Shorter = { readonly start: number; readonly end: number; readonly value: string };
 
@@ -104,7 +130,7 @@ function readTag(text: string, start: number, isOpen: boolean) {
     }
   }
 
-  return { cuts, at, isClosed: goesOn(TAG_END, text, at) || (isOpen && at === text.length) };
+  return { cuts, at, isClosed: goesOn(isOpen ? OPEN_TAG_END : TAG_END, text, at) };
 }
 
 /** The same for the target of a link, a picture or a definition, which begins at `start`. */
@@ -116,11 +142,11 @@ function readTarget(text: string, start: number, isLink: boolean, isOpen: boolea
     : isLink
       ? targetEnd(text, from)
       : find(/\s/, text, from);
+  const behind = isAngled && text[end] === '>' ? end + 1 : end;
   const isWhole =
-    (!isAngled || text[end] === '>') &&
-    goesOn(isLink ? LINK_GOES_ON : DEFINITION_GOES_ON, text, isAngled ? end + 1 : end);
+    (!isAngled || behind > end) && goesOn(isLink ? LINK_GOES_ON : DEFINITION_GOES_ON, text, behind);
   const cuts = end - from > LONGEST_ADDRESS ? [{ start: from, end, value: NOTHING }] : [];
-  return { cuts, at: end, isClosed: isWhole || (isOpen && end === text.length) };
+  return { cuts, at: end, isClosed: isWhole || (isOpen && goesOn(/\s*$/y, text, behind)) };
 }
 
 /**
@@ -136,6 +162,9 @@ export function withoutLongTargets(text: string, isOpen = false): string {
   const isCode = (at: number) =>
     (spans ??= spansIn(text)).some(([start, end]) => start < at && at < end) ||
     CODE_INDENT.test(text.slice(text.lastIndexOf('\n', at) + 1, at));
+  /** Whether the `<` or the brackets before `at` are words, by a mark in front of them. */
+  const isEscaped = (at: number, opener: string) =>
+    isMarked(text, at) || (opener === ']' && !isOpened(text, at));
   let left = '';
   let done = 0;
   let again = 0;
@@ -147,7 +176,7 @@ export function withoutLongTargets(text: string, isOpen = false): string {
       : readTarget(text, start, found[0].startsWith(']('), isOpen);
     if (isClosed) {
       for (const cut of cuts) {
-        if (!isCode(cut.start)) {
+        if (!isCode(cut.start) && !isEscaped(found.index, found[0].charAt(0))) {
           left += text.slice(done, cut.start) + cut.value;
           done = cut.end;
         }

@@ -34,6 +34,10 @@
     height: auto;
   }
 
+  .root[data-ov-excerpt='true'] .main {
+    flex-basis: auto;
+  }
+
   .root[data-ov-excerpt='true'] .list {
     flex: 0 1 auto;
     max-height: calc(var(--_most, 12) * var(--_row));
@@ -105,10 +109,11 @@
   }
 
   /* ---- the list: the one scroller, and the one tab stop (arrows, Page, Home, End) ---- */
+  /* It starts from nothing and not from its lines: 100,000 of them are 2.4 million px, of which WebKit rounds a part away as it shares out the height, and the list lost its last line for a frame, several times a second. */
   .main {
     position: relative;
     display: flex;
-    flex: 1 1 auto;
+    flex: 1 1 0;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
@@ -660,9 +665,23 @@
     background-color: var(--ov-warning-bg);
   }
 
+  /* Nothing in the row shrinks below what it needs: what does not fit gives way in steps (`LogView.tsx`). */
+  .root[data-ov-one-row] .filters > * {
+    flex-shrink: 0;
+  }
+
   .root[data-ov-one-row] .find {
     flex: 0 1 auto;
-    min-width: auto;
+    min-width: 228px;
+  }
+
+  /* With the buttons of the previous and the next match beside the field. */
+  .root[data-ov-one-row] .find:has(> :nth-child(2)) {
+    min-width: 300px;
+  }
+
+  .root[data-ov-one-row] .find > :nth-child(2) {
+    flex-shrink: 0;
   }
 
   .root[data-ov-one-row] .field {
@@ -672,22 +691,66 @@
     max-width: none;
   }
 
-  .root[data-ov-room='tight'] .field {
-    width: 96px;
+  .root:is([data-ov-room='menus'], [data-ov-room='tight']) :is(.find, .field) {
+    min-width: 204px;
+  }
+
+  .root[data-ov-one-row] .filters > [data-ov-part='source-chips'],
+  .root[data-ov-one-row] .sourcesRoom {
+    /* "3 of 3 sources", whole. */
+    min-width: calc(152px * var(--ov-text-scale));
+  }
+
+  .sourcesRoom {
+    flex: 1 1 0;
+  }
+
+  .root:is([data-ov-room='tight'], [data-ov-room='least'])
+    .filters
+    > :is([data-ov-part='source-chips'], .sourcesRoom) {
     min-width: 88px;
-    flex: 1 1 96px;
   }
 
-  .root[data-ov-room='tight'] .find {
-    flex: 1 1 96px;
+  .root[data-ov-one-row] .filters[data-ov-search-glyph]:not([data-ov-seeking]) > .find {
+    display: none;
   }
 
-  .root[data-ov-one-row] .filters > [data-ov-part='source-chips'] {
-    min-width: 128px;
+  /* The search that was opened has the row, and the steps beside it. */
+  .root[data-ov-one-row] .filters[data-ov-seeking] > :not(.find) {
+    display: none;
   }
 
-  .root[data-ov-room='tight'] .filters > [data-ov-part='source-chips'] {
-    min-width: 64px;
+  .root[data-ov-one-row] .filters[data-ov-seeking] .field {
+    min-width: 0;
+  }
+
+  /* The least: the way to the sources is as wide as how many there are. */
+  .root:is([data-ov-room='last'], [data-ov-room='bare']) .filters {
+    gap: var(--ov-spacing-6);
+    padding-inline: var(--ov-spacing-8) var(--ov-spacing-4);
+  }
+
+  .root:is([data-ov-room='last'], [data-ov-room='bare']) .filters > [data-ov-part='source-chips'] {
+    flex: 1 0 72px;
+    min-width: 72px;
+    max-width: calc(152px * var(--ov-text-scale));
+  }
+
+  /* What is not as usual, in words: a line for each. The menu at the end of the row changes it. */
+  .set {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    max-width: calc(118px * var(--ov-text-scale));
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+  }
+
+  .set > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .levelMenu {
@@ -771,9 +834,13 @@
     display: inline-flex;
     align-items: center;
     gap: var(--ov-spacing-12);
-    min-width: 0;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+  }
+
+  /* A longer count takes its own room and never that of the next. */
+  .numbers > span {
+    flex: 0 0 auto;
   }
 
   .numbers > span:nth-child(1) {

@@ -66,6 +66,7 @@ function EditorRow({
       matcher={jump?.matcher}
       flash={jump?.field === id}
       concise={policy?.concise === true || editor?.concise === true}
+      wide={editor?.wide === true}
       helpLine={policy?.helpLine === true}
       rollback={policy?.rollback === true || editor?.rollback === true}
       disabledReason={rules?.disabledReason}

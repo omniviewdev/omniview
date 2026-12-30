@@ -74,8 +74,12 @@ export function StatusBar({
       data-shell-region="statusBar"
       aria-label="Status bar"
     >
-      {panel === null ? null : <StatusToggle platform={platform} />}
-      {panel === null ? null : <StatusSeat />}
+      {panel === null ? null : (
+        <div className={styles.panelSide} data-shell-part="panelSide">
+          <StatusToggle platform={platform} />
+          <StatusSeat />
+        </div>
+      )}
       <nav ref={path} className={styles.path} aria-label="Current resource">
         <ol className={styles.crumbs}>
           {crumbs.map((crumb, index) => {

@@ -1,0 +1,45 @@
+/* The one row over what a session shows (./SessionRow.tsx): 32 px, whose it is and what can be done with it. */
+@layer ov.shell {
+  .row {
+    display: flex;
+    flex: 0 0 var(--ov-height-32);
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    min-inline-size: 0;
+    block-size: var(--ov-height-32);
+    padding-inline: var(--ov-spacing-12) var(--ov-spacing-8);
+    border-block-end: 1px solid var(--ov-border-subtle);
+  }
+
+  /* Nothing shrinks below what it needs: what does not fit gives way in steps. */
+  .row > :not([data-shell-part='sessionPlace']) {
+    flex-shrink: 0;
+  }
+
+  .row[data-tone='warning'] {
+    background-color: var(--ov-warning-bg);
+  }
+
+  .row:is([data-ov-room='least'], [data-ov-room='last']) {
+    gap: var(--ov-spacing-6);
+    padding-inline: var(--ov-spacing-8) var(--ov-spacing-4);
+  }
+
+  .row[data-ov-room='last'] {
+    gap: var(--ov-spacing-4);
+  }
+
+  .rest {
+    flex: 1 0 0;
+  }
+
+  /* A session that has nothing to show keeps its row. */
+  .gone {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-inline-size: 0;
+    min-block-size: 0;
+  }
+}

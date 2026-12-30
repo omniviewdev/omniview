@@ -1,15 +1,14 @@
-import { Button, useWidth } from '@omniviewdev/kit';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { platformOf } from '../../core/chords';
-import { HOST, type Session, type SessionId } from '../../core/panel';
+import { type Session, type SessionId } from '../../core/panel';
 import { focusIsFree } from '../bodyFocus';
 import { copyToClipboard } from '../logs/clipboard';
 import { useOptionalPanel } from '../context';
 import { PRESS } from '../linkPress';
-import { PanelEmpty } from '../PanelEmpty';
-import { BesideButtons, useBesideEntry } from '../Beside';
-import { SessionPlace, useOtherPage } from '../SessionPlace';
+import { useBesideEntry } from '../Beside';
+import { useOtherPage } from '../SessionPlace';
+import { GoneSession } from '../SessionRow';
 import { useStatusSeat } from '../status';
 import { usePaneRoom, usePaneSeat } from '../panes/room';
 import { useMaybeRenaming } from '../renaming';
@@ -31,7 +30,8 @@ import { useTerminalLinks, useTerminalMenu } from './menu';
 import { createScreen } from './screen';
 import { screenReaderWords, type ScreenReaderSource } from './screenReader';
 import { laneOf } from './state';
-import { HELD_RENAME, NO_DIRECTORY, NO_PANES, NO_ROOM, TerminalToolbar } from './TerminalToolbar';
+import { TerminalRow } from './TerminalRow';
+import { HELD_RENAME, NO_DIRECTORY, NO_PANES, NO_ROOM } from './TerminalToolbar';
 import type { TerminalSessions } from './TerminalSessions';
 import {
   TERMINAL_GONE,
@@ -58,7 +58,6 @@ import { atMost } from '../../within';
 const CONFIRM_MS = 2_000;
 
 /** The width of a pane, in px, under which its row keeps the tools a hand reaches for and leaves the others to the menu. */
-const NARROW = 560;
 
 const COPY_FAILED =
   "Couldn't copy. The clipboard isn't available here. Copy the selection with the keyboard.";
@@ -204,7 +203,9 @@ export function TerminalBody({
         : session.cause === UNREAD_CAUSE
           ? TERMINAL_UNREAD
           : TERMINAL_GONE;
-    return <PanelEmpty icon={TERMINAL_ICON} title={said.title} hint={said.hint} />;
+    return (
+      <GoneSession session={session} icon={TERMINAL_ICON} title={said.title} hint={said.hint} />
+    );
   }
 
   const takeBack = () => {
@@ -601,8 +602,25 @@ function TerminalView({
       : () => {
           onSplit(session.id, room.extent());
         };
+  const other = useOtherPage(session.context);
+  const panel = useOptionalPanel();
+  const { route } = session;
+  const connection = session.context?.connection?.name;
+  const shows =
+    other === undefined || route === undefined || panel === null ? undefined : connection;
+  const showPage = () => {
+    if (route !== undefined) {
+      panel?.linkOf(route).open(PRESS);
+    }
+  };
   const besideEntry = useBesideEntry(session.id);
   const menu = useTerminalMenu({
+    mend: takeable
+      ? { label: 'Take it back', run: takeBack }
+      : restartable
+        ? { label: 'Restart', run: restartNow }
+        : undefined,
+    show: shows === undefined ? undefined : { label: `Show ${shows}`, run: showPage },
     beside:
       besideEntry === undefined
         ? undefined
@@ -648,12 +666,6 @@ function TerminalView({
   const toggle = useCommandChord('host.panel.toggle', { platform, native: true });
   const hint = `Escape and Tab go to the shell. Press F6 to move to the next part of the window${platform === 'mac' && toggle !== undefined ? `, or ${toggle.text} to hide the panel` : ''}. ${screenReaderWords(reading, platform)} ${accessibleViewWords(platform)}${tier === undefined ? '' : ` Shell integration. ${tier.text}`}`;
 
-  const row = useRef<HTMLDivElement>(null);
-  const narrow = useWidth(row, NARROW) < NARROW;
-  const other = useOtherPage(session.context);
-  const panel = useOptionalPanel();
-  const { route } = session;
-  const connection = session.context?.connection?.name;
   const seatInBar = useStatusSeat(visible && (seat === null || seat.active));
   const said = lane.words === '' ? 'Running' : lane.words;
 
@@ -667,77 +679,29 @@ function TerminalView({
         void viewFiles?.warm();
       }}
     >
-      <div
-        ref={row}
-        className={styles.row}
-        data-shell-part="terminalRow"
-        data-tone={other === undefined ? undefined : 'warning'}
-      >
-        <SessionPlace
-          session={session}
-          other={other}
-          home={session.plugin === HOST ? 'This computer' : undefined}
-        />
-        <div className={styles.lane} role="status" data-shell-part="terminalLane">
-          {lane.words === '' ? null : (
-            <>
-              <span className={styles.laneWords}>{lane.words}</span>
-              {lane.note === '' ? null : (
-                <>
-                  {' '}
-                  <span className={styles.laneNote}>{lane.note}</span>
-                </>
-              )}
-            </>
-          )}
-          {takeable ? (
-            <div className={styles.laneActions}>
-              <Button size="row" data-shell-part="terminalTakeBack" onClick={takeBack}>
-                Take it back
-              </Button>
-            </div>
-          ) : null}
-          {restartable ? (
-            <div className={styles.laneActions}>
-              <Button size="row" data-shell-part="terminalRestart" onClick={restartNow}>
-                Restart
-              </Button>
-            </div>
-          ) : null}
-        </div>
-        {other === undefined ||
-        route === undefined ||
-        panel === null ||
-        connection === undefined ? null : (
-          <Button
-            size="row"
-            data-shell-part="terminalShow"
-            onClick={() => {
-              panel.linkOf(route).open(PRESS);
-            }}
-          >
-            {`Show ${connection}`}
-          </Button>
-        )}
-        <BesideButtons id={session.id} />
-        <TerminalToolbar
-          narrow={narrow}
-          menu={menu.button}
-          selected={view.selected}
-          copied={copied}
-          finding={find.isOpen}
-          platform={platform}
-          onFind={find.isOpen ? find.close : find.open}
-          onClear={() => {
-            screen.clear();
-          }}
-          onCopy={copy}
-          onRename={renaming === null || session.held === true ? undefined : rename}
-          renameReason={session.held === true ? HELD_RENAME : undefined}
-          onSplit={splitNow}
-          splitReason={splitReason}
-        />
-      </div>
+      <TerminalRow
+        session={session}
+        other={other}
+        lane={lane}
+        onTakeBack={takeable ? takeBack : undefined}
+        onRestart={restartable ? restartNow : undefined}
+        shows={shows}
+        onShow={showPage}
+        menu={menu.button}
+        selected={view.selected}
+        copied={copied}
+        finding={find.isOpen}
+        platform={platform}
+        onFind={find.isOpen ? find.close : find.open}
+        onClear={() => {
+          screen.clear();
+        }}
+        onCopy={copy}
+        onRename={renaming === null || session.held === true ? undefined : rename}
+        renameReason={session.held === true ? HELD_RENAME : undefined}
+        onSplit={splitNow}
+        splitReason={splitReason}
+      />
       <div className={styles.main}>
         <div
           ref={host}

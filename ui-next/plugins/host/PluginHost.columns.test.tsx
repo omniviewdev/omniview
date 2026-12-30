@@ -13,6 +13,9 @@ import { acme } from '../testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE } from './pages/route';
+// Parts the window reads for later, which no test here waits for. Read first, so that the file does not end in the middle of one.
+import './pages/Held';
+import './schemaPages/list';
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', {

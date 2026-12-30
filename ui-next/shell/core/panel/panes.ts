@@ -57,16 +57,21 @@ const slot = (number: number): PaneId => `p${String(number)}`;
 const groupOf = (state: PanelState, tool: ToolId): PaneGroup | undefined => own(state.panes, tool);
 
 /**
- * Shows two tools side by side, the session each is on, with the keyboard where it was. Refused while one of them has no session to show. A tool that shows panes of its own keeps them in its stead: the pair takes its place
- * once it has one session again.
+ * Shows two tools side by side, the session each is on, with the keyboard where it was. Refused while one of them has no session to show, or shows panes of its own.
  */
 export function showBeside(state: PanelState, first: ToolId, second: ToolId): Step<PanelResult> {
   if (
     first === second ||
+    own(state.panes, first) !== undefined ||
+    own(state.panes, second) !== undefined ||
     effectiveSession(state, first) === null ||
     effectiveSession(state, second) === null
   ) {
-    return refuse(state, 'missing', 'Two tools side by side are two, each with a session.');
+    return refuse(
+      state,
+      'missing',
+      'Two tools side by side are two, each with a session and no panes of its own.',
+    );
   }
 
   const tool = state.tool === second ? second : first;

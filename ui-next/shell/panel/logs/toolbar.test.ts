@@ -181,12 +181,10 @@ describe('what a screen reader is told', () => {
 // `⋯` More actions button that takes the last slot, so the buttons that hide first are the LAST ones (Export, Copy, Filter, Clear, Jump to time...) and none is clipped.
 
 describe('the tools that stand in the row', () => {
-  it('are the first four, and three where it is narrow: Clear goes behind More actions', () => {
+  it('are the first four, then two, then the first alone: the others go behind More actions', () => {
     expect(toolsInRow('wide')).toBe(4);
-    expect(toolsInRow('narrow')).toBe(3);
-    expect(toolsInRow('narrow', true)).toBe(2);
-    expect(toolsInRow('tight')).toBe(2);
-    expect(toolsInRow('tight', true)).toBe(1);
+    expect(toolsInRow('narrow')).toBe(2);
+    expect(toolsInRow('tight')).toBe(1);
     expect(tools()[3]?.id).toBe('clear');
   });
 });

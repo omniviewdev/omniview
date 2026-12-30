@@ -30,8 +30,9 @@
 //               and both bodies, scrolled to their end, keep 12 px under their content
 //               NEGATIVE_CONTROL=fill-gap (the filling body against its strip), strip-padding (a taller strip) or bottom-inset (no inset under the body) plants one fault and runs only this section;
 //               exit 0 when the probe sees it in every engine of the run. ASSERTION_OFF=<regex> drops the failures that match.
-//   header      PageHeader/LinkedFacts at 150 to 190 wide: the `+n` button stays in its line, and the focus on a Copy that moves into the menu goes to it, and the line keeps its height with no `ResizeObserver` loop
+//   header      PageHeader/LinkedFacts at 150 to 190 wide: the `+n` button stays in its line, and the focus on a Copy that moves into the menu goes to it, the line keeps its height with no `ResizeObserver` loop, a cut name keeps about 8 characters, and an update at one width changes nothing
 //   tiles       Avatar/WithName at the text sizes 100 and 125: in a chip, a line, running words and a choice, the name is on the middle of the tile (1 px) and inside the box that holds both
+//   cells       Markdown/WideTable, and Markdown/LongTable, which is drawn in parts, at 900, 480 and 320 wide: no word of up to 40 characters in a cell is broken, and a table that is wider than its pane scrolls in it
 // Exit code 1 when anything fails.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -58,7 +59,7 @@ if (CONTROL !== '' && !Object.hasOwn(FRAME_FAULTS, CONTROL))
   throw new Error(
     `NEGATIVE_CONTROL=${CONTROL} is not one of ${Object.keys(FRAME_FAULTS).join(', ')}`,
   );
-// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container, ONLY=chart-paint, ONLY=matrix, ONLY=strip, ONLY=filters, ONLY=frame, ONLY=header or ONLY=tiles runs just that section.
+// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container, ONLY=chart-paint, ONLY=matrix, ONLY=strip, ONLY=filters, ONLY=frame, ONLY=header, ONLY=tiles or ONLY=cells runs just that section.
 const ONLY = CONTROL === '' ? process.env.ONLY : 'frame';
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
@@ -935,6 +936,57 @@ async function headerFacts(browser, url, where) {
           .height,
       example,
     );
+  // What stands beside a name gives way first: a plain fact cut while the line is not tight still shows about 8 characters of its words, or all of them.
+  for (const width of [300, 420, 620]) {
+    await narrow(width);
+    const short = await page.evaluate((selector) => {
+      const facts = document.querySelectorAll(
+        `${selector} [data-ov-linked]:not([data-ov-tight]) > [data-ov-fact]:not([data-ov-link])`,
+      );
+      return [...facts].flatMap((fact) => {
+        const words = fact.querySelector('[data-ov-clip]');
+        // 8 characters of the line's face, a figure being 0.6 of its size.
+        const least = Math.min(
+          words.scrollWidth,
+          8 * 0.6 * parseFloat(getComputedStyle(words).fontSize),
+        );
+        return words.clientWidth < least - 1
+          ? [`${words.textContent} shows ${words.clientWidth} of ${words.scrollWidth} px`]
+          : [];
+      });
+    }, example);
+    if (short.length > 0) fail(where, `header: at ${width} px ${short.join(', ')}`);
+  }
+  // An update measures again, and at one width it must answer the same: a mark left from the last reading must not change what is read. A face that loads is such an update.
+  const moved = await page.evaluate(async (selector) => {
+    const header = document.querySelector(`${selector} header`);
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    const drawn = () =>
+      [...header.querySelectorAll('[data-ov-fact]:not([data-ov-folded]), [data-ov-fact-more]')]
+        .map((part) => Math.round(part.getBoundingClientRect().width))
+        .join();
+    const widths = [];
+    for (let width = 280; width <= 900; width += 1) {
+      header.parentElement.style.cssText = `width: ${width}px; max-width: none; flex: none`;
+      await frame();
+      await frame();
+      const first = drawn();
+      for (let update = 0; update < 2; update += 1) {
+        document.fonts.dispatchEvent(new Event('loadingdone'));
+        await frame();
+        if (drawn() !== first) {
+          widths.push(width);
+          break;
+        }
+      }
+    }
+    return widths;
+  }, example);
+  if (moved.length > 0)
+    fail(
+      where,
+      `header: an update changes the line at ${moved.length} widths, ${moved[0]} px first`,
+    );
   await narrow(800);
   const wide = await height();
   await page.locator(`${example} [data-ov-fact] > button`).first().focus();
@@ -992,6 +1044,50 @@ async function tileLines(browser, url, where) {
     }
   }
 
+  await context.close();
+}
+
+// ---- the words of a Markdown table in a narrow pane ---------------------------------------------------------------------------------------------------
+async function tableWords(browser, url, where) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  await page.goto(`${url}&part=Markdown`, { waitUntil: 'load' });
+  await page.waitForSelector('[data-example="Markdown/LongTable"] col', { state: 'attached' });
+  await awaitFonts(page);
+  for (const [name, width] of ['WideTable', 'LongTable'].flatMap((example) =>
+    [900, 480, 320].map((inline) => [example, inline]),
+  )) {
+    const at = `cells: ${name} at ${width} px`;
+    const { words, broken, out } = await page.evaluate(
+      ([selector, inline]) => {
+        const box = document.querySelector(selector);
+        box.style.inlineSize = `${inline}px`;
+        const found = [];
+        for (const cell of box.querySelectorAll('th, td')) {
+          const texts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+          for (let node = texts.nextNode(); node !== null; node = texts.nextNode()) {
+            for (const { 0: word, index } of node.data.matchAll(/\S+/g)) {
+              const range = document.createRange();
+              range.setStart(node, index);
+              range.setEnd(node, index + word.length);
+              const tops = new Set([...range.getClientRects()].map(({ top }) => Math.round(top)));
+              // A longer one breaks, so that it does not take the room of what is said of it.
+              if (word.length <= 40) found.push([word, tops.size]);
+            }
+          }
+        }
+        return {
+          words: found.length,
+          broken: found.filter(([, lines]) => lines > 1).map(([word]) => word),
+          out: box.scrollWidth - box.clientWidth,
+        };
+      },
+      [`[data-example="Markdown/${name}"]`, width],
+    );
+    if (words < 25) fail(where, `${at}: ${words} words, not all of them`);
+    if (broken.length > 0) fail(where, `${at} broken: ${broken.slice(0, 5).join(', ')}`);
+    if (out > 0) fail(where, `${at} is ${out} px over its pane`);
+  }
   await context.close();
 }
 
@@ -3778,7 +3874,8 @@ try {
     if (ONLY === undefined || ONLY === 'frame') await frame(browser, partsUrl, engineName);
     if (ONLY === undefined || ONLY === 'header') await headerFacts(browser, partsUrl, engineName);
     if (ONLY === undefined || ONLY === 'tiles') await tileLines(browser, partsUrl, engineName);
-    if (['matrix', 'strip', 'filters', 'frame', 'header', 'tiles'].includes(ONLY)) {
+    if (ONLY === undefined || ONLY === 'cells') await tableWords(browser, partsUrl, engineName);
+    if (['matrix', 'strip', 'filters', 'frame', 'header', 'tiles', 'cells'].includes(ONLY)) {
       await browser.close();
       continue;
     }

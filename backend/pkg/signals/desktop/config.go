@@ -23,6 +23,8 @@ const (
 
 // SettingsAnswer is the form of a connection's datasources.
 type SettingsAnswer struct {
+	// TakesSources is false for a plugin that keeps no datasources, whose form is then empty.
+	TakesSources    bool             `json:"takesSources"`
 	Fields          []SettingField   `json:"fields"`
 	CredentialSlots []CredentialSlot `json:"credentialSlots"`
 	// Types are the products that the plugin can add, and none for a plugin with one form.
@@ -178,8 +180,12 @@ func (s *Service) Settings(ctx context.Context, request string) (*SettingsAnswer
 		return nil, err
 	}
 	form := response.Settings
+	if form == nil {
+		return &SettingsAnswer{TakesSources: false, Fields: []SettingField{}, CredentialSlots: []CredentialSlot{}, Types: []SourceType{}}, nil
+	}
 	out := &SettingsAnswer{
-		Fields: make([]SettingField, 0, len(form.Fields)), CredentialSlots: make([]CredentialSlot, 0, len(form.CredentialSlots)),
+		TakesSources: true,
+		Fields:       make([]SettingField, 0, len(form.Fields)), CredentialSlots: make([]CredentialSlot, 0, len(form.CredentialSlots)),
 		Types: sourceTypes(form.Types),
 	}
 	for _, field := range form.Fields {

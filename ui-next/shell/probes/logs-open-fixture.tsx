@@ -17,7 +17,6 @@
 import '@omniviewdev/kit/styles.css';
 import '../../global.css';
 import {
-  MenuHost,
   ThemeProvider,
   type LogFeed,
   type LogFeedBatch,
@@ -27,6 +26,7 @@ import {
 } from '@omniviewdev/kit';
 import { createRoot } from 'react-dom/client';
 import { LogSession } from '../panel/logs/LogSession';
+import { BodyFrame } from '../panel/testing';
 import { addListener, tellAll } from '../../listen';
 
 const params = new URLSearchParams(window.location.search);
@@ -179,9 +179,9 @@ Reflect.set(window, '__series', series);
 createRoot(document.getElementById('root')!).render(
   <ThemeProvider>
     <div data-fixture="body">
-      <MenuHost>
+      <BodyFrame>
         <LogSession label="source · app" feed={feed} session="open" title="app" />
-      </MenuHost>
+      </BodyFrame>
     </div>
   </ThemeProvider>,
 );
@@ -190,9 +190,11 @@ setTimeout(() => {
   const opened = performance.now();
   feed.start(opened);
   setInterval(() => {
-    const text =
-      document.querySelector('[role="group"][aria-label="Session status"] > span[aria-live]')
-        ?.textContent ?? '';
+    // The numbers of the log, where the status bar has them: the state, the lines, the rate.
+    const text = [...document.querySelectorAll('[data-ov-part="log-numbers"] > span')]
+      .slice(1)
+      .map((one) => one.textContent)
+      .join(' · ');
     series.push([Math.round(performance.now() - opened), text]);
   }, 250);
 }, START_AFTER_MS);

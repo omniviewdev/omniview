@@ -124,7 +124,6 @@ export const HEIGHTS_BY_HAND = {
   'ui-next/shell/notices/Centre.module.css': 1,
   'ui-next/shell/palette/Palette.module.css': 1,
   'ui-next/shell/panel/Header.module.css': 4,
-  'ui-next/shell/panel/terminal/TerminalBody.module.css': 1,
   'ui-next/shell/tabs/TabStrip.module.css': 4,
 };
 

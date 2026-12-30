@@ -16,6 +16,9 @@ const FALLBACK_GLYPH = 'box';
 /** The tools whose word stays in a narrow window. Of the others the glyph and the number stay. */
 const WORDS_STAY: ReadonlySet<string> = new Set(['terminal', 'logs', 'problems']);
 
+/** A plugin's tool comes when its plugin does, which may be late: in the status bar it is its glyph, for which there is room, so that nothing after it moves. */
+const isOfPlugin = (id: ToolId): boolean => id.includes(':');
+
 const tipOf = (id: ToolId, item: ToolItem, badge: ToolBadge | undefined): string | undefined => {
   const quiet = badge !== undefined && isQuiet(badge) ? NOT_ALL_READ : undefined;
   return WORDS_STAY.has(id) ? quiet : [item.label, quiet].filter(Boolean).join('\n');
@@ -25,23 +28,27 @@ function ToolFace({
   id,
   item,
   badge,
-  counts,
+  bare = false,
 }: {
   readonly id: ToolId;
   readonly item: ToolItem;
   readonly badge: ToolBadge | undefined;
-  readonly counts: boolean;
+  /** The glyph stands for the word, which the tip and the name say. */
+  readonly bare?: boolean;
 }) {
+  const counts = useToolCounts(id);
   return (
     <>
       <Icon name={isIconName(item.icon) ? item.icon : FALLBACK_GLYPH} />
-      <span
-        className={styles.toolLabel}
-        data-yields={WORDS_STAY.has(id) ? undefined : ''}
-        dir="auto"
-      >
-        <Text>{item.label}</Text>
-      </span>
+      {bare ? null : (
+        <span
+          className={styles.toolLabel}
+          data-yields={WORDS_STAY.has(id) ? undefined : ''}
+          dir="auto"
+        >
+          <Text>{item.label}</Text>
+        </span>
+      )}
       <ToolBadgeMark badge={badge} counts={counts} />
     </>
   );
@@ -66,7 +73,6 @@ function ToolTab({ id, stop, selected, controls, prefix }: ToolTabProps) {
   const { store } = usePanel();
   const item = useToolItem(id);
   const badge = useToolBadge(id);
-  const counts = useToolCounts(id);
   if (item === undefined) {
     return null;
   }
@@ -100,7 +106,7 @@ function ToolTab({ id, stop, selected, controls, prefix }: ToolTabProps) {
         askShownBodyFocus(store);
       }}
     >
-      <ToolFace id={id} item={item} badge={badge} counts={counts} />
+      <ToolFace id={id} item={item} badge={badge} />
     </button>
   );
 }
@@ -155,7 +161,6 @@ function ToolWord({
   const { store } = usePanel();
   const item = useToolItem(id);
   const badge = useToolBadge(id);
-  const counts = useToolCounts(id);
   if (item === undefined) {
     return null;
   }
@@ -173,7 +178,7 @@ function ToolWord({
         showPanel(store, { tool: id });
       }}
     >
-      <ToolFace id={id} item={item} badge={badge} counts={counts} />
+      <ToolFace id={id} item={item} badge={badge} bare={isOfPlugin(id)} />
     </button>
   );
 }

@@ -4,7 +4,7 @@ import type { Session } from '../../core/panel';
 import { keyboardOfBody } from '../bodyFocus';
 import { useOptionalPanel } from '../context';
 import { PRESS } from '../linkPress';
-import { PanelEmpty } from '../PanelEmpty';
+import { GoneSession } from '../SessionRow';
 import { LogSession } from './LogSession';
 import type { LogStreams } from './LogStreams';
 import type { SaveRoute } from './save';
@@ -48,9 +48,10 @@ export function LogsBody(props: LogsBodyProps) {
 
   const follow = streams.followOf(session.id);
   return follow === undefined ? (
-    <PanelEmpty icon={LOGS_ICON} title={LOGS_GONE.title} hint={LOGS_GONE.hint} />
+    <GoneSession session={session} icon={LOGS_ICON} title={LOGS_GONE.title} hint={LOGS_GONE.hint} />
   ) : (
-    <PanelEmpty
+    <GoneSession
+      session={session}
       icon={LOGS_ICON}
       title={LOGS_RELOADED.title}
       action={{ label: LOGS_RELOADED.action, onSelect: follow }}

@@ -746,6 +746,22 @@ describe('a narrow row', () => {
 
   beforeEach(() => {
     width = 1400;
+    // What stands in the row is 60 px wide for each control it holds, one thing beside the other.
+    const wide = (one: Element | null): number =>
+      (one?.querySelectorAll('button, input, [role="radio"]').length ?? 0) * 60;
+    vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([
+      new DOMRect(0, 0, 1, 1),
+    ] as unknown as DOMRectList);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function box(
+      this: Element,
+    ) {
+      let left = 0;
+      for (let one = this.previousElementSibling; one !== null; one = one.previousElementSibling) {
+        left += wide(one);
+      }
+
+      return new DOMRect(left, 0, wide(this), 20);
+    });
     Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
       configurable: true,
       get: () => width,
@@ -774,6 +790,7 @@ describe('a narrow row', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
     observers.clear();
   });
@@ -781,8 +798,8 @@ describe('a narrow row', () => {
   it('has Clear behind More actions, where it does the same, and gives it back', () => {
     const { feed } = mount();
     feedLines(feed, 5);
-    resize(988);
-    expect(names()).toEqual(['Follow', 'Pause log updates', 'Wrap lines', 'More actions']);
+    resize(850);
+    expect(names()).toEqual(['Follow', 'Pause log updates', 'More actions']);
     choose('Clear');
     frames(1);
     expect(rowCount()).toBe('1');
@@ -801,7 +818,7 @@ describe('a narrow row', () => {
     });
     frames(20);
     expect(screen.getByText('4 of 4')).toBeInTheDocument();
-    resize(988);
+    resize(700);
     expect(screen.queryByRole('button', { name: 'Previous match' })).toBeNull();
     choose('Previous match');
     frames(2);
@@ -814,12 +831,12 @@ describe('a narrow row', () => {
   it('keeps the keyboard in the tools when the button that has it goes behind More actions, and takes it from nowhere else', () => {
     mount();
     button('Clear').focus();
-    resize(988);
+    resize(700);
     expect(document.activeElement).toBe(button('More actions'));
     const search = screen.getByRole('searchbox', { name: 'Search logs' });
     search.focus();
     resize(1400);
-    resize(988);
+    resize(700);
     expect(document.activeElement).toBe(search);
   });
 });

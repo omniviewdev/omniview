@@ -34,6 +34,10 @@ export type TerminalMenuActions = {
   readonly split?: TerminalMenuTool | undefined;
   /** A log beside the terminal, or the terminal alone again. */
   readonly beside?: (TerminalMenuTool & { readonly label: string }) | undefined;
+  /** What can be done about a terminal that is over, or in another tab. */
+  readonly mend?: (TerminalMenuTool & { readonly label: string }) | undefined;
+  /** The page of what the terminal is of, while another connection's is shown. */
+  readonly show?: (TerminalMenuTool & { readonly label: string }) | undefined;
   /** What the commands of the shell's marks offer (issue #694 step 5): go to the previous and the next command, select and copy a command's output, type a command again. Absent: the menu has no such items. */
   readonly commands?: TerminalMenuCommandActions | undefined;
 };
@@ -192,9 +196,13 @@ export function terminalMenu(
       }
     },
   });
-  const { newHere, rename, split, beside } = actions;
-  if ([newHere, rename, split, beside].some((one) => one !== undefined)) {
+  const { newHere, rename, split, beside, show, mend } = actions;
+  if ([newHere, rename, split, beside, show, mend].some((one) => one !== undefined)) {
     items.push({ kind: 'separator', id: 'terminals' });
+  }
+
+  if (mend !== undefined) {
+    items.push(tool('mend', mend.label, 'refresh', mend));
   }
 
   if (rename !== undefined) {
@@ -207,6 +215,10 @@ export function terminalMenu(
 
   if (beside !== undefined) {
     items.push(tool('beside', beside.label, 'columns', beside));
+  }
+
+  if (show !== undefined) {
+    items.push(tool('show', show.label, 'arrow-right', show));
   }
 
   if (newHere !== undefined) {

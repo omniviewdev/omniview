@@ -123,10 +123,25 @@ describe('the row of a terminal', () => {
     expect(row).not.toHaveAttribute('data-tone');
   });
 
-  it('keeps Find, Clear and the menu in a narrow pane, and the menu has the rest', async () => {
-    width = 400;
+  it('gives its tools to the menu where they have no room, and the menu has them all', async () => {
+    // An engine that has no observer reads the row as it is drawn.
+    vi.stubGlobal('ResizeObserver', undefined);
+    // Everything in the row is 100 px wide and stands beside the one before it.
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function box(
+      this: Element,
+    ) {
+      const at = [...(this.parentElement?.children ?? [])].indexOf(this) * 100;
+      return new DOMRect(at, 0, this.matches('[role="toolbar"]') ? this.children.length * 40 : 100);
+    });
+    width = 390;
     await mount();
     expect(tools()).toEqual(['find', 'clear', 'more']);
+    cleanup();
+    width = 310;
+    await mount();
+    expect(tools()).toEqual(['more']);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     expect(screen.getAllByRole('menuitem').map((one) => one.textContent)).toEqual(
       expect.arrayContaining([expect.stringMatching(/^Copy/), 'Paste', 'Rename session…']),
