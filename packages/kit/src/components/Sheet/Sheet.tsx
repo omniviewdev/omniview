@@ -7,6 +7,7 @@ import type { IconName } from '../Icon';
 import { tokenVar } from '../../theme/tokenVar';
 import { opener, tabStops, wrapTarget } from './focus';
 import { SheetFrame, type SheetSize } from './SheetFrame';
+import { NoPageLine } from '../PageHeader/line';
 import styles from './Sheet.module.css';
 
 // Form entry excludes actions, toggles, locked controls and the editor's internal textareas.
@@ -247,7 +248,7 @@ export function Sheet({
         onClose={onClose}
         closeDisabledReason={closeDisabledReason}
       >
-        {children}
+        <NoPageLine>{children}</NoPageLine>
       </SheetFrame>
     </dialog>
   );

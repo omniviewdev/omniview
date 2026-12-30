@@ -1,8 +1,14 @@
 import {
   Button,
+  DataView,
   LinkProvider,
   PageHeader,
+  PageLineProvider,
+  SearchField,
   Stack,
+  Tabs,
+  ViewFrame,
+  WorkspaceToolbar,
   type MenuItem,
   type PageHeaderCommands,
   type PageOperation,
@@ -539,3 +545,65 @@ export const LinkedFacts = () => (
     </div>
   </LinkProvider>
 );
+
+type Item = { readonly id: string };
+const items: readonly Item[] = [{ id: 'orders-api' }, { id: 'orders-worker' }];
+
+/** A host draws the header of a list on the line of its toolbar (`PageLineProvider`): the primary command and Refresh stay buttons, every other command is in the menu, and the title is read and not drawn, as the tab says it. */
+export const LineOfList = () => {
+  const [query, setQuery] = useState('');
+  return (
+    <PageLineProvider before={<Button variant="ghost">All groups</Button>}>
+      <DataView<Item>
+        label="Items"
+        header={<PageHeader title="Items" commands={detailCommands} />}
+        toolbar={
+          <WorkspaceToolbar label="Search items">
+            <SearchField label="Search items" value={query} onValueChange={setQuery} />
+          </WorkspaceToolbar>
+        }
+        table={{
+          rows: items,
+          getRowKey: ({ id }) => id,
+          columns: [{ id: 'name', header: 'Name', cell: ({ id }) => id, fit: 'id' }],
+        }}
+        footer={{ shown: 2, total: { kind: 'exact', value: 2 }, noun: 'item', plural: 'items' }}
+      />
+    </PageLineProvider>
+  );
+};
+
+/** The header of an object on the line of its tabs: the way back, the state and the name first. The facts stand in the line of a wide window, and under it in a narrow one. */
+export const LineOfDetail = () => {
+  const [selected, setSelected] = useState('overview');
+  return (
+    <PageLineProvider>
+      <ViewFrame
+        label="orders-api content"
+        header={
+          <PageHeader
+            path={path}
+            title="orders-api"
+            state={{ role: 'running', label: 'Running' }}
+            facts={facts}
+            commands={detailCommands}
+          />
+        }
+        tabs={
+          <Tabs
+            id="detail-in-a-line"
+            label="Sections"
+            selected={selected}
+            onSelect={setSelected}
+            tabs={[
+              { id: 'overview', label: 'Overview' },
+              { id: 'events', label: 'Events' },
+            ]}
+          />
+        }
+      >
+        The section that is shown.
+      </ViewFrame>
+    </PageLineProvider>
+  );
+};

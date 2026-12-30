@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { Seat, Seated, useFrameSeats } from '../PageHeader/line';
+import line from '../PageHeader/line.module.css';
 import styles from './ViewFrame.module.css';
 
 export type ViewFrameProps = {
@@ -133,8 +135,15 @@ export function ViewFrame({
     };
   }, [scrolls, hasChrome]);
 
+  const { seats, held } = useFrameSeats(true);
   const focusable = tabs === undefined;
-  return (
+  const strip =
+    tabs === undefined ? null : (
+      <div className={styles.tabs} data-ov-part="view-frame-tabs">
+        {tabs}
+      </div>
+    );
+  const frame = (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="view-frame">
       {!hasChrome ? null : (
         <div
@@ -142,16 +151,28 @@ export function ViewFrame({
           className={styles.chrome}
           data-ov-part="view-frame-chrome"
           data-ov-tabs={tabs === undefined ? undefined : ''}
+          data-ov-line={held ? '' : undefined}
         >
           {header === undefined ? null : (
             <div className={styles.header} data-ov-part="view-frame-header">
               {header}
             </div>
           )}
-          {tabs === undefined ? null : (
-            <div className={styles.tabs} data-ov-part="view-frame-tabs">
-              {tabs}
-            </div>
+          {seats === null ? (
+            strip
+          ) : (
+            <>
+              <div
+                className={held ? line.line : undefined}
+                data-ov-part={held ? 'page-line' : undefined}
+              >
+                <Seat seats={seats} name="start" />
+                {strip}
+                <Seat seats={seats} name="facts" />
+                <Seat seats={seats} name="end" />
+              </div>
+              <Seat seats={seats} name="lead" />
+            </>
           )}
         </div>
       )}
@@ -192,5 +213,12 @@ export function ViewFrame({
         {children}
       </div>
     </div>
+  );
+  return seats === null ? (
+    frame
+  ) : (
+    <Seated seats={seats} offered={header !== undefined}>
+      {frame}
+    </Seated>
   );
 }
