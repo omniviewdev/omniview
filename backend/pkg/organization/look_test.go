@@ -204,8 +204,9 @@ func TestAFoldOfAFolderThatIsGoneIsForgotten(t *testing.T) {
 func TestARowSaysWhenAPersonOpenedItLast(t *testing.T) {
 	r := newRig(t)
 	at := time.Date(2026, 12, 29, 9, 0, 0, 0, time.UTC)
+	r.Close()
 	r.now = func() time.Time { return at }
-	r.restart()
+	r.start()
 	r.Listed("acme", listOf("a", "b"))
 	r.Listed("laid", listOf("c"))
 	r.Lay("laid", Rows{Opened: map[string]time.Time{"id-c": at.Add(-time.Hour)}}, nil)
