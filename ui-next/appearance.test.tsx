@@ -153,7 +153,7 @@ describe('committed window appearance', () => {
         contract: 3,
         id: 'ice',
         name: 'Ice',
-        palette: { ice: '#486884' },
+        palette: { ice: '#5E88B0' },
         variants: [variant],
       } as const satisfies CompileThemeFamily;
       const owner = {
@@ -222,7 +222,7 @@ describe('committed window appearance', () => {
           id,
           'initial',
           fixed,
-          expect.objectContaining({ accent: '#486884' }),
+          expect.objectContaining({ accent: '#5E88B0' }),
         );
       });
       expect(dropCache).not.toHaveBeenCalled();
