@@ -2544,7 +2544,7 @@
     --ov-row-alternate: transparent;
   }
   [data-ov-area='list'] {
-    --ov-link-text: var(--ov-fg);
+    --ov-link-text: currentcolor;
     --ov-font-code: var(--ov-font-ui);
   }
   /* The one look of what is chosen: quiet, and in full where the keyboard is while the window is in front. `focus`: chosen while it has the focus itself (an entry of a menu); `quiet`: never in full. */

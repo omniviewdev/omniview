@@ -265,13 +265,13 @@ async function selectAll() {
 async function admitted() {
   await waitFor(() => {
     expect(native.runBulkAction).toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Restart' })).not.toHaveAttribute('aria-busy');
+    expect(screen.getByRole('button', { name: /^Restart…?$/ })).not.toHaveAttribute('aria-busy');
   });
   expect(screen.queryByRole('dialog', { name: 'Running action' })).toBeNull();
 }
 
 function run() {
-  fireEvent.click(screen.getByRole('button', { name: 'Restart' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Restart…?$/ }));
 }
 
 async function fillForm() {
@@ -312,7 +312,7 @@ describe('list bulk actions', () => {
     ]);
     const discoveryCalls = native.GetActions.mock.calls.length;
     await selectAll();
-    expect(screen.getByRole('button', { name: 'Restart' })).toBeVisible();
+    expect(screen.getByRole('button', { name: /^Restart…?$/ })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Single only' })).toBeNull();
     // Selecting reads each pinned row's record once, for the identity the row is selected by; offering the action reads none.
     expect(recordOf).toHaveBeenCalledTimes(deployments.length);
@@ -324,7 +324,10 @@ describe('list bulk actions', () => {
       expect(native.runBulkAction).toHaveBeenCalledOnce();
     });
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Restart' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: /^Restart…?$/ })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
     expect(selected()).toBeChecked();
     expect(native.runBulkAction).toHaveBeenCalledOnce();
     const requests = native.runBulkAction.mock.calls[0][1].requests as ActionRequest[];
@@ -344,7 +347,7 @@ describe('list bulk actions', () => {
     await act(async () => {
       approval.resolve(parent('running'));
     });
-    expect(screen.getByRole('button', { name: 'Restart' })).not.toHaveAttribute('aria-busy');
+    expect(screen.getByRole('button', { name: /^Restart…?$/ })).not.toHaveAttribute('aria-busy');
     expect(selected()).toBeChecked();
     update({ rows: [row('api', { revision: '8' }), ...deployments.slice(1)] });
     updateActivity(parent('succeeded'));
@@ -459,7 +462,7 @@ describe('list bulk actions', () => {
     await selectAll();
     // Selecting read each row's record once, for its identity; activating the refused action reads none.
     expect(recordOf).toHaveBeenCalledTimes(rows.length);
-    expect(screen.getByRole('button', { name: 'Restart' })).toHaveAccessibleDescription(
+    expect(screen.getByRole('button', { name: /^Restart…?$/ })).toHaveAccessibleDescription(
       'Select at most 50 resources for this action.',
     );
     run();
@@ -578,7 +581,10 @@ describe('list bulk actions', () => {
     await waitFor(() => {
       expect(native.runBulkAction).toHaveBeenCalledOnce();
     });
-    expect(screen.getByRole('button', { name: 'Restart' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: /^Restart…?$/ })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select worker' }));
 
@@ -597,7 +603,7 @@ describe('list bulk actions', () => {
     // Targets are unknown before a selection: the command is there, not disabled for want of an answer.
     expect(await screen.findByRole('checkbox', { name: 'Select api' })).toBeVisible();
     await selectAll();
-    expect(screen.getByRole('button', { name: 'Restart' })).not.toHaveAccessibleDescription(
+    expect(screen.getByRole('button', { name: /^Restart…?$/ })).not.toHaveAccessibleDescription(
       /unavailable|checked/i,
     );
     run();

@@ -1,3 +1,4 @@
+import { timeText } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import { MenuHost } from '@omniviewdev/kit';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -804,7 +805,7 @@ describe('registry', () => {
     expect(await screen.findByText('A real review body.')).toBeInTheDocument();
     const review = screen.getByRole('article');
     expect(within(review).getByRole('img', { name: '5 out of 5 stars' })).toBeInTheDocument();
-    expect(within(review).getByText('Nov 2, 2026')).toHaveAttribute(
+    expect(within(review).getByText(timeText(Date.UTC(2026, 10, 2), 'date'))).toHaveAttribute(
       'datetime',
       '2026-11-02T00:00:00Z',
     );

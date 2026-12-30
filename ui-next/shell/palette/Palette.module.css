@@ -431,10 +431,6 @@
 
   .icon {
     grid-column: var(--_icon);
-  }
-
-  .icon,
-  .resourceGlyph {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -442,8 +438,7 @@
   }
 
   /* A glyph the window's visual store draws is a tile of the kit, which paints itself in a colour of its own: a tile that names no tone takes the row's glyph colour, so that the glyph of a row that cannot be opened is dimmed as every other. */
-  .icon > [data-ov-tone='neutral'],
-  .resourceGlyph > [data-ov-tone='neutral'] {
+  .icon > [data-ov-tone='neutral'] {
     color: inherit;
   }
 
@@ -489,7 +484,6 @@
     max-inline-size: max-content;
   }
 
-  .resourceGlyph,
   .separator {
     flex: none;
   }

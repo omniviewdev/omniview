@@ -103,11 +103,11 @@ describe('the sheet of a card', () => {
     );
     expect(box('Owner').closest('[data-ov-tip]')).toHaveAttribute(
       'data-ov-tip',
-      'Set by you today 14:02',
+      'Set by you today 2:02 PM',
     );
     expect(box('Note').closest('[data-ov-tip]')).toHaveAttribute(
       'data-ov-tip',
-      'Cleared by you yesterday 09:05',
+      'Cleared by you Sun 9:05 AM',
     );
   });
 
@@ -253,7 +253,7 @@ describe('a field that another window changed', () => {
   it('says who set it to what and when, and changes nothing before the person answers', async () => {
     const { host, onClose } = await conflicted();
     expect(clash()).toHaveTextContent(
-      'Another window set this to Staging at 14:02. Yours: cleared.',
+      'Another window set this to Staging at 2:02 PM. Yours: cleared.',
     );
     expect(
       screen.queryByRole('textbox', { name: 'Owner' }),
@@ -297,19 +297,21 @@ describe('a field that another window changed', () => {
     host.change.mockResolvedValueOnce(conflict({ set: false, value: undefined, revision: 0 }));
     await save();
     expect(clash()).toHaveTextContent(
-      'Another window removed this at 14:02. Yours: Runbook, https://b.example.',
+      'Another window removed this at 2:02 PM. Yours: Runbook, https://b.example.',
     );
     cleanup();
     const other = mount(card());
     fireEvent.click(screen.getByRole('radio', { name: 'Critical' }));
     other.host.change.mockResolvedValueOnce(conflict({ value: 'low' }));
     await save();
-    expect(clash()).toHaveTextContent('Another window set this to low at 14:02. Yours: Critical.');
+    expect(clash()).toHaveTextContent(
+      'Another window set this to low at 2:02 PM. Yours: Critical.',
+    );
   });
 
   it('says a field that was cleared as cleared, and names the day when it is not today', async () => {
     await conflicted({ set: false, value: undefined, at: '2026-12-27T14:02:00' });
-    expect(clash()).toHaveTextContent('Another window cleared this yesterday 14:02.');
+    expect(clash()).toHaveTextContent('Another window cleared this Sun 2:02 PM.');
   });
 });
 

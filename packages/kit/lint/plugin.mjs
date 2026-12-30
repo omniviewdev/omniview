@@ -516,6 +516,42 @@ export const noPluginNames = {
   },
 };
 
+/** What writes a date or a clock in a form of its own. `toLocaleString` is also a number's, so it is refused only of a `new Date(…)`. */
+const CLOCKS = new Set(['toLocaleDateString', 'toLocaleTimeString', 'toTimeString']);
+
+/** `Intl.DateTimeFormat().resolvedOptions()` writes nothing: it asks for the zone. */
+const asksZone = (node) => node.parent.parent?.property?.name === 'resolvedOptions';
+
+/** A time is said by one part, in the zone and the form of the person's system, so that no two clocks of a page differ. */
+export const oneClock = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Say a time with timeText()' },
+    messages: {
+      clock:
+        "Say a time with timeText(at, style) of the kit: it is in the zone, the order and the hours of the person's system, as every other time in the window.",
+    },
+    schema: [],
+  },
+  create(context) {
+    const report = (node) => context.report({ node, messageId: 'clock' });
+    return {
+      MemberExpression(node) {
+        const name = node.property.type === 'Identifier' ? node.property.name : undefined;
+        if (
+          CLOCKS.has(name) ||
+          (name === 'DateTimeFormat' && node.object.name === 'Intl' && !asksZone(node)) ||
+          (name === 'toLocaleString' &&
+            node.object.type === 'NewExpression' &&
+            node.object.callee.name === 'Date')
+        ) {
+          report(node);
+        }
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: 'kit' },
   rules: {
@@ -528,5 +564,6 @@ export default {
     'no-hand-made-identity': noHandMadeIdentity,
     'closed-imports': closedImports,
     'no-plugin-names': noPluginNames,
+    'one-clock': oneClock,
   },
 };

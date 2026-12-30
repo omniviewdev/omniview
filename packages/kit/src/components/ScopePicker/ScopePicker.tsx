@@ -626,11 +626,17 @@ export function ScopePicker({ picker, anchor, id, onClose, menu, onFocusLost }: 
                     <span className={styles.label} data-ov-clip="">
                       <Label text={row.option.label} ranges={row.ranges} />
                     </span>{' '}
-                    <span className={styles.state} data-ov-scope-picker="state">
-                      <Status role={row.option.state.role} refinement={row.option.state.refinement}>
-                        {row.option.state.word}
-                      </Status>
-                    </span>
+                    {/* A state is said where it asks for a look; that a value is there, or chosen, is what the row and its box say. */}
+                    {row.option.state.role === 'info' ? null : (
+                      <span className={styles.state} data-ov-scope-picker="state">
+                        <Status
+                          role={row.option.state.role}
+                          refinement={row.option.state.refinement}
+                        >
+                          {row.option.state.word}
+                        </Status>
+                      </span>
+                    )}
                   </>
                 ) : (
                   <span className={styles.label} data-ov-clip="">

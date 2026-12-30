@@ -238,24 +238,8 @@ describe('a pasted identifier', () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(rows(store).map((row) => [row.title.text, row.resourceContext])).toEqual([
-      [
-        'pump',
-        {
-          kindLabel: 'gadgets',
-          kindVisual: expect.any(String),
-          scope: 'east',
-          connection: 'north',
-        },
-      ],
-      [
-        'valve',
-        {
-          kindLabel: 'gadgets',
-          kindVisual: expect.any(String),
-          scope: 'west',
-          connection: 'Other south',
-        },
-      ],
+      ['pump', { kindLabel: 'gadgets', scope: 'east', connection: 'north' }],
+      ['valve', { kindLabel: 'gadgets', scope: 'west', connection: 'Other south' }],
     ]);
     expect(sourceOf(store)?.state).toBe('ready');
     expect(graph.calls.find).toHaveLength(1);

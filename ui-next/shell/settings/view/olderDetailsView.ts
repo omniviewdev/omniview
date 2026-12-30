@@ -1,3 +1,4 @@
+import { timeText } from '@omniviewdev/kit';
 import type { ChipTone, IconName, IdentityRef } from '@omniviewdev/kit';
 import type {
   GraphHistoryOlderDetails as OlderDetails,
@@ -59,10 +60,7 @@ export function whenText(instant: string): string {
     return '';
   }
 
-  const date = new Date(Number(BigInt(instant) / 1000n));
-  return Number.isNaN(date.getTime())
-    ? ''
-    : new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+  return timeText(Number(BigInt(instant) / 1000n));
 }
 
 const later = (a: string, b: string): string =>

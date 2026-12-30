@@ -1,4 +1,5 @@
 import { isIconName, type PageHeaderCommands, type PageHeaderMenuItem } from '@omniviewdev/kit';
+import { actionFace } from './face';
 import { isOfferedToPeople, type ActionItemV1 } from '../types';
 
 const notPending = () => false;
@@ -50,7 +51,7 @@ export function projectHeader(
   let fallbackMenuIndex = 0;
   for (const item of candidates) {
     const {
-      descriptor: { id, label, icon, effect, presentation },
+      descriptor: { id, icon, effect, presentation },
       disabledReason,
     } = item;
     if (reserved.has(id)) {
@@ -58,6 +59,7 @@ export function projectHeader(
     }
 
     reserved.add(id);
+    const { label, destructive } = actionFace(item.descriptor);
     const waiting = pending(item);
     const command = {
       id,
@@ -93,7 +95,7 @@ export function projectHeader(
     menu.push({
       ...command,
       disabled: disabledReason ?? (waiting ? PENDING_REASON : undefined),
-      destructive: effect === 'destructive',
+      destructive,
     });
   }
 

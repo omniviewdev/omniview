@@ -1795,7 +1795,7 @@ export function formatElapsed(seconds: number): string;
 // @public
 export function formatSeverity(severity: Severity): string;
 
-// @public
+// @public @deprecated
 export function formatTime(at: number, style?: TimeStyle, zone?: string): string;
 
 // @public
@@ -6684,6 +6684,15 @@ export type TimeStripProps = {
 
 // @public
 export type TimeStyle = 'time' | 'datetime' | 'date';
+
+// @public
+export function timeText(at: number, style?: TimeTextStyle, input?: {
+    readonly zone?: string | undefined;
+    readonly now?: number | undefined;
+}): string;
+
+// @public
+export type TimeTextStyle = TimeStyle | 'clock' | 'moment' | 'near';
 
 // @public
 export function TimeTicks(input: TimeTicksProps): JSX.Element;

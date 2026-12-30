@@ -1,4 +1,5 @@
 // The table as a person meets it: a named region holding a native table, a header whose sort is a native button with aria-sort, rows that are
+import { timeText } from '../../signals/timeText';
 import { MiddleEllipsis } from '../MiddleEllipsis';
 // not Tab stops, a selection column of named checkboxes, one click handler for activation. jsdom has no layout, so the region's size is
 // stubbed; what is asserted is structure, state and calls, not pixels (the probes read pixels against the mock in WebKit and Chromium).
@@ -1240,7 +1241,7 @@ describe('what a row says (rowCells)', () => {
           .map((tag) => tag.text)
           .join(', ')}, t8, t9, t10`,
       ],
-      ['Age', '2026-01-02 03:04 UTC'],
+      ['Age', timeText(at)],
     ]);
   });
 
@@ -1271,7 +1272,7 @@ describe('what a row says (rowCells)', () => {
       ['Name', 'web-1'],
       ['Ready', 'drawn'],
       ['Ready', 'own words'],
-      ['Age', '2026-01-02 03:04 UTC'],
+      ['Age', timeText(at)],
     ]);
   });
 });

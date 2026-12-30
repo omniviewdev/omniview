@@ -516,7 +516,7 @@ describe('what a row says in its Why column', () => {
       NO_FILTER,
     );
     expect(entryOf(rows, 'peer/broken').why.full).toMatch(
-      /^Peer › Broken failed in Owner › Detail tabs: This view fails on purpose · failed at render, \d\d:\d\d:\d\d · 13 ms load · 4 backend calls, 1 failed, last useConnections · generation abcdef01 · dev-served$/,
+      /^Peer › Broken failed in Owner › Detail tabs: This view fails on purpose · failed at render, \d+:\d\d:\d\d [AP]M · 13 ms load · 4 backend calls, 1 failed, last useConnections · generation abcdef01 · dev-served$/,
     );
     expect(entryOf(rows, 'peer/tool').why).toMatchObject({
       first: '4 backend calls, 1 failed, last useConnections',

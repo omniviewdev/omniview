@@ -91,7 +91,7 @@ describe('the rows', () => {
     const model = homeModelOf([waiting], live([]), said, undefined, NOW);
     expect(model.favourites.rows[0]).toMatchObject({
       name: 'a',
-      detail: 'As of yesterday 18:04',
+      detail: 'As of Sat 6:04 PM',
       word: 'Acme is starting',
       closed: true,
     });
@@ -118,7 +118,7 @@ describe('the rows', () => {
       return [row.role, row.word, row.detail, row.closed === true, row.removable === true];
     };
 
-    const age = 'As of yesterday 18:04';
+    const age = 'As of Sat 6:04 PM';
     expect(word('listed')).toEqual(['healthy', 'Connected', 'north-1', false, false]);
     expect(word('starting')).toEqual(['progress', 'Acme is starting', age, true, false]);
     expect(word('notStarted')).toEqual(['stopped', 'Acme is not started', age, true, false]);
@@ -411,9 +411,9 @@ describe('when something was last so', () => {
   it('is said by the day', () => {
     const said = (at: Date | undefined) => asOfWords(at?.toISOString(), NOW);
 
-    expect(said(new Date(2026, 11, 27, 9, 5))).toBe('today 09:05');
-    expect(said(new Date(2026, 11, 26, 23, 59))).toBe('yesterday 23:59');
-    expect(said(new Date(2026, 11, 20, 10, 0))).toBe('2026-12-20');
+    expect(said(new Date(2026, 11, 27, 9, 5))).toBe('today 9:05 AM');
+    expect(said(new Date(2026, 11, 26, 23, 59))).toBe('Sat 11:59 PM');
+    expect(said(new Date(2026, 11, 20, 10, 0))).toBe('Dec 20, 10:00 AM');
     expect(said(undefined)).toBeUndefined();
   });
 });

@@ -132,18 +132,18 @@ describe('what resolved, in the Problems tool', () => {
 
     const head = await screen.findByRole('button', { name: /^Resolved/ });
     expect(head.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByText('02:14 \u2013 02:31')).toBeNull();
+    expect(screen.queryByText('2:14 AM \u2013 2:31 AM')).toBeNull();
     await user.click(head);
     const table = within(screen.getByRole('region', { name: 'Problems' }));
-    expect(table.getByText('02:14 \u2013 02:31')).toBeDefined();
+    expect(table.getByText('2:14 AM \u2013 2:31 AM')).toBeDefined();
     expect(table.getByText(/^3 times/)).toBeDefined();
-    expect(table.getByText('by 06:40')).toBeDefined();
+    expect(table.getByText('by 6:40 AM')).toBeDefined();
     await user.click(table.getByRole('button', { name: 'Open item a' }));
     expect(open).toHaveBeenCalledWith({ kind: 'plugin', plugin: 'alpha' }, expect.anything());
 
     expect(screen.getByText('Not seen 2 times \u00b7 4 h')).toBeDefined();
     await user.click(screen.getByText('staging'));
-    expect(screen.getByText('03:00 \u2013 05:00')).toBeDefined();
+    expect(screen.getByText('3:00 AM \u2013 5:00 AM')).toBeDefined();
     expect(await violationsOf(container)).toEqual([]);
   });
 
@@ -337,7 +337,7 @@ describe('what resolved, when there is more than a page', () => {
         .slice(1, 5),
     ).toEqual(['Label a', 'Label b', 'Newest 2 of 2,000', 'staging']);
     expect(list.getSnapshot().listed[0]?.line?.text).toMatch(/^2,000 /);
-    expect(list.getSnapshot().gaps[0]?.summary).toBe('Not seen since 14:02');
+    expect(list.getSnapshot().gaps[0]?.summary).toBe('Not seen since 2:02 PM');
     expect(asked).toHaveBeenCalledOnce();
     stop();
   });
@@ -352,7 +352,7 @@ describe('a time that begins and ends in one minute', () => {
     const list = createResolved(host);
     const stop = list.subscribe(() => undefined);
     await vi.waitFor(() => {
-      expect(list.getSnapshot().rows[0]?.resolved).toBe('14:51');
+      expect(list.getSnapshot().rows[0]?.resolved).toBe('2:51 PM');
     });
     stop();
   });
@@ -389,7 +389,7 @@ describe('what resolved, on Home', () => {
 
     const region = within(await card());
     expect(region.getByRole('heading').textContent).toContain('Resolved');
-    expect((await card()).textContent).toContain('since 01:04');
+    expect((await card()).textContent).toContain('since 1:04 AM');
     expect((await card()).textContent).not.toContain('Not seen');
     expect(region.getAllByRole('listitem')).toHaveLength(5);
     await user.click(region.getByRole('button', { name: /Label a/ }));
@@ -437,8 +437,8 @@ describe('what was not read, with nothing resolved', () => {
     const stop = list.subscribe(() => undefined);
     await vi.waitFor(() => {
       expect(list.getSnapshot().listed.map((one) => one.line?.text)).toEqual([
-        'Not seen since 14:02',
-        'Not seen 16:20 \u2013 16:50',
+        'Not seen since 2:02 PM',
+        'Not seen 4:20 PM \u2013 4:50 PM',
       ]);
     });
     stop();
@@ -502,7 +502,7 @@ describe('what was not read, of many connections', () => {
       </MenuHost>,
     );
     await user.click(await screen.findByRole('button', { name: /^Resolved/ }));
-    expect(screen.getByText('n-16').closest('tr')?.textContent).toContain('Not seen since 14:02');
+    expect(screen.getByText('n-16').closest('tr')?.textContent).toContain('Not seen since 2:02 PM');
     expect(screen.getAllByText(/^n-\d+$/)[0]?.textContent).toMatch(/^n-16/);
     const more = screen.getByRole('button', { name: /and 12 more/ });
     more.focus();

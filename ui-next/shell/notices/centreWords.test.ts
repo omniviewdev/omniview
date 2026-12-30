@@ -1,3 +1,4 @@
+import { timeText } from '@omniviewdev/kit';
 import { describe, expect, it } from 'vitest';
 import type { Muted } from '../core/notices';
 import {
@@ -22,22 +23,20 @@ describe('plural', () => {
 });
 
 describe('clockOf', () => {
-  it("is the time of day in the viewer's locale: hour and minute, no seconds", () => {
+  it('is the time of day, hour and minute, no seconds', () => {
     const time = new Date(2026, 10, 21, 15, 5).getTime();
-    expect(clockOf(time)).toBe(
-      new Date(time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }),
-    );
+    expect(clockOf(time)).toBe('3:05 PM');
   });
 });
 
 describe('tipAge', () => {
   const START = Date.UTC(2023, 10, 14, 22, 13, 20);
 
-  it("is the kit's tip: the instant in UTC and the span in words", () => {
+  it("is the kit's tip: the instant and the span in words", () => {
     expect(tipAge(new Date(START), START + 5 * 60_000).text).toBe(
-      '2023-11-14 22:13 UTC · 5 minutes ago',
+      `${timeText(START)} · 5 minutes ago`,
     );
-    expect(tipAge(new Date(START), START + 30_000).text).toBe('2023-11-14 22:13 UTC · just now');
+    expect(tipAge(new Date(START), START + 30_000).text).toBe(`${timeText(START)} · just now`);
   });
 
   it('is asked again at the next minute after the time, which is when its words can change', () => {

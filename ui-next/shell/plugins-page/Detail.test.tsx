@@ -467,16 +467,6 @@ describe("the actions are the model's", () => {
     );
   });
 
-  it('draws the crossed-out power button on Disable in the More menu', async () => {
-    await open([inventoryEntry('alpha')]);
-
-    menuItems();
-
-    expect(
-      screen.getByRole('menuitem', { name: 'Disable', hidden: true }).querySelector('svg'),
-    ).toHaveAttribute('data-ov-glyph', 'power-off');
-  });
-
   it('Disable and Uninstall are in the More menu: Disable calls the model, Uninstall calls the page', async () => {
     const { h, onUninstall } = await open([inventoryEntry('alpha')]);
 

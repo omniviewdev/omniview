@@ -2664,9 +2664,9 @@ describe('a backend action added as a row button', () => {
     });
     openRow('row-2');
     await waitFor(() => {
-      expect(item('Restart').getAttribute('aria-disabled')).toBeNull();
+      expect(item('Restart…').getAttribute('aria-disabled')).toBeNull();
     });
-    await userEvent.click(item('Restart'));
+    await userEvent.click(item('Restart…'));
     const form = await screen.findByRole('dialog');
 
     // The object changes twice under the open form, and the provider is slow to answer of the last version.

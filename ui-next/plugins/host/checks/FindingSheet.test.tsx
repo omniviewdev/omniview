@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MenuHost } from '@omniviewdev/kit';
+import { MenuHost, timeText } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -713,7 +713,7 @@ const facts = (sheet: HTMLElement): Array<[string | null, string | null | undefi
     term.nextElementSibling?.textContent,
   ]);
 
-const shownAt = (at: string): string => new Date(at).toLocaleString();
+const shownAt = (at: string): string => timeText(Date.parse(at));
 
 describe('what is said of the object and its times', () => {
   it('names the connection as the window does, not by its id', async () => {
@@ -823,7 +823,7 @@ describe('what hides a finding', () => {
 
     expect(
       await within(sheet).findByText(
-        `Snoozed until ${new Date('2026-12-31T10:00:00Z').toLocaleString()}.`,
+        `Snoozed until ${timeText(Date.parse('2026-12-31T10:00:00Z'), 'near')}.`,
       ),
     ).toBeInTheDocument();
   });

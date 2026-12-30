@@ -5,6 +5,7 @@ import {
   StatusMark,
   type DataTableColumn,
   type StatusRole,
+  timeText,
 } from '@omniviewdev/kit';
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import { useSyncExternalStore, type RefObject } from 'react';
@@ -76,7 +77,7 @@ function PutAway({
 }) {
   let said = mark.snoozed === 0 ? 'Suppressed' : snoozedWords(mark.snoozedUntil);
   if (old) {
-    said += `\nNot read since ${new Date(at).toLocaleTimeString()}`;
+    said += `\nNot read since ${timeText(at, 'clock')}`;
   }
 
   return (
@@ -119,7 +120,7 @@ function Found({
   }
 
   if (old) {
-    lines.push(`Not read since ${new Date(at).toLocaleTimeString()}`);
+    lines.push(`Not read since ${timeText(at, 'clock')}`);
   }
 
   return (

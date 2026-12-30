@@ -8,6 +8,7 @@ import {
   Stack,
   type DataTableColumn,
   Text,
+  timeText,
 } from '@omniviewdev/kit';
 import { GraphQueryClient, useGraphBinding } from '@omniviewdev/runtime/api';
 import type { ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
@@ -44,7 +45,7 @@ export function OldValue({
   readonly said?: string;
   readonly readAt: number;
 }) {
-  const tip = `${said} · Read ${new Date(readAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  const tip = `${said} · Read ${timeText(readAt, 'clock')}`;
   return (
     <Text as="p" tone="muted">
       <MiddleEllipsis data-ov-tip={tip}>{text}</MiddleEllipsis>

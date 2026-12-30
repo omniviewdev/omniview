@@ -1,3 +1,4 @@
+import { timeText } from '@omniviewdev/kit';
 import { describe, expect, it } from 'vitest';
 import { BOUNDS, countOf, exactly, instantOf, keyOf, plain, stampOf } from './text';
 
@@ -63,8 +64,10 @@ describe('instantOf and stampOf', () => {
     expect(instantOf(null)).toBeUndefined();
   });
 
-  it("writes an instant in UTC, whatever the machine's zone", () => {
-    expect(stampOf(Date.UTC(2026, 11, 1, 9, 30, 59))).toBe('2026-12-01 09:30 UTC');
+  it('writes an instant as the window writes every other one', () => {
+    expect(stampOf(Date.UTC(2026, 11, 1, 9, 30, 59))).toBe(
+      timeText(Date.UTC(2026, 11, 1, 9, 30, 59), 'datetime'),
+    );
   });
 });
 

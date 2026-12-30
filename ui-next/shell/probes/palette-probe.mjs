@@ -550,14 +550,13 @@ async function observedGeometry(browser, engine, viewportName, viewport, origin)
             const part = (name) => row.querySelector(`[data-palette-part="${name}"]`);
             const identity = part('identity');
             const instance = part('icon');
-            const glyph = part('type-glyph');
             const kind = part('resource-kind');
             const scope = part('resource-scope');
             const connection = part('resource-connection');
             const text = part('text');
             const glyphName = (cell) => cell?.querySelector('svg')?.getAttribute('data-ov-glyph');
             const rowBox = row.getBoundingClientRect();
-            const cells = [instance, text, glyph, kind, scope, connection].filter(Boolean);
+            const cells = [instance, text, kind, scope, connection].filter(Boolean);
             const boxes = cells.map((cell) => cell.getBoundingClientRect());
             return {
               label: row.getAttribute('aria-label'),
@@ -565,11 +564,10 @@ async function observedGeometry(browser, engine, viewportName, viewport, origin)
                 kind?.textContent,
                 scope?.textContent ?? '',
                 connection?.textContent ?? '',
-                glyphName(glyph),
                 glyphName(instance),
               ],
               grouped:
-                [glyph, kind, scope].every((cell) => cell === null || identity?.contains(cell)) &&
+                [kind, scope].every((cell) => cell === null || identity?.contains(cell)) &&
                 (connection === null || !identity?.contains(connection)),
               fits: boxes.every(
                 (box, index) =>
@@ -590,29 +588,29 @@ async function observedGeometry(browser, engine, viewportName, viewport, origin)
         );
       const sets = await readRows();
       const expectations = [
-        ['Control Assembly', 'east', scoped ? '' : 'Northern lab', 'layers', 'rocket'],
-        ['Signal Relay', 'east', scoped ? '' : 'Northern lab', 'network', 'box'],
-        ['Control Assembly', 'west', scoped ? '' : 'Northern lab', 'layers', 'box'],
+        ['Control Assembly', 'east', scoped ? '' : 'Northern lab', 'rocket'],
+        ['Signal Relay', 'east', scoped ? '' : 'Northern lab', 'network'],
+        ['Control Assembly', 'west', scoped ? '' : 'Northern lab', 'layers'],
         ...(scoped
           ? []
           : [
-              ['Control Assembly', 'east', 'Southern lab', 'layers', 'database'],
-              ['example/undocumented', '', 'unlisted', 'box', 'box'],
+              ['Control Assembly', 'east', 'Southern lab', 'database'],
+              ['example/undocumented', '', 'unlisted', 'box'],
             ]),
       ];
-      for (const [kind, scope, connection, glyph, instance] of expectations) {
+      for (const [kind, scope, connection, instance] of expectations) {
         const label = ['Resource: widget', kind, scope, connection].filter(Boolean).join(', ');
         const found = sets.filter(
           (row) =>
             row.label === label &&
             row.metadata.every(
-              (value, index) => value === [kind, scope, connection, glyph, instance][index],
+              (value, index) => value === [kind, scope, connection, instance][index],
             ),
         );
         if (found.length !== 1 || !found[0].grouped)
           fail(
             `geometry ${where}`,
-            `expected ${label} with ${instance} beside its name and ${glyph} beside its kind; saw ${JSON.stringify(sets)}`,
+            `expected ${label} with ${instance} beside its name; saw ${JSON.stringify(sets)}`,
           );
       }
       if (!sets.every((row) => row.fits))

@@ -1,3 +1,4 @@
+import { timeText } from '@omniviewdev/kit';
 import { Activity } from 'react';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -637,7 +638,7 @@ describe('suppressions', () => {
     expect(list).toContain('One check: fixture/widget.failed');
     expect(list).toContain('Accepted risk');
     expect(list).toContain('known');
-    expect(list).toContain(`Until ${new Date(one.expires).toLocaleString()}`);
+    expect(list).toContain(`Until ${timeText(Date.parse(one.expires))}`);
     expect(list).toContain('Every finding on the connection');
     expect(list).toContain('Until you remove it');
 

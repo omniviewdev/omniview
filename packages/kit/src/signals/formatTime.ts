@@ -37,9 +37,8 @@ function viewerCivil(at: number): Civil {
  * `01:00:00` twice across an autumn one.
  *
  * A value that is not a finite instant gives `''`: the caller draws a missing mark. Pass an instant, never a clock: this reads none.
- * The age tip (`ageTip`) stays in UTC and is not this formatter's concern.
  *
- * The signals plan's S6 builds on this one formatter (it replaces the log clock's own); do not write a second.
+ * @deprecated A person reads `timeText`, which is in the form of their own system. This one keeps its form for plugins built before 0.39 that cut it by place.
  */
 export function formatTime(at: number, style: TimeStyle = 'datetime', zone?: string): string {
   if (!Number.isFinite(at) || Math.abs(at) > 8.64e15) {

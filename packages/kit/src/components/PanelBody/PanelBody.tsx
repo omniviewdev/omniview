@@ -1,3 +1,4 @@
+import { timeText } from '../../signals/timeText';
 import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { PanelFrameContext } from '../../shared/panelFrame';
 import { Button } from '../Button';
@@ -262,9 +263,7 @@ export function PanelBody({
   );
   const mark =
     [
-      readAt === undefined
-        ? ''
-        : `Read ${new Date(readAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`,
+      readAt === undefined ? '' : `Read ${timeText(Date.parse(readAt), 'clock')}`,
       partial ? 'Partial' : '',
     ]
       .filter((part) => part !== '')

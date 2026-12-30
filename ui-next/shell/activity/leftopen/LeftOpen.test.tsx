@@ -58,9 +58,9 @@ describe('a row of what was left open', () => {
   });
 
   it.each([
-    ['2026-12-26T14:02:00', 'Not read since 14:02'],
-    ['2026-12-25T23:59:00', 'Not read since Fri'],
-    ['2026-12-01T10:00:00', 'Not read since 2026-12-01'],
+    ['2026-12-26T14:02:00', 'Not read since 2:02 PM'],
+    ['2026-12-25T23:59:00', 'Not read since Fri 11:59 PM'],
+    ['2026-12-01T10:00:00', 'Not read since Dec 1, 10:00 AM'],
   ])('says since when it was not read: %s', (since, said) => {
     vi.useFakeTimers({ now: new Date('2026-12-26T14:30:00') });
     draw({ entry: entry({ state: 'not_read', since, target: undefined }) });
@@ -262,7 +262,7 @@ describe('the cases of the host', () => {
 
   it('says since when a connection that is off was not read, with no button', async () => {
     await opened(host([entry({ state: 'not_read', target: undefined })]), actionsWith().actions);
-    expect(row()).toHaveTextContent(/Not read since \d\d:\d\d/);
+    expect(row()).toHaveTextContent(/Not read since \d+:\d\d [AP]M/);
     expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
   });
 

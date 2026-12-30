@@ -32,6 +32,7 @@ import { awayOf } from '../detail/serverAway';
 import { clearOnSuccess } from './bulk';
 import { useActionHost } from './context';
 import { projectExtensionAction } from './project/extension';
+import { actionFace } from './project/face';
 import { actionPendingKey, triggerAction } from './run';
 import type { ActionStore } from './store';
 import type { ActionItemV1 } from './types';
@@ -484,7 +485,7 @@ export function useLentSelectionActions<TRow>({
           reserved,
         )} · ${whose}`,
         icon: 'puzzle',
-        tone: item.descriptor.effect === 'destructive' ? 'danger' : undefined,
+        tone: actionFace(item.descriptor).destructive ? 'danger' : undefined,
         busy: waiting?.has(actionPendingKey(item)) === true,
         disabledReason: item.disabledReason ?? silent,
         limit: LIMIT,

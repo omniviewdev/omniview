@@ -1,3 +1,4 @@
+import { timeText } from '../../signals/timeText';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ageTip, compactAge } from './formatAge';
 
@@ -203,29 +204,29 @@ describe('compactAge: daylight-saving dates of America/New_York change nothing',
   );
 });
 
-describe('ageTip: the long text, in UTC', () => {
+describe('ageTip: the time as the system writes it, and the span in words', () => {
   const tip = (age: number) => ageTip(new Date(T), T + age);
 
   it('reads the stamp and the words, the mock way (stampOf, agoText, untilText)', () => {
-    expect(tip(2 * DAY + 3 * HOUR)).toBe('2026-11-16 14:03 UTC · 2 days ago');
-    expect(tip(30 * SECOND)).toBe('2026-11-16 14:03 UTC · just now');
-    expect(tip(0)).toBe('2026-11-16 14:03 UTC · just now');
-    expect(tip(MINUTE)).toBe('2026-11-16 14:03 UTC · 1 minute ago');
-    expect(tip(17 * MINUTE)).toBe('2026-11-16 14:03 UTC · 17 minutes ago');
-    expect(tip(HOUR)).toBe('2026-11-16 14:03 UTC · 1 hour ago');
-    expect(tip(23 * HOUR)).toBe('2026-11-16 14:03 UTC · 23 hours ago');
-    expect(tip(DAY)).toBe('2026-11-16 14:03 UTC · 1 day ago');
-    expect(tip(59 * DAY)).toBe('2026-11-16 14:03 UTC · 59 days ago');
-    expect(tip(60 * DAY)).toBe('2026-11-16 14:03 UTC · 2 months ago');
-    expect(tip(729 * DAY)).toBe('2026-11-16 14:03 UTC · 24 months ago');
-    expect(tip(730 * DAY)).toBe('2026-11-16 14:03 UTC · 2 years ago');
+    expect(tip(2 * DAY + 3 * HOUR)).toBe(`${timeText(T)} · 2 days ago`);
+    expect(tip(30 * SECOND)).toBe(`${timeText(T)} · just now`);
+    expect(tip(0)).toBe(`${timeText(T)} · just now`);
+    expect(tip(MINUTE)).toBe(`${timeText(T)} · 1 minute ago`);
+    expect(tip(17 * MINUTE)).toBe(`${timeText(T)} · 17 minutes ago`);
+    expect(tip(HOUR)).toBe(`${timeText(T)} · 1 hour ago`);
+    expect(tip(23 * HOUR)).toBe(`${timeText(T)} · 23 hours ago`);
+    expect(tip(DAY)).toBe(`${timeText(T)} · 1 day ago`);
+    expect(tip(59 * DAY)).toBe(`${timeText(T)} · 59 days ago`);
+    expect(tip(60 * DAY)).toBe(`${timeText(T)} · 2 months ago`);
+    expect(tip(729 * DAY)).toBe(`${timeText(T)} · 24 months ago`);
+    expect(tip(730 * DAY)).toBe(`${timeText(T)} · 2 years ago`);
   });
 
   it('reads a timestamp in the future as "in ..." and "now"', () => {
-    expect(tip(-30 * SECOND)).toBe('2026-11-16 14:03 UTC · now');
-    expect(tip(-5 * MINUTE)).toBe('2026-11-16 14:03 UTC · in 5 minutes');
-    expect(tip(-2 * HOUR)).toBe('2026-11-16 14:03 UTC · in 2 hours');
-    expect(tip(-3 * DAY)).toBe('2026-11-16 14:03 UTC · in 3 days');
+    expect(tip(-30 * SECOND)).toBe(`${timeText(T)} · now`);
+    expect(tip(-5 * MINUTE)).toBe(`${timeText(T)} · in 5 minutes`);
+    expect(tip(-2 * HOUR)).toBe(`${timeText(T)} · in 2 hours`);
+    expect(tip(-3 * DAY)).toBe(`${timeText(T)} · in 3 days`);
   });
 
   it('is empty for an invalid date', () => {
@@ -245,9 +246,9 @@ describe('ageTip: the long text, in UTC', () => {
       }
     });
 
-    it('still reads UTC, never local time', () => {
+    it('is in that zone', () => {
       expect(new Date(T).getTimezoneOffset()).toBe(-540);
-      expect(tip(DAY)).toBe('2026-11-16 14:03 UTC · 1 day ago');
+      expect(tip(DAY)).toBe('Nov 16, 2026, 11:03 PM · 1 day ago');
     });
   });
 });

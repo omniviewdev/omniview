@@ -1,3 +1,4 @@
+import { timeText } from '@omniviewdev/kit';
 import { dispositionOf } from '../tabs/disposition';
 import { isPlainObject, sameItems } from '../tabs/json';
 import { declareActions, resolveActions, type Declared } from './actions';
@@ -190,9 +191,6 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> =>
 
 const reuse = <T>(previous: T | undefined, next: T): T =>
   previous !== undefined && equalPlain(previous, next) ? previous : next;
-
-/** The time of a child line of a fold, the same in every locale. */
-const stamp = (time: number): string => new Date(time).toISOString().slice(0, 19).replace('T', ' ');
 
 /** What an error says of itself, for the diagnostics and never the words of a notice. */
 const errorText = (error: unknown): string =>
@@ -825,7 +823,7 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
   // ---------------------------------------------------------------- the row of a source that posts too much (S82)
 
   function childLine(rec: Pick<Rec, 'title' | 'detail'>, at: number): string {
-    return `${stamp(at)}  ${rec.title}${rec.detail === '' ? '' : ` — ${rec.detail}`}`;
+    return `${timeText(at, 'datetime')}  ${rec.title}${rec.detail === '' ? '' : ` — ${rec.detail}`}`;
   }
 
   function pushLog(rec: Rec, entry: string): void {

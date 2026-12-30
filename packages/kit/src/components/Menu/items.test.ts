@@ -11,28 +11,23 @@ const action = (id: string, more: Partial<MenuEntry> = {}): MenuItem => ({
 const drawn = (items: readonly MenuItem[]) =>
   buildMenu(items).rows.map((row) => [row.entry.id, row.glyph]);
 
-it('draws the glyphs of a group when all its items have one, and none when one has not', () => {
-  expect(
-    drawn([
-      action('open'),
-      action('copy', { icon: 'copy' }),
-      { kind: 'separator', id: 'line' },
-      action('edit', { icon: 'pencil' }),
-      action('delete', { icon: 'trash' }),
-      {
-        kind: 'group',
-        id: 'more',
-        label: 'More',
-        items: [action('one', { icon: 'copy' }), action('two')],
-      },
-    ]),
-  ).toEqual([
-    ['open', false],
-    ['copy', false],
+it('draws the glyphs of a menu when all its items have one, across its lines and groups, and none when one has not', () => {
+  const all = [
+    action('copy', { icon: 'copy' }),
+    { kind: 'separator', id: 'line' },
+    action('edit', { icon: 'pencil' }),
+    { kind: 'group', id: 'more', label: 'More', items: [action('delete', { icon: 'trash' })] },
+  ] as const;
+  expect(drawn(all)).toEqual([
+    ['copy', true],
     ['edit', true],
     ['delete', true],
-    ['one', false],
-    ['two', false],
+  ]);
+  expect(drawn([...all, action('open')])).toEqual([
+    ['copy', false],
+    ['edit', false],
+    ['delete', false],
+    ['open', false],
   ]);
 });
 

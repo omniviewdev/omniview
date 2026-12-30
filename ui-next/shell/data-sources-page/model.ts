@@ -1,3 +1,4 @@
+import { timeText } from '@omniviewdev/kit';
 import type { StatusRole } from '@omniviewdev/kit';
 import { BOUNDS, plain } from '../credentials-page/core/text';
 import type {
@@ -276,20 +277,9 @@ export function standingOf({
   return { role: 'stopped', word: 'Not read yet' };
 }
 
-const clock = new Intl.DateTimeFormat(undefined, {
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
-
-/** A time of the host (microseconds) as a person reads it: the time of today, else with its day. */
-export function whenOf(microseconds: number, now = new Date()): string {
-  const at = new Date(microseconds / 1000);
-  return at.toDateString() === now.toDateString()
-    ? `${clock.format(at)} today`
-    : `${day.format(at)}, ${clock.format(at)}`;
-}
+/** A time of the host (microseconds) as a person reads it. */
+export const whenOf = (microseconds: number, now = new Date()): string =>
+  timeText(microseconds / 1000, 'near', { now: now.getTime() });
 
 /** What is wrong with a source that stopped, for its panel: `undefined` while nothing is. */
 export function problemOf(

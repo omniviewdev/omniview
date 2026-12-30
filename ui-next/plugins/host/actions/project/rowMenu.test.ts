@@ -121,7 +121,7 @@ it('offers "Preview <label>" beside an action that declares a dry run and takes 
     'Pause',
     'Restart',
     'Preview Restart',
-    'Scale',
+    'Scale…',
   ]);
   const entry = menu.find(
     (candidate) => candidate.kind === 'action' && candidate.label === 'Preview Restart',
@@ -137,7 +137,7 @@ it('offers "Preview <label>" beside an action that declares a dry run and takes 
     joinRowMenu([], projectRowMenu(items, select) ?? { regular: [], destructive: [] }).map(
       (candidate) => (candidate.kind === 'action' ? candidate.label : candidate.kind),
     ),
-  ).toEqual(['Pause', 'Restart', 'Scale']);
+  ).toEqual(['Pause', 'Restart', 'Scale…']);
 });
 
 test('offers the instance actions of a type as row buttons, each with its item in the row menu', () => {

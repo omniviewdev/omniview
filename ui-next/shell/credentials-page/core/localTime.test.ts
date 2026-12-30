@@ -11,9 +11,9 @@ describe('a time by the clock of the person', () => {
   });
 
   it('says its offset only in the hour that the clock repeats', () => {
-    expect(localOf(Date.parse('2026-10-31T05:30:00Z'))).toBe('2026-10-31 01:30');
-    expect(localOf(Date.parse('2026-11-01T05:30:00Z'))).toBe('2026-11-01 01:30 UTC-04:00');
-    expect(localOf(Date.parse('2026-11-01T06:30:00Z'))).toBe('2026-11-01 01:30 UTC-05:00');
-    expect(localOf(Date.parse('2026-11-01T07:30:00Z'))).toBe('2026-11-01 02:30');
+    expect(localOf(Date.parse('2026-10-31T05:30:00Z'))).toBe('Oct 31, 2026, 1:30 AM');
+    expect(localOf(Date.parse('2026-11-01T05:30:00Z'))).toBe('Nov 1, 2026, 1:30 AM UTC-04:00');
+    expect(localOf(Date.parse('2026-11-01T06:30:00Z'))).toBe('Nov 1, 2026, 1:30 AM UTC-05:00');
+    expect(localOf(Date.parse('2026-11-01T07:30:00Z'))).toBe('Nov 1, 2026, 2:30 AM');
   });
 });

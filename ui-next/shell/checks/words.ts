@@ -1,3 +1,4 @@
+import { timeText } from '@omniviewdev/kit';
 import type { Uncovered } from './coverage';
 import type { Absent } from './coverage';
 
@@ -293,5 +294,5 @@ export const SNOOZE_ENDS = [
 export function timeWords(at: string | null | undefined): string | undefined {
   return at === undefined || at === null || at === '' || at.startsWith('0001-')
     ? undefined
-    : new Date(at).toLocaleString();
+    : timeText(Date.parse(at));
 }

@@ -574,8 +574,6 @@ export function observedResourceSource(
           rank,
           resourceContext: {
             kindLabel: hit.kindLabel ?? hit.resourceKey,
-            kindVisual:
-              address === undefined ? undefined : typeVisualKey(address.provider, address.type),
             scope: hit.scopeValue,
             connection:
               connectionID === undefined
@@ -583,7 +581,13 @@ export function observedResourceSource(
                 : '',
           },
           icon: 'box',
-          subject: { visual: resourceVisualKey(hit.addressKey), fallback: 'box' },
+          subject: {
+            visual: resourceVisualKey(hit.addressKey),
+            ...(address === undefined
+              ? {}
+              : { type: typeVisualKey(address.provider, address.type) }),
+            fallback: 'box',
+          },
         });
       }
 

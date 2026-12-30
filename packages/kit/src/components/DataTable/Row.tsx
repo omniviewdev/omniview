@@ -62,6 +62,8 @@ type RowProps<TRow> = {
   readonly position: number | undefined;
   /** Whether the row is open; undefined for a row that does not open. */
   readonly expanded: boolean | undefined;
+  /** The column that says what the row is called. */
+  readonly name: number;
   /** The column that draws the chevron and the indent; -1 in a flat table. */
   readonly identity: number;
 };
@@ -131,6 +133,7 @@ function RowImpl<TRow>({
   setSize,
   position: place,
   expanded,
+  name,
   identity,
 }: RowProps<TRow>) {
   const shift = selected === undefined ? 0 : 1;
@@ -224,6 +227,7 @@ function RowImpl<TRow>({
             // Not `aria-selected`, which a plain table's cell cannot say and a treegrid's row already says of its checkbox: any element may be the current one.
             aria-current={column.chosen?.(row) === true ? 'true' : undefined}
             data-ov-chosen={column.chosen?.(row) === true ? '' : undefined}
+            data-ov-name={position === name ? '' : undefined}
             data-ov-align={column.align === 'end' ? 'end' : undefined}
             // The cell of a flexible column takes the width the planner gives it and clips (the mock's `.fx`). This is NOT `data-ov-clip`: that is
             // the cut signal the tip host reads (a part that cuts its own text names the text a tip may show), and a cell is not such a part.

@@ -2,6 +2,7 @@ import { isIconName, type MenuItem } from '@omniviewdev/kit';
 import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import type { OfferedRowButton } from '../../../../page/rowButtons';
 import { needsParameters } from '../../../../shell/core/actions/parameters';
+import { actionFace } from './face';
 import { canPreview, isListedAction, isOfferedToPeople, type ActionItemV1 } from '../types';
 
 type RowMenuSections = {
@@ -45,10 +46,10 @@ export function projectRowMenu(
   let destructiveGroup: string | undefined;
   for (const item of instances) {
     const {
-      descriptor: { id, label, icon, effect, group = '' },
+      descriptor: { id, icon, group = '' },
       disabledReason,
     } = item;
-    const danger = effect === 'destructive';
+    const { label, destructive: danger } = actionFace(item.descriptor);
     const section = danger ? destructive : regular;
     const previous = danger ? destructiveGroup : regularGroup;
     if (previous !== undefined && previous !== group) {
@@ -99,13 +100,17 @@ export function actionButtons(
 ): readonly OfferedRowButton[] {
   return [...declared.values()]
     .filter((one) => one.scope === 'instance' && isListedAction(one))
-    .map(({ id, label, icon, effect }) => ({
-      id: `action:${id}`,
-      item: `${PREFIX}:item:${id}`,
-      label,
-      ...(isIconName(icon) ? { icon } : {}),
-      ...(effect === 'destructive' ? { destructive: true as const } : {}),
-    }));
+    .map((one) => {
+      const { id, icon } = one;
+      const { label, destructive } = actionFace(one);
+      return {
+        id: `action:${id}`,
+        item: `${PREFIX}:item:${id}`,
+        label,
+        ...(isIconName(icon) ? { icon } : {}),
+        ...(destructive ? { destructive } : {}),
+      };
+    });
 }
 
 /**

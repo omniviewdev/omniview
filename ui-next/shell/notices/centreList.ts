@@ -1,3 +1,4 @@
+import { timeText } from '@omniviewdev/kit';
 import {
   byNeed,
   foldsOf,
@@ -78,7 +79,7 @@ export function startOfNextDay(time: number): number {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
 }
 
-/** Today, Yesterday, or the weekday, month and day in the viewer's locale: by the date, not by 24 hours (the mock's `dayLabel`). */
+/** Today, Yesterday, or the date: by the date, not by 24 hours (the mock's `dayLabel`). */
 export function dayLabel(time: number, now: number): string {
   const date = new Date(time);
   const today = new Date(now);
@@ -88,9 +89,7 @@ export function dayLabel(time: number, now: number): string {
     return 'Today';
   }
 
-  return date.toDateString() === before.toDateString()
-    ? 'Yesterday'
-    : date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  return date.toDateString() === before.toDateString() ? 'Yesterday' : timeText(time, 'date');
 }
 
 /**

@@ -1,3 +1,4 @@
+import { timeText } from '@omniviewdev/kit';
 import type { ResolvedAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/history/models';
 import type {
   Condition,
@@ -44,27 +45,10 @@ const lineRow = (key: string, label: string, text: string, open?: boolean): Cond
   line: { text, open },
 });
 
-const CLOCK = new Intl.DateTimeFormat(undefined, {
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-const DAY = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
-const DATE = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
 const COUNT = new Intl.NumberFormat();
 
-const midnight = (day: Date, after = 0): number =>
-  new Date(day.getFullYear(), day.getMonth(), day.getDate() + after).getTime();
-
-/** A time of today is its clock; another day of the last week says which by its name, and an older one by its date. */
-function clock(at: Date, now: Date): string {
-  if (at.toDateString() === now.toDateString()) {
-    return CLOCK.format(at);
-  }
-
-  const day = at.getTime() > midnight(now, -6) ? DAY : DATE;
-  return `${day.format(at)} ${CLOCK.format(at)}`;
-}
+const clock = (at: Date, now: Date): string =>
+  timeText(at.getTime(), 'near', { now: now.getTime() });
 
 function span(from: string, to: string | undefined, now: Date): string {
   const start = new Date(from);
@@ -79,8 +63,8 @@ function span(from: string, to: string | undefined, now: Date): string {
   }
 
   // One that begins and ends in one minute says it once.
-  const last = CLOCK.format(end);
-  return last === CLOCK.format(start) ? first : `${first} \u2013 ${last}`;
+  const last = timeText(end.getTime(), 'clock');
+  return last === timeText(start.getTime(), 'clock') ? first : `${first} \u2013 ${last}`;
 }
 
 function length(milliseconds: number): string {
@@ -339,7 +323,9 @@ export function createResolved(host: HostProblems): Resolved {
         show();
         atMidnight();
       },
-      midnight(now, 1) - now.getTime() + 1000,
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() -
+        now.getTime() +
+        1000,
     );
   };
 

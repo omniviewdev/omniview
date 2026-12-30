@@ -1,4 +1,4 @@
-import { isStatusRole, type Cell, type StatusRole } from '@omniviewdev/kit';
+import { isStatusRole, type Cell, type StatusRole, timeText } from '@omniviewdev/kit';
 import type {
   ColumnHint,
   FieldPath,
@@ -192,8 +192,7 @@ export function leavingSince(
   return Number.isFinite(at) && at !== NO_TIME ? at : undefined;
 }
 
-export const leavingWords = (since: number): string =>
-  `Deleting since ${new Date(since).toLocaleString()}`;
+export const leavingWords = (since: number): string => `Deleting since ${timeText(since)}`;
 
 /** The status of an object that is leaving. It has no tip: what draws it adds one, so that a search or a sort makes none. */
 export const leavingCell = (long: boolean): Extract<Cell, { kind: 'status' }> => ({

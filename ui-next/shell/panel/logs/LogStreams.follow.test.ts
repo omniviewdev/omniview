@@ -140,12 +140,12 @@ describe('a window that loads again with a log open', () => {
 
   it('begins with a line that says from when it reads, and the day when it is another one', () => {
     vi.setSystemTime(new Date(2026, 11, 26, 10, 5));
-    expect(followedAgain(new Date(2026, 11, 26, 9, 59))).toBe('Followed again · from 09:59');
+    expect(followedAgain(new Date(2026, 11, 26, 9, 59))).toBe('Followed again · from 9:59 AM');
     expect(followedAgain(new Date(2026, 11, 25, 23, 58))).toBe(
-      'Followed again · from Dec 25, 23:58',
+      'Followed again · from Fri 11:58 PM',
     );
     expect(followedAgain(new Date(2026, 11, 26, 9, 59), true)).toBe(
-      'Followed again · from 09:59 · some lines may be missing',
+      'Followed again · from 9:59 AM · some lines may be missing',
     );
     expect(followedAgain(undefined)).toBe('Followed again');
   });

@@ -1,3 +1,4 @@
+import { timeText } from '@omniviewdev/kit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { foldsOf, type Muted } from '../core/notices';
 import { view } from '../core/notices/testing';
@@ -59,15 +60,9 @@ describe.each(ZONES)('dayLabel in %s', (zone) => {
     expect(dayLabel(at(20, 0, 0), now)).toBe('Yesterday');
   });
 
-  it("says the weekday, month and day of any other date, in the viewer's locale", () => {
+  it('says any other date as the window writes one', () => {
     const now = at(21, 12);
-    expect(dayLabel(at(14, 10), now)).toBe(
-      new Date(at(14, 10)).toLocaleDateString(undefined, {
-        weekday: 'short',
-        month: 'short',
-        day: 'numeric',
-      }),
-    );
+    expect(dayLabel(at(14, 10), now)).toBe(timeText(at(14, 10), 'date'));
     expect(dayLabel(at(19, 10), now)).not.toBe('Yesterday');
   });
 
@@ -431,8 +426,8 @@ describe.each(CLOCK_ZONES)('the days of %s', (zone, changes) => {
   it("says Today, Yesterday or the date by the zone's own calendar, for every record against every moment around a clock change and the end of a month or a year", () => {
     const wrong: string[] = [];
     let compared = 0;
-    const shortDate = new Intl.DateTimeFormat(undefined, {
-      weekday: 'short',
+    const shortDate = new Intl.DateTimeFormat('en', {
+      year: 'numeric',
       month: 'short',
       day: 'numeric',
       timeZone: zone,

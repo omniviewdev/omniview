@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { formatTime } from '../../signals/formatTime';
+import { timeText } from '../../signals/timeText';
 import { EventList, type EventListEntry, type EventListProps } from './EventList';
 
 const FIRST = Date.parse('2026-12-07T23:59:40Z');
@@ -94,9 +94,9 @@ describe('EventList', () => {
   it('says the time, the severity in a word, the reason, the message, how often and what of', () => {
     mount([event(0)]);
 
-    expect(options()[0]?.textContent).toBe('23:59:40WarningBackOffworker-0×3attempt 0 failed');
+    expect(options()[0]?.textContent).toBe('11:59:40 PMWarningBackOffworker-0×3attempt 0 failed');
     expect(options()[0]?.getAttribute('aria-label')).toBe(
-      '2026-12-07 23:59:40. Warning. BackOff. worker-0. 3 times. attempt 0 failed',
+      'Dec 7, 2026, 11:59:40 PM. Warning. BackOff. worker-0. 3 times. attempt 0 failed',
     );
   });
 
@@ -107,7 +107,7 @@ describe('EventList', () => {
       0, 1,
     ]);
     expect(options()[0]?.getAttribute('aria-label')).toBe(
-      '2026-12-07 23:59:40. Warning. BackOff. worker-0. 3 times',
+      'Dec 7, 2026, 11:59:40 PM. Warning. BackOff. worker-0. 3 times',
     );
   });
 
@@ -314,7 +314,7 @@ describe('EventList', () => {
   it('says the time in the viewer’s own zone for local', () => {
     mount([event(0)], undefined, { timeZone: 'local' });
 
-    expect(options()[0]?.textContent).toContain(formatTime(event(0).at, 'time'));
+    expect(options()[0]?.textContent).toContain(timeText(event(0).at, 'time'));
   });
 
   it('says what the caller says of an empty list', () => {

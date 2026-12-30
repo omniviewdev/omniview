@@ -1,3 +1,4 @@
+import { timeText } from '../../signals/timeText';
 import type { AgeFormatter } from './ageClock';
 
 const SECOND = 1000;
@@ -58,8 +59,7 @@ function wordsOf(seconds: number): string {
 }
 
 /**
- * The long text of the mock's Age tip: the instant in UTC and the span in words, `2026-11-14 11:03 UTC · 2 days ago`. UTC always,
- * never the viewer's local time. Empty for an invalid date.
+ * The tip of an age: the instant as the person's own system writes it (`timeText`) and the span in words, `Nov 14, 2026, 11:03 AM · 2 days ago`. Empty for an invalid date.
  */
 export function ageTip(date: Date, now: number): string {
   const time = date.getTime();
@@ -67,7 +67,7 @@ export function ageTip(date: Date, now: number): string {
     return '';
   }
 
-  const stamp = `${new Date(time).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+  const stamp = timeText(time);
   const delta = (now - time) / SECOND;
   const seconds = Math.abs(delta);
   if (delta < 0) {

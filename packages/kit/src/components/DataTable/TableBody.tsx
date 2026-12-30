@@ -57,6 +57,7 @@ type BodyProps<TRow> = {
   /** The lines of a nested table, those of `rows`, with what each says of its place. */
   readonly nest: ReadonlyArray<NestEntry<TRow>> | undefined;
   /** The column that draws a nested table's chevron and indent; -1 in a flat one. */
+  readonly name: number;
   readonly identity: number;
   /** How headings are drawn and what they hold; undefined in a table that has none. */
   readonly below: Below<TRow> | undefined;
@@ -94,6 +95,7 @@ export function TableBody<TRow>({
   placeholderRows = PLACEHOLDER_ROWS,
   current,
   nest,
+  name,
   identity,
   below,
   places,
@@ -225,6 +227,7 @@ export function TableBody<TRow>({
         setSize={line?.setSize}
         position={line?.position}
         expanded={line?.expandable === true ? line.expanded : undefined}
+        name={name}
         identity={identity}
         row={row.original}
         index={index}

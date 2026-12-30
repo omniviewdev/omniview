@@ -1,3 +1,4 @@
+import { timeText } from '@omniviewdev/kit';
 import type { StatusRole } from '@omniviewdev/kit';
 import type { Condition, Severity } from './types';
 
@@ -30,7 +31,7 @@ export const leftOutLabel = (count: number): string =>
 export const snoozedWords = (until: string | undefined): string =>
   until === undefined || until === ''
     ? 'Snoozed until it changes'
-    : `Snoozed until ${new Date(until).toLocaleString()}`;
+    : `Snoozed until ${timeText(Date.parse(until), 'near')}`;
 
 /** What the footer counts: `1 problem`, `8 problems`. The footer prints the nouns as they are written here. */
 export const PROBLEM_NOUNS = { one: 'problem', other: 'problems' } as const;

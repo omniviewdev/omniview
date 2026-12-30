@@ -16,6 +16,7 @@ import {
   useMenu,
   type MenuItem,
   tip,
+  timeText,
 } from '@omniviewdev/kit';
 import {
   memo,
@@ -66,7 +67,6 @@ const CATALOG_TILE: TileSpec = {
   image: undefined,
   status: undefined,
 };
-const formatTime = new Intl.DateTimeFormat('en-US', { dateStyle: 'short', timeStyle: 'short' });
 
 function moveInstalledFocus(event: KeyboardEvent<HTMLDivElement>): void {
   if (
@@ -678,8 +678,8 @@ export function List({
             : failed
               ? 'Registry unavailable'
               : catalog.failed
-                ? `${catalog.reason ?? 'Can’t reach the registry.'} Showing catalog from ${formatTime.format(catalog.fetchedAt)}.`
-                : `Registry updated ${formatTime.format(catalog.fetchedAt)}.`}
+                ? `${catalog.reason ?? 'Can’t reach the registry.'} Showing catalog from ${timeText(catalog.fetchedAt, 'near')}.`
+                : `Registry updated ${timeText(catalog.fetchedAt, 'near')}.`}
         </div>
       ) : null}
       {working === undefined ? null : (

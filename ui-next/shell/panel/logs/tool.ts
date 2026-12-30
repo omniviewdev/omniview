@@ -1,3 +1,4 @@
+import { timeText } from '@omniviewdev/kit';
 import type { IconName } from '@omniviewdev/kit';
 import type { ToolInput } from '../../core/panel';
 
@@ -37,9 +38,5 @@ export function followedAgain(from: Date | undefined, missing = false): string {
     return 'Followed again';
   }
 
-  const day =
-    from.toDateString() === new Date().toDateString()
-      ? {}
-      : ({ month: 'short', day: 'numeric' } as const);
-  return `Followed again · from ${from.toLocaleString('en-US', { ...day, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}${missing ? ' · some lines may be missing' : ''}`;
+  return `Followed again · from ${timeText(from.getTime(), 'near')}${missing ? ' · some lines may be missing' : ''}`;
 }

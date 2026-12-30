@@ -3257,8 +3257,8 @@ describe('the next window for a fix that says why', () => {
 
   it('marks the changes as previewed, with the time of the preview in the viewer’s own clock', async () => {
     for (const [zone, clock] of [
-      ['Europe/Paris', '14:00:05'],
-      ['America/New_York', '08:00:05'],
+      ['Europe/Paris', '2:00:05 PM'],
+      ['America/New_York', '8:00:05 AM'],
     ]) {
       vi.stubEnv('TZ', zone);
       const { prompt } = await showWire(fixRun);
@@ -3892,9 +3892,9 @@ it.each([
 
 it('reads an instant with any number of digits of fraction, and an offset', async () => {
   for (const [at, clock] of [
-    ['2026-12-15T13:00:05Z', '13:00:05'],
-    ['2026-12-15T13:00:05.1Z', '13:00:05'],
-    ['2026-12-15T15:00:05.999999999+02:00', '13:00:05'],
+    ['2026-12-15T13:00:05Z', '1:00:05 PM'],
+    ['2026-12-15T13:00:05.1Z', '1:00:05 PM'],
+    ['2026-12-15T15:00:05.999999999+02:00', '1:00:05 PM'],
   ]) {
     vi.stubEnv('TZ', 'UTC');
     privateChannel(

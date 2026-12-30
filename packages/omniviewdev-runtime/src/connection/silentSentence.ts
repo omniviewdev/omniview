@@ -9,14 +9,30 @@ export function isSilent(code: string | undefined, since: number | undefined): b
   return noAnswer(code) && (since !== undefined || code === 'TIMEOUT');
 }
 
-/** When something happened (milliseconds since the epoch), in local time: hours of 24, with the date when it is not of today. */
+/** How the system writes a time: the host says it as the language of the document (the kit's `timeText`). */
+function clockLocale(): string {
+  const said = typeof document === 'undefined' ? '' : document.documentElement.lang;
+  const region = /-([A-Z]{2}|\d{3})(?:-|$)/.exec(globalThis.navigator?.language ?? '')?.[1];
+  return said.includes('-') ? said : region === undefined ? 'en' : `en-${region}`;
+}
+
+const DAY = 86_400_000;
+const midnight = (at: number): number => new Date(at).setHours(0, 0, 0, 0);
+
+/** When something happened (milliseconds since the epoch), as the kit's `timeText` says a near time. This entry of the runtime loads without the kit, so it cannot ask it; its test holds the two together. */
 export function sinceText(since: number): string {
-  const date = new Date(since);
-  const day =
-    date.toDateString() === new Date().toDateString()
-      ? ''
-      : `${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, `;
-  return `${day}${date.toTimeString().slice(0, 5)}`;
+  const now = Date.now();
+  const days = Math.abs(Math.round((midnight(now) - midnight(since)) / DAY));
+  const year = new Date(since).getFullYear() === new Date(now).getFullYear();
+  return new Intl.DateTimeFormat(clockLocale(), {
+    ...(days === 0
+      ? {}
+      : days < 7
+        ? { weekday: 'short' }
+        : { month: 'short', day: 'numeric', ...(year ? {} : { year: 'numeric' }) }),
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(since);
 }
 
 /** The host's sentences for a class alone, which say nothing that the sentence of a silent server does not; and that sentence itself, as a plugin's check says it. A text of more than one sentence says more. */

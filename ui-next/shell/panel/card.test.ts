@@ -26,10 +26,10 @@ const tool = { label: 'Logs', icon: 'box' };
 const noop = () => undefined;
 
 describe('when it was', () => {
-  it('is the time for today, "yesterday" and the time for the day before, and the date and the time before that', () => {
-    expect(sinceWords(at(8, 41), NOW)).toBe('08:41');
-    expect(sinceWords(at(23, 5, 18), NOW)).toBe('yesterday 23:05');
-    expect(sinceWords(at(9, 0, 14), NOW)).toBe('Nov 14 09:00');
+  it('is the time for today, the weekday and the time within a week, and the date and the time before that', () => {
+    expect(sinceWords(at(8, 41), NOW)).toBe('8:41 AM');
+    expect(sinceWords(at(23, 5, 18), NOW)).toBe('Wed 11:05 PM');
+    expect(sinceWords(at(9, 0, 14), NOW)).toBe('Sat 9:00 AM');
   });
 
   it('is nothing for a time that is not one', () => {
@@ -46,7 +46,7 @@ describe("a session with no description of its own gets the host's", () => {
       icon: 'box',
       resource: undefined,
       facts: [],
-      state: { label: 'Running', role: 'running', since: '08:41', reason: '' },
+      state: { label: 'Running', role: 'running', since: '8:41 AM', reason: '' },
       actions: [],
     });
   });
@@ -110,7 +110,7 @@ describe('what the plugin says wins, member by member', () => {
     expect(card.state).toEqual({
       label: 'Streaming',
       role: 'running',
-      since: '08:41',
+      since: '8:41 AM',
       reason: 'Reading the source.',
     });
   });

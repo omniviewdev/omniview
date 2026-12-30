@@ -11,6 +11,8 @@ export {
 } from './vocabulary';
 export { formatTime } from './formatTime';
 export type { TimeStyle } from './formatTime';
+export { timeText } from './timeText';
+export type { TimeTextStyle } from './timeText';
 export { formatUnit } from './formatUnit';
 export type { FormatUnitOptions } from './formatUnit';
 export { SEVERITY_PRESENTATION, SEVERITY_RANK, formatSeverity, isSeverity } from './severity';

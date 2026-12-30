@@ -1,3 +1,4 @@
+import { timeText } from '@omniviewdev/kit';
 import { line } from '../../core/notices/text';
 
 // The one rule for text that is not the host's own: a plugin's name, a connection's name, a credential's label, a type, slot, issuer or candidate (what a person or a plugin wrote, or what a plugin declared) is bounded and cleaned BEFORE
@@ -45,12 +46,10 @@ export function instantOf(value: unknown): number | undefined {
   return Number.isFinite(time) && time > 0 ? time : undefined;
 }
 
-const wallOf = (time: number): string => new Date(time).toLocaleString('sv-SE').slice(0, 16);
-
-/** An instant by the person's own clock, as it is shown: `2026-11-14 12:03`. In the hour that a clock repeats when it goes back, the offset says which of the two it is. */
+/** An instant by the person's own clock, as it is shown. In the hour that a clock repeats when it goes back, the offset says which of the two it is. */
 export function localOf(time: number): string {
-  const wall = wallOf(time);
-  if (wallOf(time - 3_600_000) !== wall && wallOf(time + 3_600_000) !== wall) {
+  const wall = timeText(time);
+  if (timeText(time - 3_600_000) !== wall && timeText(time + 3_600_000) !== wall) {
     return wall;
   }
 
@@ -59,9 +58,8 @@ export function localOf(time: number): string {
   return `${wall} UTC${offset < 0 ? '-' : '+'}${two(Math.trunc(Math.abs(offset) / 60))}:${two(Math.abs(offset) % 60)}`;
 }
 
-/** An instant in UTC, for the tooltip of a time that is shown: `2026-11-14 11:03 UTC`. */
-export const stampOf = (time: number): string =>
-  `${new Date(time).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+/** An instant to the second, for the tooltip of a time that is shown. */
+export const stampOf = (time: number): string => timeText(time, 'datetime');
 
 /** A canonical key for a plugin's credential: a tuple, so that ids which contain each other never run together. */
 export const keyOf = (plugin: string, id: string): string => JSON.stringify([plugin, id]);

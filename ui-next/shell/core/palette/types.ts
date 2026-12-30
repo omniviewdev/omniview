@@ -178,7 +178,6 @@ export type SearchScope = {
 /** Catalog kind and where the resource lives. Empty scope and connection are omitted. */
 type ResourceContext = {
   readonly kindLabel: string;
-  readonly kindVisual: string | undefined;
   readonly scope: string;
   readonly connection: string;
 };

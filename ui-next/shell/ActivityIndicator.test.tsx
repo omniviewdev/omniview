@@ -327,7 +327,7 @@ describe('a failed operation', () => {
     const user = userEvent.setup();
     const { open } = mount([record('web', 'failed'), record('api', 'running')]);
     expect(trigger()).toHaveAccessibleName(
-      /^Activity: Restart web north failed \d\d:\d\d, 1 running$/,
+      /^Activity: Restart web north failed \d+:\d\d [AP]M, 1 running$/,
     );
     expect(trigger()).toHaveAccessibleDescription('Image not found');
     await user.click(trigger());
@@ -420,7 +420,9 @@ describe('a failed operation', () => {
         { ...record('web', 'succeeded'), id: 'again' },
       ]);
     });
-    expect(trigger()).toHaveAccessibleName(/^Activity: Restart web north succeeded \d\d:\d\d$/);
+    expect(trigger()).toHaveAccessibleName(
+      /^Activity: Restart web north succeeded \d+:\d\d [AP]M$/,
+    );
   });
 
   it('stays, and the window is told, when the host does not keep the clear', async () => {
@@ -637,7 +639,7 @@ it("keeps this window's work visible through its end, ticking only while running
     task.finish('failed', 'Connection timed out');
   });
   expect(vi.getTimerCount()).toBe(idle);
-  expect(trigger()).toHaveAccessibleName(/^Activity: Read records failed \d\d:\d\d$/);
+  expect(trigger()).toHaveAccessibleName(/^Activity: Read records failed \d+:\d\d [AP]M$/);
   expect(list().getByRole('listitem')).toHaveTextContent(
     /Failed.*Scanning · 2 of 8 · Connection timed out/,
   );
