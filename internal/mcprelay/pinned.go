@@ -146,7 +146,7 @@ func (r *Relay) settle(ctx context.Context, exact *resourceInvocation) (context.
 
 // connectionReach is the host's own view of what a connection reaches (resource.Controller).
 type connectionReach interface {
-	ConnectionReach(pluginID, connectionID string) (system, login string)
+	ConnectionReach(pluginID, connectionID string) (system, login, noun string)
 }
 
 type reach struct{ system, login string }
@@ -156,8 +156,17 @@ func (r *Relay) reaches(pluginID, connectionID string) reach {
 	if !ok {
 		return reach{system: "", login: ""}
 	}
-	system, login := host.ConnectionReach(pluginID, connectionID)
+	system, login, _ := host.ConnectionReach(pluginID, connectionID)
 	return reach{system: system, login: login}
+}
+
+// reachedNoun is the host's word for what a connection reaches.
+func (r *Relay) reachedNoun(pluginID, connectionID string) string {
+	if host, ok := r.connections.(connectionReach); ok {
+		_, _, noun := host.ConnectionReach(pluginID, connectionID)
+		return noun
+	}
+	return "cluster"
 }
 
 // offeredAgain finds the change that a person was asked about in the catalog of its connection as it is now. The host looks, for no agent.
@@ -170,7 +179,7 @@ func (r *Relay) offeredAgain(ctx context.Context, called, asked ToolInfo, route 
 		_, err := r.startFor(host, route.PluginID, route.Route.Connection, called) // A yes to the action is no press on Connect.
 		switch {
 		case resourcev2.ErrorCode(err) == codeConflict: // The host starts no connection that moved.
-			return ToolInfo{}, errConsentMoved
+			return ToolInfo{}, movedQuestionError{why: "", reaches: r.reachedNoun(route.PluginID, route.Route.Connection)}
 		case err != nil && resourcev2.ErrorCode(err) != codeUnsupported:
 			return ToolInfo{}, errConsentUnread
 		}
@@ -182,7 +191,7 @@ func (r *Relay) offeredAgain(ctx context.Context, called, asked ToolInfo, route 
 	}
 	switch now := r.reaches(route.PluginID, route.Route.Connection); {
 	case reached.system != "" && now.system != "" && now.system != reached.system:
-		return ToolInfo{}, errConsentMoved
+		return ToolInfo{}, movedQuestionError{why: "", reaches: r.reachedNoun(route.PluginID, route.Route.Connection)}
 	case reached.login != "" && now.login != "" && now.login != reached.login:
 		return ToolInfo{}, errConsentChanged
 	}

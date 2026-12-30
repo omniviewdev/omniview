@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	sdkexec "github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
 )
 
@@ -66,7 +67,7 @@ func TestAShellAdmittedBeforeAMoveIsNotStartedAfterIt(t *testing.T) {
 	attachment, err := s.w.CreateResourceShell(s.ctx, fixturePlugin, s.encoded(map[string]string{"target": "a"}))
 
 	require.Equal(t, "CONFLICT", resourcev2.ErrorCode(err))
-	require.ErrorContains(t, err, shellMovedWords)
+	require.ErrorContains(t, err, "This connection now points at another cluster.")
 	require.Nil(t, attachment)
 	require.Empty(t, s.p.session.ID, "no process was asked for")
 	require.Zero(t, s.ctrl.CountSessions(fixturePlugin, fixtureConnection))
@@ -188,4 +189,26 @@ func TestTheStartAndTheEndOfAShellAreTold(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("nobody was told")
 	}
+}
+
+// anAccountTheHostHolds is the host's record of a connection to an account.
+type anAccountTheHostHolds struct{ *shellTestResources }
+
+func (a anAccountTheHostHolds) GetConnection(ctx context.Context, plugin, connectionID string) (sdktypes.Connection, error) {
+	connection, err := a.shellTestResources.GetConnection(ctx, plugin, connectionID)
+	connection.Labels = map[string]any{"connection.kind": "cloud-account"}
+	return connection, err
+}
+
+// A shell whose move was answered before the host closed it says what its connection reaches in the host's word for it.
+func TestAShellOfAnAccountSaysThatItMovedToAnother(t *testing.T) {
+	s := newShellTest(t)
+	s.ctrl.resourceClient = anAccountTheHostHolds{s.r}
+	a := s.launch()
+
+	s.ctrl.CloseSessionsOf(fixturePlugin, fixtureConnection)
+
+	frame, err := s.w.ReadResourceShell(s.ctx, s.id, a.Attachment)
+	require.NoError(t, err)
+	require.Contains(t, string(frame.Data), "This connection now points at another account.")
 }

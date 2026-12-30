@@ -368,8 +368,8 @@ type capturedRefusal struct {
 	ConnectionKeys []link.ConnectionKey `json:"connectionKeys"`
 }
 
-// captureRefusal starts the plugin again over the same recorded exchanges, with every request to STS refused as a bad token, and says what the connection holds then. A plugin that holds an account for
-// that connection (from its profile, say) fails the capture.
+// captureRefusal starts the plugin again over the same recorded exchanges, with every request to STS denied, and says what the connection holds then. A plugin that holds an account for that connection
+// (from its profile, say) fails the capture. The refusal is a denial and not a bad token: a plugin may connect keys that AWS takes and STS does not name, and it connects no keys that AWS rejects.
 func captureRefusal(ctx context.Context, o options, run proofRun) (capturedRefusal, error) {
 	exchanges, err := loadExchanges(o.fixture)
 	if err != nil {

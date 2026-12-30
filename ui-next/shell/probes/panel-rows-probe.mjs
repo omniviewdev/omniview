@@ -53,6 +53,12 @@ for (const name of ['kind-pnl-prod', LONG])
     }
 for (const state of ['running', 'exited']) CASES.push({ kind: 'terminal', state });
 CASES.push({ kind: 'log', name: 'kind-pnl-prod', reads: false });
+// A longer word than PRODUCTION, and short names in wide letters.
+for (const name of ['kind-pnl-prod', LONG, 'MWMWMWM', '生产集群东区'])
+  for (const other of [false, true]) {
+    CASES.push({ kind: 'log', name, other, sources: 3, unknown: true });
+    CASES.push({ kind: 'terminal', name, other, state: 'exited', unknown: true });
+  }
 
 /** What changes in a row that is as wide as it was, or while a person is in it: each is done to a page with the case drawn at `width`, and answers what is wrong. */
 const EVENTS = [
@@ -166,10 +172,35 @@ const READ = ({ long, state }) => {
     }
   }
 
+  const warning = row.querySelector('[data-shell-part="otherPage"]');
+  // Where it has no room it is a pixel, which is read out.
+  const beside = (warning?.clientWidth ?? 0) > 1 ? (warning?.querySelector('svg') ?? null) : null;
+  const plated = row.querySelector('[data-shell-part="plate"]');
+  if (
+    beside !== null &&
+    plated !== null &&
+    seen(beside) &&
+    seen(plated) &&
+    plated.getBoundingClientRect().right > beside.getBoundingClientRect().left + 0.5
+  )
+    wrong.push('the environment lies over the warning');
   const cut = (one) => one !== null && one.scrollWidth > one.clientWidth + 1;
   const text = row.querySelector('[data-shell-part="sessionPlace"] b')?.parentElement ?? null;
   if (text === null || !seen(text)) wrong.push('whose it is is not said');
   else if (cut(text) && !(least && long)) wrong.push(`the name is cut at ${row.clientWidth} px`);
+  // A cut name leaves no room unused: what is free in the row is at most a gap wide.
+  const ends = [...row.children]
+    .filter(
+      (one) => one.getClientRects().length > 0 && getComputedStyle(one).position !== 'absolute',
+    )
+    .map((one) => one.getBoundingClientRect())
+    .sort((a, b) => a.left - b.left);
+  const free = Math.max(0, ...ends.slice(1).map((box, index) => box.left - ends[index].right));
+  const place = row.querySelector('[data-shell-part="sessionPlace"]')?.clientWidth ?? 0;
+  if (cut(text) && least && free > 24 && place < 166)
+    wrong.push(
+      `the name is cut beside ${Math.round(free)} px that are free at ${row.clientWidth} px`,
+    );
   const plate = row.querySelector('[data-shell-part="plate"]');
   const sources = row.querySelector('[data-ov-part="source-chips"] button');
   const room = row.closest('[data-ov-room]')?.dataset.ovRoom;
@@ -179,7 +210,12 @@ const READ = ({ long, state }) => {
     [sources, ...sources.querySelectorAll('*')].some((one) => one.scrollWidth > one.clientWidth + 1)
   )
     wrong.push(`the words of the sources are cut at ${row.clientWidth} px`);
-  if (plate !== null && (cut(plate) || !seen(plate))) wrong.push('the environment is cut');
+  // A word that is longer may be cut at the very least, and its tip has it.
+  const whole =
+    plate === null ||
+    !cut(plate) ||
+    (least && (plate.dataset.ovTip ?? '').startsWith(plate.textContent));
+  if (plate !== null && (!whole || !seen(plate))) wrong.push('the environment is cut');
   const lane = row.querySelector('[data-shell-part="terminalLane"] > span:first-child');
   if (lane !== null && lane.getClientRects().length > 0 && !least && cut(lane))
     wrong.push('how it ended is cut');

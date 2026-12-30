@@ -45,9 +45,6 @@ const (
 	shellReasonDetailLimit = 512
 )
 
-// What the screen of a shell says of a moved connection where the resource controller has no words for it: the person had answered already.
-const shellMovedWords = "This connection now points at another cluster."
-
 // toldMoved ends the last frame of a shell of a moved connection with what is said of the move, after the shell's own output and whatever
 // else was to be said of its end.
 func (c *controller) toldMoved(s *resourceShell, frame *ResourceShellRead) *ResourceShellRead {

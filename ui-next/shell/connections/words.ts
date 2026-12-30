@@ -16,6 +16,10 @@ import type {
 // The class of a failure is read from the host's envelope (`parseAppError`, the runtime's one parser: decision R13) and never from the text a plugin wrote. The text is shown only when it is one plain
 // sentence (`safeReason`): anything that looks like a stack, a payload or a page of output gives way to a sentence of the host's own.
 
+/** What is said of a connection that moved where its name is not said. `reaches` is the host's word for what it reaches (`HostConnection.reaches`). */
+export const movedElsewhere = (reaches = 'cluster'): string =>
+  `This connection now points at another ${reaches}.`;
+
 /** The states a start can fail into: what the person can do about it (sign in, ask for access, trust the server's certificate, wait for the server), or nothing in particular (`failed`). */
 export type FailedState = Extract<ConnectOutcome, { readonly status: 'failed' }>['state'];
 

@@ -2044,7 +2044,7 @@ func (read connectionRead) failed(ctx context.Context, pluginID string, conn typ
 		}
 	}
 	state.MoveID, state.Moved = c.move(pluginID, conn.ID)
-	state.MoveCause = c.moveCause(pluginID, conn.ID)
+	state.MoveCause, state.Reaches = c.moveCause(pluginID, conn.ID), reachedNoun(conn)
 	return state, nil
 }
 
@@ -2129,7 +2129,7 @@ func (read connectionRead) silent(pluginID string, conn types.Connection) Connec
 		c.withStartFailure(pluginID, &state)
 	}
 	state.MoveID, state.Moved = c.move(pluginID, conn.ID)
-	state.MoveCause = c.moveCause(pluginID, conn.ID)
+	state.MoveCause, state.Reaches = c.moveCause(pluginID, conn.ID), reachedNoun(conn)
 	return state
 }
 
@@ -2238,7 +2238,7 @@ func (c *controller) withStart(pluginID string, state *ConnectionState) {
 		c.withHealth(pluginID, state)
 	}
 	state.MoveID, state.Moved = c.move(pluginID, id)
-	state.MoveCause = c.moveCause(pluginID, id)
+	state.MoveCause, state.Reaches = c.moveCause(pluginID, id), reachedNoun(state.Connection)
 }
 
 // observeConnection asks the plugin how the connection stands, and what it reads in it once it is connected.

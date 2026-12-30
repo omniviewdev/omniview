@@ -331,14 +331,8 @@ export function SessionTabs({ tool, prefix, controls, scroller }: SessionTabsPro
         label: 'Close session',
         shortcut: closeShortcut,
         onSelect: () => {
-          // The menu gave the focus back to the tab it opened on, which this takes away: the focus goes to the session on screen next, as a close from the keyboard hands it to the neighbour.
-          const { pair } = store.getSnapshot();
-          if (close(key) && (pair === null || store.getSnapshot().pair !== null)) {
-            const next = store.selectors.activeSession(store.getSnapshot(), tool);
-            if (next !== null) {
-              focusTab('sessionTabs', next);
-            }
-          }
+          // The menu gave the focus back to the tab it opened on, which this takes away.
+          closeSessions(store, tool, [key]);
         },
       },
       closing(

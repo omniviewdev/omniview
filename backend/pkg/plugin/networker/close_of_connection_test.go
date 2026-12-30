@@ -242,3 +242,20 @@ func TestTheEndOfAForwardIsTold(t *testing.T) {
 	require.NotEmpty(t, counted)
 	require.Zero(t, counted[len(counted)-1])
 }
+
+type listedAccount struct{}
+
+func (listedAccount) GetConnection(context.Context, string, string) (sdktypes.Connection, error) {
+	return sdktypes.Connection{ID: "c", Labels: map[string]any{"connection.kind": "cloud-account"}}, nil
+}
+
+// A forward that a move overtook says what its connection reaches in the host's word for it.
+func TestAForwardOfAnAccountOvertakenByAMoveSaysSo(t *testing.T) {
+	provider := &overtaken{closingProvider: closingProvider{Provider: nil, closed: nil}, during: nil}
+	c := &controller{logger: logging.NewNop(), gate: writegate.New(), resourceClient: listedAccount{}, clients: map[string]Provider{"p": provider}, sessionIndex: map[string]sessionIndex{}}
+	provider.during = func() { assert.NoError(t, c.CloseSessionsOf("p", "c")) }
+
+	_, err := c.StartResourcePortForwardingSession(context.Background(), "p", "c", networker.PortForwardSessionOptions{})
+
+	require.ErrorContains(t, err, "This connection now points at another account.")
+}

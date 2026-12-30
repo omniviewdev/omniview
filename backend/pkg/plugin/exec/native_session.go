@@ -109,7 +109,7 @@ func (c *controller) OpenNativeSession(
 	if err != nil {
 		return err
 	}
-	if err = c.sameSystem(plugin, connectionID, closes); err != nil {
+	if err = c.sameSystem(plugin, connectionID, pc.Connection, closes); err != nil {
 		return err
 	}
 	command, err := planNativeCommand(pc, pass, provider, plugin, opts)
@@ -120,7 +120,7 @@ func (c *controller) OpenNativeSession(
 		return err
 	}
 	// Nothing can call this shell back once it is open.
-	if err = c.sameSystem(plugin, connectionID, closes); err != nil {
+	if err = c.sameSystem(plugin, connectionID, pc.Connection, closes); err != nil {
 		return err
 	}
 	return launcher.Launch(ctx, application, command)
