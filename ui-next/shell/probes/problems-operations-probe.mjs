@@ -35,7 +35,7 @@
 //   geometry.head    the header row is the mock's 25 px
 //   geometry.fill    the lanes tile the panel's body: the header at its top, the first row under the header, the footer (Operations has none: the table) at its bottom (it was below it, out of the panel, with 200 rows)
 //   geometry.whole   a scrolled list of Operations rests on a whole row: the header cuts none
-//   geometry.foot    the footer is the mock's 33 px, says `N problems`, its words 12 px in and 9 px down, 16 px high, in the mock's colour, size and weight
+//   geometry.foot    the footer is 32 px and says `N problems`, its words 12 px in and 9 px down, 16 px high, in the muted ink and the mock's size and weight
 //   geometry.rail    with the window's store of column choices (`?columns=1`, the real window's) each tool has its column of tools at the left of its body, as the mock's `.panel__tools`: 40 px wide, as tall as the body, the Columns command 28 px
 //                    square 6 px in and 4 px down, and the data view starts 40 px in and takes the rest of the body (the mock's content box, `[45, 639, 1390, 229]` at 1440 x 900), with rows on screen
 //   geometry.tab     a count on a tab is plain text 4 px after the label, in the mock's size and in the role of the worst it counts; a dot is 6 x 6 px, 5 px from the tab's top and end edges, 50% round, in the live theme's error role (the mock's recorded error red predates the contrast change)
@@ -48,8 +48,8 @@
 //   layout.premise   the scene did what it says: words that are longer than their cell were in the table, in EACH column the premise names (the Condition, Source and Target of Problems; the Operation, Source, Target and Progress of
 //                    Operations), counted in the cells of the body, a header is none: a column with no long word in it is a column where a clipping defect would not be seen
 //   a11y             axe-core on the panel: no violation (the violations axe RETURNS; a scene that could not run axe is a failure of `scene`) with rows, with nothing to list, and with the dot of a failure nobody read (the tab's name carries the count and the dot's words)
-//   keys.stops       the Tab stops of the body are its filters, the table's region and the rows' controls as one stop (the arrows move between them); no row is a stop
-//   keys.open        Enter and Space on a row's Open button call `open` ONCE with the row's subject; in Problems a click on the row and a shift-click each ONCE with the row's subject (the shift is the disposition's); a click on the button ONCE, not twice; a row with no page does nothing
+//   keys.stops       the Tab stops of the body are its filters, the table's region and the first row, one stop for all the rows (the arrows move between them and their controls)
+//   keys.open        Enter and Space on a row's Open button call `open` ONCE with the row's subject; in Problems a click on the row chooses it and opens nothing, a double click opens ONCE with the row's subject, and a shift-click on the button ONCE with the shift (the disposition's); a click on the button ONCE, not twice; a row with no page does nothing
 //   keys.cancel      Enter on a row's Stop asks, and its answer calls the host's cancel once, for that task
 //   keys.run         Enter on a run shows it beside the list, and Escape closes it and gives the focus back
 //   keys.scroll      PageDown on the table's region scrolls it (its rows are reachable by the arrows' own scrolling)
@@ -74,8 +74,8 @@ import {
 } from '../../../packages/kit/probes/probe-lib.mjs';
 import { AXE, buildFixtures, serveFixtures, sleep } from './harness.mjs';
 
-/** The parts of the strip of tool tabs that a count changes. */
-const IN_TAB = ['panelTools', 'toolCount', 'toolBadge'];
+/** The parts of the strip of tool tabs that a count changes; the tool that was on screen is the panel's toggle while the panel is closed. */
+const IN_TAB = ['panelTools', 'panelToggle', 'toolCount', 'toolBadge'];
 const here = path.dirname(fileURLToPath(import.meta.url));
 const mock = JSON.parse(readFileSync(path.join(here, 'mock-problems-operations.json'), 'utf8'));
 const VIEWPORTS = {
@@ -334,8 +334,8 @@ const PERTURBATIONS = {
   'no-stop': {
     sections: ['keyboard'],
     page: () => {
-      for (const button of document.querySelectorAll('tbody button')) {
-        button.tabIndex = -1;
+      for (const stop of document.querySelectorAll('tbody :is(tr, button)')) {
+        stop.tabIndex = -1;
       }
     },
     expected: /^keys\.stops\b/,
@@ -1210,7 +1210,13 @@ const READ_TABS = () => {
   const out = {};
   for (const tab of document.querySelectorAll('[data-shell-part="panelTools"] [role="tab"]')) {
     const badge = tab.querySelector('[data-shell-part="toolBadge"]');
-    const label = tab.querySelector('span');
+    // What the number stands beside: the tool's word, or its glyph where the bar has no room for words.
+    const label =
+      [...tab.children].findLast(
+        (part) =>
+          part.getAttribute('data-shell-part') !== 'toolBadge' &&
+          part.getBoundingClientRect().width > 0,
+      ) ?? null;
     // The ink a person sees is that of the element the number is in, whatever the badge around it says.
     const style = badge === null ? null : getComputedStyle(badge.firstElementChild ?? badge);
     out[tab.getAttribute('data-tab-id')] = {
@@ -1366,7 +1372,7 @@ async function geometrySection({ browser, engine, vpName, viewport, production }
           read.footer?.[1],
           1,
         );
-        near('geometry.foot', where, `${kind} footer height`, MOCK.foot.height, read.footer?.[3]);
+        near('geometry.foot', where, `${kind} footer height`, 32, read.footer?.[3]);
         check(
           'geometry.foot',
           where,
@@ -1399,7 +1405,14 @@ async function geometrySection({ browser, engine, vpName, viewport, production }
           fail('geometry.foot', where, `${kind}: the footer has no words`);
         }
 
-        for (const prop of ['color', 'fontSize', 'fontWeight', 'lineHeight'])
+        const muted = await resolveColor(page, '--ov-fg-muted');
+        check(
+          'geometry.foot',
+          where,
+          read.footerPaint?.color === muted,
+          () => `${kind} footer color: ${String(read.footerPaint?.color)}, wanted ${muted}`,
+        );
+        for (const prop of ['fontSize', 'fontWeight', 'lineHeight'])
           check(
             'geometry.foot',
             where,
@@ -1658,9 +1671,9 @@ async function tabs(page, where) {
     near(
       'geometry.tab',
       where,
-      "the count: its top against the label's",
+      "the count: its middle against the label's",
       MOCK.count.top,
-      count0.rect[1] - label[1],
+      count0.rect[1] + count0.rect[3] / 2 - label[1] - label[3] / 2,
     );
     for (const prop of ['fontSize', 'fontWeight', 'lineHeight'])
       check(
@@ -2232,16 +2245,16 @@ async function keyboardSection({ browser, engine, vpName, viewport, production }
             ? ['Search problems']
             : ['All', 'Search activity', 'Plugin', 'Connection']),
           'region',
-          buttons[0]?.name,
+          'row',
         ];
-        const got = stops.map((stop) => (stop.region ? 'region' : stop.name));
+        const got = stops.map((stop) => (stop.region ? 'region' : stop.row ? 'row' : stop.name));
         report.keyboard[`${where} ${kind}`] = { stops: got.length, buttons: buttons.length };
         check(
           'keys.stops',
           where,
-          JSON.stringify(got) === JSON.stringify(want) && stops.every((stop) => !stop.row),
+          JSON.stringify(got) === JSON.stringify(want),
           () =>
-            `${kind}: the Tab stops of the body are ${JSON.stringify(got.slice(0, 8))}${got.length > 8 ? `... (${String(got.length)})` : ''}, wanted the table's region and one stop for the controls of its rows: ${JSON.stringify(want)}`,
+            `${kind}: the Tab stops of the body are ${JSON.stringify(got.slice(0, 8))}${got.length > 8 ? `... (${String(got.length)})` : ''}, wanted the table's region and one stop for its rows: ${JSON.stringify(want)}`,
         );
 
         // Enter and Space on a row's Open button; a click on the row and a shift-click; a click on the button. Each opens ONCE, with the row's subject.
@@ -2303,6 +2316,24 @@ async function keyboardSection({ browser, engine, vpName, viewport, production }
               `[data-shell-part="panelDeck"] tbody > tr[data-ov-index="${String(open[2].index)}"] > td:first-child`,
             )
             .click();
+          const chosen = await page.evaluate(() =>
+            document
+              .querySelector('[data-shell-part="panelDeck"] tbody > tr[aria-selected="true"]')
+              ?.getAttribute('data-ov-index'),
+          );
+          const byPress = await opened();
+          check(
+            'keys.open',
+            where,
+            byPress.length === 0 && chosen === String(open[2].index),
+            () =>
+              `${kind}: a click on the row of "${open[2].name}" called open ${String(byPress.length)} times and chose row ${String(chosen)}, wanted none and row ${String(open[2].index)}`,
+          );
+          await page
+            .locator(
+              `[data-shell-part="panelDeck"] tbody > tr[data-ov-index="${String(open[2].index)}"] > td:first-child`,
+            )
+            .dblclick();
           const byRow = await opened();
           check(
             'keys.open',
@@ -2311,12 +2342,12 @@ async function keyboardSection({ browser, engine, vpName, viewport, production }
               same(byRow[0].subject, rows[open[2].index].subject) &&
               byRow[0].modifiers === '',
             () =>
-              `${kind}: a click on the row of "${open[2].name}" called open ${String(byRow.length)} times with ${JSON.stringify(byRow)}, wanted once with ${JSON.stringify(rows[open[2].index].subject)}`,
+              `${kind}: a double click on the row of "${open[2].name}" called open ${String(byRow.length)} times with ${JSON.stringify(byRow)}, wanted once with ${JSON.stringify(rows[open[2].index].subject)}`,
           );
           await reset();
           await page
             .locator(
-              `[data-shell-part="panelDeck"] tbody > tr[data-ov-index="${String(open[2].index)}"] > td:first-child`,
+              `[data-shell-part="panelDeck"] tbody > tr[data-ov-index="${String(open[2].index)}"] button[aria-label="${open[2].name}"]`,
             )
             .click({ modifiers: ['Shift'] });
           const byShift = await opened();
@@ -2327,7 +2358,7 @@ async function keyboardSection({ browser, engine, vpName, viewport, production }
               byShift[0].modifiers === 'shift' &&
               same(byShift[0].subject, rows[open[2].index].subject),
             () =>
-              `${kind}: a shift-click on the row of "${open[2].name}" called open ${String(byShift.length)} times with ${JSON.stringify(byShift)}, wanted once with the shift and ${JSON.stringify(rows[open[2].index].subject)}`,
+              `${kind}: a shift-click on the button "${open[2].name}" called open ${String(byShift.length)} times with ${JSON.stringify(byShift)}, wanted once with the shift and ${JSON.stringify(rows[open[2].index].subject)}`,
           );
         }
 
@@ -2360,14 +2391,14 @@ async function keyboardSection({ browser, engine, vpName, viewport, production }
               await page.keyboard.press('Enter');
             }
 
-            await row.locator('td').first().click();
+            await row.locator('td').first().dblclick();
             const nothing = await opened();
             check(
               'keys.open',
               where,
               nothing.length === 0,
               () =>
-                `${kind}: a row with no page called open ${String(nothing.length)} times (Enter on its button, a click on the row), wanted none`,
+                `${kind}: a row with no page called open ${String(nothing.length)} times (Enter on its button, a double click on the row), wanted none`,
             );
           }
         }
