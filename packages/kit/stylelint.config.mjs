@@ -161,6 +161,7 @@ export default {
     'ov/small-muted': [true, { known: SMALL_AND_MUTED }],
     'ov/small-corner': true,
     'ov/single-corner': true,
+    'ov/theme-names': true,
     'no-unknown-custom-properties': true,
     // A fallback would hide a misspelled token (the old library read 84 undefined names, most of them with a fallback).
     // A field width is a step of one scale: name the token, so that two fields that name one width are one width and a column lines up without the view
@@ -254,6 +255,7 @@ export default {
       // The generated stylesheet is where tokens, hex and colour functions are defined.
       files: ['src/generated/**/*.css'],
       rules: {
+        'ov/theme-names': null,
         'color-no-hex': null,
         'function-disallowed-list': colourFunctions.filter(
           (fn) => fn !== 'rgb' && fn !== 'color-mix',

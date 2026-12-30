@@ -2,6 +2,7 @@
 // A focus ring is drawn on controls and rows only, with the ring tokens and one of the allowed offsets; a scroll region draws none.
 // A ring stands around its control (3 px, offset 0). The layout parts keep a 4 px focus gutter for it;
 // whether a box cuts a ring is judged at run time (packages/kit/probes/ring-clip-probe.mjs), which CSS alone cannot decide.
+import { readFileSync } from 'node:fs';
 import stylelint from 'stylelint';
 
 const {
@@ -423,10 +424,10 @@ const stateFill = lookRule(
     !selectorsOf(decl).some((selector) => WHILE.test(selector)),
 );
 
-// (vii) The accent has few addresses: the primary command, a checked control, the line of a page's tab, a link of progress, a chart.
+// (vii) The accent has few addresses: the primary command, a checked control, a link of progress, a chart.
 const accentPlace = lookRule(
   'ov/accent-place',
-  "the accent is for the primary command, a checked control and the line under a page's tab. What is chosen paints --ov-chosen-fill or --ov-selection-quiet.",
+  'the accent is for the primary command, a checked control and a bar of progress. What is chosen paints --ov-chosen-fill or --ov-selection-quiet.',
   (decl) => /var\(--ov-accent\)/.test(decl.value),
 );
 
@@ -482,6 +483,18 @@ const singleCorner = lookRule(
   (decl) => /^border-(?:start|end|top|bottom)-(?:start|end|left|right)-radius$/.test(decl.prop),
 );
 
+// (xi) A private name is inherited by everything below, so a name of the theme's own that a part declares changes the theme for all parts inside it.
+const THEME_NAMES = new Set(
+  readFileSync(new URL('../src/generated/tokens.css', import.meta.url), 'utf8').match(
+    /--_[\w-]+(?=:)/g,
+  ),
+);
+const themeNames = lookRule(
+  'ov/theme-names',
+  "this private name is the theme's (src/generated/tokens.css), and everything inside this element would read yours. Take another name.",
+  (decl) => THEME_NAMES.has(decl.prop),
+);
+
 export default [
   createPlugin(noRingName, noRing),
   createPlugin(pageName, page),
@@ -494,4 +507,5 @@ export default [
   smallMuted,
   smallCorner,
   singleCorner,
+  themeNames,
 ];

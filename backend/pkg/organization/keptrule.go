@@ -27,7 +27,7 @@ type Shown struct {
 type RuleState string
 
 const (
-	// RuleUnknown: what the rule asks for is not known now, so nobody knows who it adds.
+	// RuleUnknown: what the rule asks for is not known now, of all or of one whose card cannot be read, so nobody knows whether it adds them.
 	RuleUnknown RuleState = "unknown"
 	// RuleUnreadable: a test of the rule is none that this build knows. Such a rule adds nobody, here and on the page of the plugin.
 	RuleUnreadable RuleState = "unreadable"
@@ -90,6 +90,19 @@ func matches(tests []keptTest, of *keptFacts) (bool, bool) {
 	return all && known, known
 }
 
+// cardDecides says whether what a card says is all that is left to know of a connection: every other test holds. One that asks for what nothing states adds nobody, whatever the card says.
+func cardDecides(tests []keptTest, of *keptFacts) bool {
+	for i := range tests {
+		if tests[i].fact == factTag || tests[i].fact == factEnvironment {
+			continue
+		}
+		if holds, _ := tests[i].holds(of); !holds {
+			return false
+		}
+	}
+	return true
+}
+
 // pageFold is how the page of the plugin compares two texts: in one form and in lower case, as a browser has it. That is not how the host folds a text (textfold), which takes more for
 // the same.
 type pageFold struct{ lower cases.Caser }
@@ -141,7 +154,7 @@ func (f pageFold) facts(one *Shown, name string, laid *laid) keptFacts {
 		status = "not connected"
 	}
 	out := keptFacts{factPlatform: stated(one.Platform), factRegion: stated(one.Region), factName: {f.fold(name)}, factStatus: {status}, factTag: nil, factEnvironment: nil}
-	if !laid.wordsRead() {
+	if !laid.wordsRead() || slices.Contains(laid.Unreadable, one.Connection) {
 		return out
 	}
 	out[factTag] = make([]string, 0, len(laid.Tags[one.Connection]))
@@ -340,9 +353,15 @@ func (k *kept) members(m *making, folder *KeptFolder) ([]AddressKey, *int, RuleS
 		}
 	}
 	if state == "" && len(tests) != 0 {
-		for i := range k.keys {
-			if is, _ := matches(tests, &k.facts[i]); is && !in[k.keys[i]] {
-				keys = append(keys, k.keys[i])
+		for i, key := range k.keys {
+			if in[key] {
+				continue
+			}
+			if is, _ := matches(tests, &k.facts[i]); is {
+				keys = append(keys, key)
+			} else if slices.Contains(k.laid.Unreadable, key.Connection) && cardDecides(tests, &k.facts[i]) {
+				// Nobody knows whether the rule adds it. The others are known.
+				state = RuleUnknown
 			}
 		}
 	}

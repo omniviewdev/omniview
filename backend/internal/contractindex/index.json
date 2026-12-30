@@ -2630,13 +2630,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 86,
+      "revision": 89,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:e7e44604c83459bd79995027381101ddb62347232b4bbba353537e724a5a575e",
+      "digest": "sha256:e062b220a39f737e9edc73b34277eaceb256897ce276c07d1316779fa31bf20a",
       "items": [
         {
           "key": "export:AccessChip",
@@ -3305,6 +3305,14 @@
         {
           "key": "export:DividerProps",
           "since": 0
+        },
+        {
+          "key": "export:DocumentLayout",
+          "since": 87
+        },
+        {
+          "key": "export:DocumentLayoutProps",
+          "since": 87
         },
         {
           "key": "export:Donut",
@@ -4761,6 +4769,14 @@
         {
           "key": "export:ObjectTreeProps",
           "since": 0
+        },
+        {
+          "key": "export:Outline",
+          "since": 86
+        },
+        {
+          "key": "export:OutlineProps",
+          "since": 86
         },
         {
           "key": "export:PENDING_DELAY_MS",
@@ -6377,6 +6393,10 @@
         {
           "key": "export:elapsedSince",
           "since": 0
+        },
+        {
+          "key": "export:fadeOut",
+          "since": 89
         },
         {
           "key": "export:fieldColumn",

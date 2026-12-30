@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 86,
+  "revision": 89,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:e7e44604c83459bd79995027381101ddb62347232b4bbba353537e724a5a575e",
+  "digest": "sha256:e062b220a39f737e9edc73b34277eaceb256897ce276c07d1316779fa31bf20a",
   "items": [
     {
       "key": "export:AccessChip",
@@ -676,6 +676,14 @@
     {
       "key": "export:DividerProps",
       "since": 0
+    },
+    {
+      "key": "export:DocumentLayout",
+      "since": 87
+    },
+    {
+      "key": "export:DocumentLayoutProps",
+      "since": 87
     },
     {
       "key": "export:Donut",
@@ -2132,6 +2140,14 @@
     {
       "key": "export:ObjectTreeProps",
       "since": 0
+    },
+    {
+      "key": "export:Outline",
+      "since": 86
+    },
+    {
+      "key": "export:OutlineProps",
+      "since": 86
     },
     {
       "key": "export:PENDING_DELAY_MS",
@@ -3750,6 +3766,10 @@
       "since": 0
     },
     {
+      "key": "export:fadeOut",
+      "since": 89
+    },
+    {
       "key": "export:fieldColumn",
       "since": 0
     },
@@ -4775,7 +4795,7 @@
     },
     {
       "key": "member:Cell.code",
-      "since": 86
+      "since": 88
     },
     {
       "key": "member:Cell.count",
@@ -6836,6 +6856,22 @@
     {
       "key": "member:DividerProps.orientation",
       "since": 0
+    },
+    {
+      "key": "member:DocumentLayoutProps.children",
+      "since": 87
+    },
+    {
+      "key": "member:DocumentLayoutProps.facts",
+      "since": 87
+    },
+    {
+      "key": "member:DocumentLayoutProps.label",
+      "since": 87
+    },
+    {
+      "key": "member:DocumentLayoutProps.outline",
+      "since": 87
     },
     {
       "key": "member:DonutPart.label",
@@ -10051,7 +10087,7 @@
     },
     {
       "key": "member:InspectorPanelRow.code",
-      "since": 86
+      "since": 88
     },
     {
       "key": "member:InspectorPanelRow.copyLabel",
@@ -10099,7 +10135,7 @@
     },
     {
       "key": "member:KeyValueRow.code",
-      "since": 86
+      "since": 88
     },
     {
       "key": "member:KeyValueRow.id",
@@ -12766,6 +12802,14 @@
       "since": 0
     },
     {
+      "key": "member:OutlineProps.label",
+      "since": 86
+    },
+    {
+      "key": "member:OutlineProps.outline",
+      "since": 86
+    },
+    {
       "key": "member:PageHeaderCommand.busy",
       "since": 0
     },
@@ -12835,7 +12879,7 @@
     },
     {
       "key": "member:PageHeaderFact.code",
-      "since": 86
+      "since": 88
     },
     {
       "key": "member:PageHeaderFact.copy",
@@ -15711,7 +15755,7 @@
     },
     {
       "key": "member:SensitiveValueProps.code",
-      "since": 86
+      "since": 88
     },
     {
       "key": "member:SensitiveValueProps.encoding",
@@ -16639,7 +16683,7 @@
     },
     {
       "key": "member:THEMES.10",
-      "since": 86
+      "since": 88
     },
     {
       "key": "member:THEMES.2",
@@ -16671,7 +16715,7 @@
     },
     {
       "key": "member:THEMES.9",
-      "since": 86
+      "since": 88
     },
     {
       "key": "member:THEMES.id",
@@ -16955,7 +16999,7 @@
     },
     {
       "key": "member:TextCell.code",
-      "since": 86
+      "since": 88
     },
     {
       "key": "member:TextCell.kind",
@@ -17335,15 +17379,15 @@
     },
     {
       "key": "member:ThemeProviderProps.accent",
-      "since": 86
+      "since": 88
     },
     {
       "key": "member:ThemeProviderProps.accent.dark",
-      "since": 86
+      "since": 88
     },
     {
       "key": "member:ThemeProviderProps.accent.light",
-      "since": 86
+      "since": 88
     },
     {
       "key": "member:ThemeProviderProps.catalog",
@@ -18491,7 +18535,7 @@
     },
     {
       "key": "member:ValueChangeProps.code",
-      "since": 86
+      "since": 88
     },
     {
       "key": "member:ValueChangeProps.from",

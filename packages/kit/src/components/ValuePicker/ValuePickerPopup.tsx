@@ -16,6 +16,7 @@ import { Icon } from '../Icon';
 import { MARGIN, placeMenu, type MenuPlacement } from '../Menu/placement';
 import { OptionRow } from './OptionRow';
 import type { ValuePickerOption } from './ValuePicker';
+import { fadeOut } from '../../shared/fadeOut';
 import styles from './ValuePicker.module.css';
 
 /** The popup is at least this wide, in px (the mock's `min-width: max(280px, …)`), and as wide as its trigger when that is wider. */
@@ -255,6 +256,12 @@ export function ValuePickerPopup({
     ) {
       element.showPopover();
     }
+
+    return () => {
+      if (element !== null) {
+        fadeOut(element);
+      }
+    };
   }, []);
 
   const rowHeight = useMeasure(probe, heightOf, lines === 2 ? TWO_LINES : ONE_LINE);

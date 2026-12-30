@@ -1,0 +1,14 @@
+@layer ov.components {
+  .frame {
+    flex: 1 1 100%;
+    min-inline-size: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 224px;
+    gap: var(--ov-spacing-16);
+    block-size: 240px;
+  }
+
+  .text {
+    overflow-y: auto;
+  }
+}

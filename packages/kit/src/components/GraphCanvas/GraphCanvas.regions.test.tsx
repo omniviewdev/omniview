@@ -492,7 +492,6 @@ describe('GraphCanvas regions: reach and paint', () => {
       groups: [POOL],
       boundaries: [boundary('pair', 'Pair', ['relay', 'filter'])],
     };
-    // The overview tints the frame as well, and is where a tint hid a line most.
     const { rerender } = render(<GraphCanvas {...props} viewport={{ x: 0, y: 0, k: 0.2 }} />);
     const scene = () => graph().querySelector('svg')!;
     const route = () => scene().querySelector('g[data-ov-id="sender:relay"]');
@@ -511,9 +510,8 @@ describe('GraphCanvas regions: reach and paint', () => {
       ).toBe(true);
     }
 
-    // Below the overview only the boundary is tinted.
     rerender(<GraphCanvas {...props} viewport={{ x: 0, y: 0, k: 1 }} />);
-    expect(scene().querySelector('[data-ov-part="frame-fill"]')).toBeNull();
+    expect(follows(scene().querySelector('[data-ov-part="frame-fill"]'), route())).toBe(true);
     expect(follows(scene().querySelector('[data-ov-part="boundary-fill"]'), route())).toBe(true);
   });
 

@@ -1,3 +1,4 @@
+import { fadeOut } from '../../shared/fadeOut';
 import { closeAfterBlur } from '../../shared/closeAfterBlur';
 import { menuHosts, type MenuTriggerMode } from './menuTrigger';
 import {
@@ -349,6 +350,16 @@ export function createMenuController(rootId: string): MenuController {
     // Read before the menu goes: removing it moves the focus to the body.
     const active = element.ownerDocument.activeElement;
     const borrowed = !restore && open.hovered === true && active !== null && inMenu(open, active);
+    // One that the pointer opened by resting goes as it came, at once.
+    if (open.hovered !== true) {
+      for (const level of open.view.levels) {
+        const panel = panels.get(level);
+        if (panel !== undefined) {
+          fadeOut(panel.element);
+        }
+      }
+    }
+
     open.view.mount.remove();
     if (borrowed) {
       tryFocus(open.origin);

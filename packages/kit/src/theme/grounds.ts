@@ -14,6 +14,8 @@ type GroundColor =
   | 'fg'
   | 'fg-muted'
   | 'fg-secondary'
+  | 'fg-disabled'
+  | 'icon-disabled'
   | 'fg-over-accent'
   | 'accent'
   | 'link'
@@ -51,7 +53,7 @@ const SELECTED = { dark: 13, light: 8 } as const;
 const SELECTED_HIGH = 25;
 const ALTERNATE = { dark: 5, light: 4 } as const;
 const SEPARATOR = 10;
-const RAISED = 18;
+const RAISED = 23;
 /** What floats stands off the groups of a dark page by a step of its own; on a light page it is as light as the page, and its shadow parts them. */
 const FLOATS = 5;
 const SCRIM = { dark: 36, light: 20 } as const;
@@ -60,6 +62,10 @@ const READABLE = 4.5;
 const CLEAR = 7;
 const GLASSY = 4.8;
 const MARK = 3;
+/** A disabled word is told from the others and still made out: as strong as the system's own on every ground. */
+const DISABLED = 2.4;
+/** A card on a group. */
+const CARD = { dark: 12, light: 8 } as const;
 
 const channels = (hex: string): readonly number[] =>
   [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
@@ -191,8 +197,23 @@ export function groundProperties(
   const onFloat = (ink: string) =>
     high ? ink : lift(over(ink, float, 100), pole, floatGrounds, READABLE);
 
+  const cards = Array.from({ length: CARD[mode] }, (_, step) =>
+    over(pole, sheet, CARD[mode] - step),
+  );
+  const card = high ? sheet : (cards.find(reads) ?? sheet);
+
+  // One veil for every ground, so that no part asks what it stands on.
+  const resting = [...grounds, sheet, group(sheet), float, group(float), card];
+  const dimmed = [...resting, ...resting.map((ground) => over(quiet, ground, 100))];
+  const least = Array.from({ length: 100 }, (_, share) => share).find((share) =>
+    dimmed.every((ground) => contrastRatio(over(pole, ground, share), ground) >= DISABLED),
+  );
+  const disabled = (ink: string) => (high ? ink : veil(pole, least ?? 100));
+
   return [
     ['accent', accent],
+    ['fg-disabled', disabled(colors['fg-disabled'])],
+    ['icon-disabled', disabled(colors['icon-disabled'])],
     ['graph-selected', high ? colors.accent : accent],
     ['fill', sheet],
     ['fill-quiet', quiet],
@@ -232,6 +253,7 @@ export function groundProperties(
     ['--_frame-warning-fg', onFrame(colors['warning-fg'], GLASSY)],
     ['--_frame-error-fg', onFrame(colors['error-fg'], GLASSY)],
     ['--_sheet', sheet],
+    ['--_card', card],
     ['--_sheet-group', group(sheet)],
     ['--_band', band === 0 ? 'transparent' : veil(pole, band)],
     ['--_sheet-fg', colors.fg],
@@ -257,6 +279,8 @@ export function groundProperties(
 /** The names that `groundProperties` gives a value of its own instead of the palette's literal. */
 export const GROUND_ROLES: ReadonlySet<string> = new Set([
   'accent',
+  'fg-disabled',
+  'icon-disabled',
   'border-subtle',
   'focus-ring',
   'graph-selected',

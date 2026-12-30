@@ -21,6 +21,7 @@ import {
   type RefObject,
 } from 'react';
 import { useCommandChord } from './chords/useKeymap';
+import { shortOf } from './frame/useSlide';
 import type { Platform } from './core/chords';
 import {
   MAIN_PANE,
@@ -122,6 +123,30 @@ function SizedSidebar({
       element.current?.querySelector<HTMLElement>('[data-shell-part="sidebarToggle"]')?.focus();
     }
   }, [drawnCollapsed]);
+  // The window has its new shape at once, and the page slides from its old place over the sidebar or off it: no frame lays the page out again. A drag moves the edge itself.
+  const edge = useRef<{ readonly collapsed: boolean; readonly at: number }>(undefined);
+  useLayoutEffect(() => {
+    const page = element.current?.parentElement?.querySelector<HTMLElement>(
+      ':scope > [data-shell-region="island"]',
+    );
+    if (page == null) {
+      return;
+    }
+
+    const was = edge.current;
+    const at = page.offsetLeft;
+    edge.current = { collapsed: drawnCollapsed, at };
+    const duration =
+      was === undefined || was.collapsed === drawnCollapsed || previewing || was.at === at
+        ? 0
+        : shortOf(page);
+    if (duration > 0) {
+      page.animate(
+        [{ transform: `translateX(${String((was?.at ?? at) - at)}px)` }, { transform: 'none' }],
+        { duration, easing: 'ease-out' },
+      );
+    }
+  }, [drawnCollapsed, previewing, layout.width]);
   const chord = useCommandChord('host.sidebar.toggle', { platform });
   const id = useId();
   const { min, max } = sidebarLimits(viewport);

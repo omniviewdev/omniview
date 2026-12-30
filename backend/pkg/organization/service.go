@@ -791,7 +791,7 @@ func (s *Service) Uninstalled(plugin string) {
 	s.learnInstalled(plugin, false)
 	if _, itself := s.around.Load().laid[plugin]; itself {
 		s.learn(func(k *known) {
-			k.laid[plugin] = laid{} //nolint:exhaustruct // Nothing.
+			k.laid[plugin] = laid{Rows: Rows{Words: nil, Marks: nil, Tags: nil, Unreadable: nil, Favourites: nil, Folders: nil, Opened: nil}, report: nil, ruled: false, stale: false}
 		}) // What it kept went with it.
 	}
 	s.takeSkipped()
@@ -1060,6 +1060,9 @@ func (s *Service) copyOfTheDay(ending bool) error {
 	s.copied, s.copiedOf = day, s.written.Revision
 	return nil
 }
+
+// Closed is closed once the service begins to close. What is told after that is shown to nobody.
+func (s *Service) Closed() <-chan struct{} { return s.stop }
 
 // Close saves what is not saved yet. Nothing changes after it. It may be called more than once.
 func (s *Service) Close() {

@@ -1,6 +1,7 @@
 export type { DataAttributes } from './dataAttributes';
 export { closeAfterBlur } from './closeAfterBlur';
 export type { ClosesAfterBlur } from './closeAfterBlur';
+export { fadeOut } from './fadeOut';
 export { focusEntry, focusSearch, requestEntry } from './entry';
 export type { IdentityRef } from './identityRef';
 export type { VisualRef } from './visualRef';

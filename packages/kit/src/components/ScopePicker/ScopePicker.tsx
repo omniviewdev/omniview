@@ -25,6 +25,7 @@ import type {
   ScopePickerOption,
   ScopePickerProps,
 } from './types';
+import { fadeOut } from '../../shared/fadeOut';
 import styles from './ScopePicker.module.css';
 
 // Mount only while open. The native popover uses the top layer, so no ancestor clips it and no z-index is needed.
@@ -256,7 +257,7 @@ export function ScopePicker({ picker, anchor, id, onClose, menu, onFocusLost }: 
     const popup = root.current;
     const input = field.current;
     if (popup === null || input === null) {
-      return;
+      return undefined;
     }
 
     if (typeof popup.showPopover === 'function') {
@@ -265,6 +266,9 @@ export function ScopePicker({ picker, anchor, id, onClose, menu, onFocusLost }: 
 
     setPlacement(placeNow(popup, anchor));
     input.focus({ preventScroll: true });
+    return () => {
+      fadeOut(popup);
+    };
   }, [anchor]);
 
   // Return focus only when it was lost. A press or Tab that moved it to another control keeps it there.

@@ -661,7 +661,7 @@ export class KeptWord {
     "doubt"?: Doubt;
 
     /**
-     * Unread says that the cards of the plugin cannot be read now. The word is the one that was read last, and without one nobody knows whether there is any.
+     * Unread says that the card, or all of the plugin's, cannot be read now. The word is the one that was read last, and without one nobody knows whether there is any.
      */
     "unread"?: boolean;
 
@@ -903,7 +903,7 @@ export enum RuleState {
     $zero = "",
 
     /**
-     * RuleUnknown: what the rule asks for is not known now, so nobody knows who it adds.
+     * RuleUnknown: what the rule asks for is not known now, of all or of one whose card cannot be read, so nobody knows whether it adds them.
      */
     RuleUnknown = "unknown",
 

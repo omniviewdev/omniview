@@ -388,7 +388,7 @@
   /* Every second row has the quiet band of a list (`bands.ts` says which), and no line stands between two rows. High contrast has no band: a line on both sides of these rows parts them there. */
   .row[data-ov-band] > .cell,
   .band {
-    --_band:
+    --_banded:
       linear-gradient(
         var(--ov-edge) 1px,
         transparent 1px calc(100% - 1px),
@@ -396,7 +396,7 @@
       ),
       linear-gradient(var(--ov-row-alternate) 0 0);
 
-    background-image: var(--_group-line, none), var(--_band);
+    background-image: var(--_group-line, none), var(--_banded);
   }
 
   /* A cell that holds a command or a SensitiveValue gives back its block padding: a 24 px command in a 24 px row would otherwise make the row 32 px, and a row

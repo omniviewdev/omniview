@@ -1,3 +1,4 @@
+import { fadeOut } from '@omniviewdev/kit';
 import { useEffectEvent, useLayoutEffect, useRef } from 'react';
 import { rememberFocus, restoreFocus, type Remembered } from './palette/focus';
 
@@ -32,6 +33,7 @@ export function useModalFocus(
 
     element.querySelector<HTMLElement>(initial)?.focus({ preventScroll: true });
     return () => {
+      fadeOut(element);
       const restore = onLeave(element, remembered);
       queueMicrotask(() => {
         if (!element.isConnected) {
