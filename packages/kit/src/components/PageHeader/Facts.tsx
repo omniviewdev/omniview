@@ -166,9 +166,10 @@ function measure(
 
     const words = fact.querySelector<HTMLElement>(':scope > [data-ov-clip]')!;
     // What stands beside the words, to the same px whether they are cut or whole: else the line folds one more at its next change, and one less at the one after.
-    const beside = Math.ceil(
-      fact.getBoundingClientRect().width - words.getBoundingClientRect().width,
-    );
+    // A fact that is squeezed below what stands there says all of it by what it could scroll.
+    const drawn =
+      fact.scrollWidth > fact.clientWidth ? fact.scrollWidth : fact.getBoundingClientRect().width;
+    const beside = Math.ceil(drawn - words.getBoundingClientRect().width);
     const floor = leastOf(
       words.scrollWidth === 0 ? width : beside + words.scrollWidth,
       words.scrollWidth,
