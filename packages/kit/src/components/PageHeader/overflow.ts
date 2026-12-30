@@ -25,6 +25,11 @@ export type OverflowSubmenu = Pick<MenuSubmenu, 'id' | 'label' | 'icon' | 'disab
 /** One entry of the header's overflow menu: one that runs, or one that opens a submenu. */
 export type OverflowEntry = OverflowAction | OverflowSubmenu;
 
+/** An entry of the menu of a line. The one that destroys can have targets there: it is last and red as every other. */
+export type LineEntry =
+  | OverflowEntry
+  | (Omit<OverflowSubmenu, 'destructive'> & { readonly destructive: true });
+
 /** Whether an entry cannot be used: the Menu reads `true` and any reason the same way. */
 export const isDisabled = (entry: Pick<OverflowEntry, 'disabled'>): boolean =>
   entry.disabled === true || typeof entry.disabled === 'string';
@@ -34,7 +39,7 @@ export const isDisabled = (entry: Pick<OverflowEntry, 'disabled'>): boolean =>
  * destructive ones last, behind one separator; no separator at the start of the menu and none twice in a row.
  */
 export function overflowItems(
-  entries: readonly OverflowEntry[],
+  entries: readonly LineEntry[],
   visible: ReadonlySet<string>,
   select: (id: string) => void,
 ): MenuItem[] {
@@ -67,12 +72,36 @@ export function overflowItems(
             label: entry.label,
             icon: entry.icon,
             disabled: entry.disabled ?? false,
+            ...(entry.destructive === true ? { destructive: true } : {}),
             items: entry.items,
           },
     );
   }
 
   return items;
+}
+
+/** The separator before what destroys, which stays last in the menu of a line. */
+export const LAST_GROUP = 'last:separator';
+
+/** The items of the menu of a header that is a line: those that destroy are behind a separator of their own, by which what a caller adds is put before them. */
+export function lineItems(
+  entries: readonly LineEntry[],
+  visible: ReadonlySet<string>,
+  select: (id: string) => void,
+): MenuItem[] {
+  const last = entries.filter((entry) => entry.destructive === true);
+  const own = overflowItems(
+    entries.filter((entry) => entry.destructive !== true),
+    visible,
+    select,
+  );
+  const end = overflowItems(last, visible, select);
+  return end.length === 0
+    ? own
+    : own.length === 0
+      ? end
+      : [...own, { kind: 'separator', id: LAST_GROUP }, ...end];
 }
 
 /**
@@ -82,11 +111,16 @@ export function overflowItems(
 export function withAdded(
   own: readonly MenuItem[],
   added: readonly MenuItem[] | MenuSource,
+  /** The separator that the added items stand before, where the menu has one. */
+  before?: string,
 ): readonly MenuItem[] | MenuSource {
+  const found = own.findIndex(({ id }) => id === before);
+  const at = found === -1 ? own.length : found;
   const merge = (items: readonly MenuItem[]): readonly MenuItem[] => [
-    ...own,
+    ...own.slice(0, at),
     { kind: 'separator', id: 'added:separator' },
     ...items,
+    ...own.slice(at),
   ];
 
   if ('subscribe' in added) {

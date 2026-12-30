@@ -6,8 +6,10 @@ import { CollectionFooter, type CollectionFooterProps } from '../CollectionFoote
 import { useSelectionHold } from '../CollectionFooter/selectionHold';
 import { DataTable, type DataTableProps } from '../DataTable';
 import type { FormAction } from '../FormActions';
+import { BeforeList, Seat, Seated, useFrameSeats } from '../PageHeader/line';
 import { QuickFilters, type QuickFiltersProps } from '../QuickFilters';
 import { AppliedFilters, useHandOn, type DataViewApplied } from './applied';
+import line from '../PageHeader/line.module.css';
 import styles from './DataView.module.css';
 import { CardsLoadingBody, EmptyBody, ErrorBody } from './states';
 
@@ -230,7 +232,35 @@ export function DataView<TRow>({
   // The footer leaves with the selection when the pane draws none, and takes its focused control with it, before it could hand the focus on: the pane does.
   const hold = useSelectionHold(root, holding, footer.selection?.onFocusLost, footless);
 
-  return (
+  // With nothing in the lane but the header, the line says the name itself.
+  const alone = toolbar == null && quickFilters === undefined;
+  const { seats, held } = useFrameSeats(alone);
+  const lanes = (
+    <>
+      {quickFilters === undefined ? null : (
+        <div className={styles.filters} data-ov-block="filters">
+          <QuickFilters
+            {...dataAttributes(quickFilters)}
+            label={quickFilters.label}
+            total={quickFilters.total}
+            filters={quickFilters.filters}
+            selected={quickFilters.selected}
+            narrowed={quickFilters.narrowed}
+            onSelect={quickFilters.onSelect}
+          />
+        </div>
+      )}
+      {toolbar === undefined || toolbar === null ? null : (
+        <div
+          className={toolbarLayout === 'compact' ? styles.compactToolbar : styles.toolbar}
+          data-ov-block="toolbar"
+        >
+          <PendingContext value={state.kind === 'loading'}>{toolbar}</PendingContext>
+        </div>
+      )}
+    </>
+  );
+  const frame = (
     <div
       {...dataAttributes(rest)}
       ref={root}
@@ -242,32 +272,30 @@ export function DataView<TRow>({
       onBlur={hold.onBlur}
     >
       {hasHeader ? (
-        <div className={styles.header} data-ov-part="header">
+        <div className={styles.header} data-ov-part="header" data-ov-line={held ? '' : undefined}>
           {header == null ? null : (
             <div className={styles.top} data-ov-block="top">
               {header}
             </div>
           )}
-          {quickFilters === undefined ? null : (
-            <div className={styles.filters} data-ov-block="filters">
-              <QuickFilters
-                {...dataAttributes(quickFilters)}
-                label={quickFilters.label}
-                total={quickFilters.total}
-                filters={quickFilters.filters}
-                selected={quickFilters.selected}
-                narrowed={quickFilters.narrowed}
-                onSelect={quickFilters.onSelect}
-              />
-            </div>
-          )}
-          {toolbar === undefined || toolbar === null ? null : (
-            <div
-              className={toolbarLayout === 'compact' ? styles.compactToolbar : styles.toolbar}
-              data-ov-block="toolbar"
-            >
-              <PendingContext value={state.kind === 'loading'}>{toolbar}</PendingContext>
-            </div>
+          {seats === null ? (
+            lanes
+          ) : (
+            <>
+              <div
+                className={
+                  held ? (alone ? `${line.line} ${styles.across}` : styles.lane) : styles.free
+                }
+                data-ov-part={held ? 'page-line' : undefined}
+              >
+                {held && !alone ? <BeforeList /> : null}
+                <Seat seats={seats} name="start" />
+                {lanes}
+                <Seat seats={seats} name="facts" />
+                <Seat seats={seats} name="end" />
+              </div>
+              <Seat seats={seats} name="lead" />
+            </>
           )}
           {inForce === undefined ? null : (
             <AppliedFilters
@@ -329,5 +357,12 @@ export function DataView<TRow>({
         />
       )}
     </div>
+  );
+  return seats === null ? (
+    frame
+  ) : (
+    <Seated seats={seats} offered={header != null}>
+      {frame}
+    </Seated>
   );
 }
