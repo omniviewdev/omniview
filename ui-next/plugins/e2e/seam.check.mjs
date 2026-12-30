@@ -13242,7 +13242,8 @@ async function settingsTruth(c) {
     `${engine}: the host keeps the shell it had: the draft was never sent`,
   );
   assert.equal(
-    ((await lane.textContent()) ?? '').trim(),
+    // A row draws its lane only while it has something to say.
+    (await lane.allTextContents()).join('').trim(),
     '',
     `${engine}: and the draft's row says nothing of a change elsewhere: the setting that changed is another`,
   );
