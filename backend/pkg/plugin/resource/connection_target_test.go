@@ -601,7 +601,7 @@ func TestADisconnectIsToldToTheHost(t *testing.T) {
 	newReaching(t, ctrl, "one")
 	var stopped []string
 	ctrl.OnConnectionStopped(func(plugin, connection string) { stopped = append(stopped, plugin+"/"+connection) })
-	system, _ := ctrl.ConnectionReach("plugin", "route")
+	system, _, _ := ctrl.ConnectionReach("plugin", "route")
 	require.NotEmpty(t, system)
 	require.NotContains(t, system, "one", "a digest")
 	_, err := ctrl.StartConnection(testInvocationContext(), "plugin", "route")
@@ -628,7 +628,7 @@ func TestAnActionOnAConnectionThatMovedSaysSo(t *testing.T) {
 	}
 	require.NoError(t, acquire())
 	r.says(t, "two", "two")
-	require.Equal(t, connectionMoved(), acquire())
+	require.Equal(t, systemWords{ctrl}.moved("plugin", "route"), acquire())
 	request := resourcev2.MutationRequest{
 		Route: resourcev2.AccessRoute{Connection: "route"}, Operation: string(resourcev2.OperationDelete),
 		Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: "plugin", Type: "example::v1::Widget", Authority: "authority", ID: "one"}},

@@ -118,6 +118,7 @@ function flatten(answer: Readonly<Record<string, readonly StateRecord[]>>): Host
         latest: record.moveID,
         moved: record.moved ? record.moveID : undefined,
         ...(record.moveCause ? { cause: record.moveCause } : {}),
+        ...(record.reaches ? { reaches: record.reaches } : {}),
       });
     }
   }

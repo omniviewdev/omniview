@@ -717,7 +717,7 @@ func (c *controller) startForward(
 	}
 	// Asked once the provider is known and the gate has answered, which can take a while: a plugin that starts again after this is another provider, which file sees.
 	if c.closesOf(pluginID, connectionID) != closes {
-		return nil, connectionMoved()
+		return nil, connectionMoved(*pctx.Connection)
 	}
 	if _, named := resource.AdmittedReferenceOf(ctx); named && c.referenceCurrent(ctx) != nil {
 		return nil, connectionChanging()
@@ -769,8 +769,8 @@ func startProviderForward(
 }
 
 // connectionMoved is a start on a connection that was found to reach another system meanwhile.
-func connectionMoved() error {
-	return resourcev2.NewError("CONFLICT", "This connection now points at another cluster.")
+func connectionMoved(connection sdktypes.Connection) error {
+	return resourcev2.NewError("CONFLICT", resource.MovedSentence(connection))
 }
 
 // connectionChanging is a start that met a plugin that starts again, or a connection that goes elsewhere.
@@ -846,7 +846,7 @@ func (c *controller) file(
 			c.logger.Errorw(pctx.Context, "a port forward made for a moved connection could not be closed",
 				"pluginID", of.pluginID, "sessionID", session.ID, "errorClass", telemetryutil.ErrorClass(closeErr))
 		}
-		return connectionMoved()
+		return connectionMoved(*pctx.Connection)
 	}
 	if attempt != nil && attempt.withdrawn {
 		c.mu.Unlock()

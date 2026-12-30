@@ -248,6 +248,216 @@ describe("a window's word of a connection that moved", () => {
     expect(message).not.toContain('another cluster');
   });
 
+  // An account that a profile names has the label `account_id`, and one that only signing in tells has none.
+  const signIn = (account?: string): StateRecord => ({
+    ...connected,
+    connection: {
+      id: 'north',
+      name: 'North',
+      labels: account === undefined ? {} : { account_id: account },
+    },
+    reaches: 'account',
+  });
+  const asked = (account: string | undefined, move: string, cause?: string): StateRecord => ({
+    ...signIn(account),
+    readiness: 'DISCONNECTED',
+    moved: true,
+    moveID: move,
+    moveCause: cause,
+  });
+  const wordsOf = (h: ReturnType<typeof host>): string => {
+    const verbs = createConnectionVerbs({
+      store: h.store,
+      api: h.api,
+      reach: () => ({ tabs: 0, sessions: 0 }),
+    });
+    void verbs.connect('acme', 'north');
+    return (verbs.questions.getSnapshot()?.message ?? '').replace(/ Reconnect resets.*$/, '');
+  };
+
+  it.each([
+    [
+      'both are named',
+      '0815',
+      asked('4711', 'move-1'),
+      'North now points at another account. Was 0815, now 4711.',
+    ],
+    [
+      'the new one is not named',
+      '0815',
+      asked(undefined, 'move-1', 'replaced'),
+      'North now points at another account. Was 0815.',
+    ],
+    [
+      'the old one is not named',
+      undefined,
+      asked('4711', 'move-1'),
+      'North now points at another account. The account is now 4711.',
+    ],
+    [
+      'neither is named',
+      undefined,
+      asked(undefined, 'move-1', 'replaced'),
+      'North now points at another account.',
+    ],
+    [
+      'the list still names the old one',
+      '0815',
+      asked('0815', 'move-1', 'replaced'),
+      'North now points at another account.',
+    ],
+    [
+      'only the settings name one, and signing in found another',
+      undefined,
+      asked('4711', 'move-1', 'replaced'),
+      'North now points at another account.',
+    ],
+    [
+      'the settings name a third one, and signing in found another',
+      '0815',
+      asked('4711', 'move-1', 'replaced'),
+      'North now points at another account. Was 0815.',
+    ],
+    [
+      'the host does not know the earlier one',
+      '0815',
+      asked('4711', 'move-1', 'unchecked'),
+      'Could not check whether North is the same account. Was 0815, now 4711.',
+    ],
+  ])('names the accounts where %s', async (_case, before, next, words) => {
+    const h = host(signIn(before));
+    await h.store.refresh();
+    await h.says(next);
+
+    expect(wordsOf(h)).toBe(words);
+  });
+
+  it('does not say that a cluster is another one where its plugin names no address', async () => {
+    const h = host({ ...signIn(), reaches: 'cluster' });
+    await h.store.refresh();
+    await h.says({ ...asked(undefined, 'move-1'), reaches: 'cluster' });
+
+    expect(wordsOf(h)).toBe('Could not check whether North is the same cluster.');
+  });
+
+  it('says that another system is another one though its address stayed', async () => {
+    const system = (record: StateRecord): StateRecord => ({
+      ...record,
+      connection: at('https://a'),
+      reaches: 'system',
+    });
+    const h = host(system(signIn()));
+    await h.store.refresh();
+    await h.says(system(asked(undefined, 'move-1')));
+
+    expect(wordsOf(h)).toBe('North now points at another system. Its address is still https://a.');
+  });
+
+  it('never gives an address as an account, once the plugin says that it reaches accounts', async () => {
+    const labels = (account: string) => ({ 'acme.server': 'https://a', account_id: account });
+    const before: StateRecord = {
+      ...connected,
+      connection: { id: 'north', name: 'North', labels: labels('0815') },
+    };
+    const next = asked('4711', 'move-1');
+    const h = host(before);
+    await h.store.refresh();
+    await h.says(next);
+    expect(wordsOf(h)).toBe('North now points at another account. Was 0815, now 4711.');
+
+    // A window that comes back knows no more than the address it had kept.
+    const back = host(next, {
+      read: async () => ({
+        made: false,
+        seen: { [JSON.stringify(['acme', 'north'])]: { seen: '', at: 'https://a' } },
+      }),
+      write: () => undefined,
+    });
+    await back.store.refresh();
+    expect(wordsOf(back)).toBe('North now points at another account. The account is now 4711.');
+
+    // The word changes while the question waits.
+    const waiting = host(connected);
+    await waiting.store.refresh();
+    await waiting.says({ ...moved, connection: at('https://b') });
+    await waiting.says({ ...next, moveID: moved.moveID });
+    expect(wordsOf(waiting)).toBe('North now points at another account. The account is now 4711.');
+  });
+
+  it('says that it changed again where the later account is not named', async () => {
+    const h = host(signIn('0815'));
+    await h.store.refresh();
+    await h.says(asked('4711', 'move-1'));
+    await h.says(asked(undefined, 'move-2'));
+
+    expect(wordsOf(h)).toBe('North now points at another account. Was 0815. It changed again.');
+  });
+
+  it('reads otherwise once the account changed again before the answer', async () => {
+    const named = host(signIn('0815'));
+    await named.store.refresh();
+    await named.says(asked('4711', 'move-1'));
+    await named.says(asked('4712', 'move-2'));
+    expect(wordsOf(named)).toBe('North now points at another account. Was 0815, now 4712.');
+
+    const half = host(signIn('0815'));
+    await half.store.refresh();
+    await half.says(asked(undefined, 'move-1', 'replaced'));
+    await half.says(asked(undefined, 'move-2', 'replaced'));
+    expect(wordsOf(half)).toBe('North now points at another account. Was 0815. It changed again.');
+
+    const settings = host(signIn('0815'));
+    await settings.store.refresh();
+    await settings.says(asked('4711', 'move-1', 'replaced'));
+    await settings.says(asked('4712', 'move-2', 'replaced'));
+    expect(wordsOf(settings)).toBe(
+      'North now points at another account. Was 0815. It changed again.',
+    );
+
+    const stale = host(signIn('0815'));
+    await stale.store.refresh();
+    await stale.says(asked('0815', 'move-1', 'replaced'));
+    await stale.says(asked('0815', 'move-2', 'replaced'));
+    expect(wordsOf(stale)).toBe('North now points at another account. It changed again.');
+
+    const unnamed = host(signIn());
+    await unnamed.store.refresh();
+    await unnamed.says(asked(undefined, 'move-1', 'replaced'));
+    await unnamed.says(asked(undefined, 'move-2', 'replaced'));
+    expect(wordsOf(unnamed)).toBe('North now points at another account. It changed again.');
+    // The same question read once more is no other change.
+    await unnamed.says(asked(undefined, 'move-2', 'replaced'));
+    expect(wordsOf(unnamed)).toBe('North now points at another account. It changed again.');
+  });
+
+  it('says what its plugin connects to in the word of the host', async () => {
+    const h = host({ ...connected, reaches: 'account' });
+    await h.store.refresh();
+    await h.says({ ...moved, reaches: 'account' });
+    const verbs = createConnectionVerbs({
+      store: h.store,
+      api: h.api,
+      reach: () => ({ tabs: 0, sessions: 0 }),
+    });
+    const question = () => {
+      void verbs.connect('acme', 'north');
+      return verbs.questions.getSnapshot()?.message;
+    };
+
+    expect(h.north().reason).toBe('This connection now points at another account.');
+    await expect(h.store.connect('acme', 'north')).resolves.toMatchObject({
+      reason: 'This connection now points at another account.',
+    });
+    expect(question()).toContain('North now points at another account.');
+
+    await h.says({ ...moved, moveID: 'move-2', moveCause: 'unchecked', reaches: 'system' });
+    expect(h.north().reason).toBe('This connection now points at another system.');
+    h.movesAgain({ ...moved, moveID: 'move-3', reaches: 'account' });
+    await expect(h.store.moves()!.reconnect('acme', 'north', 'move-2')).resolves.toMatchObject({
+      reason: 'This connection now points at another account.',
+    });
+  });
+
   it('does not bring back a notice this window dismissed when a later move is undone before anyone answered', async () => {
     const h = host(connected);
     await h.store.refresh();

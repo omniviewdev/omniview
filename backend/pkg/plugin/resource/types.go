@@ -29,6 +29,8 @@ type ConnectionState struct {
 	// MoveCause says of a move that waits what the host knows of it: "replaced", another system was found behind the same address;
 	// "unchecked", what the connection reached before is not known, so that it may be the same. Empty where only its target differs.
 	MoveCause string `json:"moveCause,omitempty"`
+	// Reaches is the host's word for the system that the connection reaches, for what is said of a move: cluster, account or system.
+	Reaches string `json:"reaches"`
 
 	// Registered native-client state, not network health. UNKNOWN is not stopped.
 	// A connection whose last start failed reads FAILED here, whatever else the provider reports

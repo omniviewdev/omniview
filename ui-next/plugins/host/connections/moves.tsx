@@ -21,7 +21,7 @@ import { SCHEMA_OBJECT_PAGE } from '../schemaPages/routes';
 import type { ConnectionsApi, SeenMove, SeenMoves } from './api';
 import type { ConnectionsStore } from '../../../shell/connections/contracts';
 import type { ConnectOutcome, HostConnection, MoveNotice } from '../../../shell/connections/types';
-import { verbFailure } from '../../../shell/connections/words';
+import { movedElsewhere, verbFailure } from '../../../shell/connections/words';
 import { dropConnectionDrafts } from '../../../shell/core/keptDrafts';
 import { labelOf } from '../../../shell/connections/labels';
 import type { Moves } from '../../../shell/connections/contracts';
@@ -29,7 +29,6 @@ import type { Moves } from '../../../shell/connections/contracts';
 // What a window does about a connection that now reaches another system, loaded the first time the host says one has moved. A window that knew the connection before draws none of its pages until its person dismisses the notice, whoever
 // answered the host, and its tabs leave that cluster's objects, so that none of them ever shows, or acts on, the object of the same name on the other.
 
-const MOVED = 'This connection now points at another cluster.';
 const RECONNECT = 'Reconnect';
 /** What a person's Reconnect takes with it: it cannot be undone, so it is said before. */
 const MOVED_ENDS =
@@ -43,35 +42,53 @@ const MOVED_FACE = { role: 'attention', word: 'Moved' } as const;
 const addressOf = (labels: Readonly<Record<string, string>> | undefined): string | undefined =>
   Object.entries(labels ?? {}).find(([name]) => name === 'server' || name.endsWith('.server'))?.[1];
 
+/** What names the system that a connection reaches, to a person: the account where the host calls it one (the label `account_id`), else the server's address. A plugin that does not know it labels none. */
+const systemOf = ({ labels, reaches }: HostConnection): string | undefined =>
+  reaches === 'account' ? labels?.account_id : addressOf(labels);
+
 /**
- * That the connection points at another cluster, by its name, where that is known: the host found another system behind the same address, or the address differs from the one this window knew. Where what it reaches differs otherwise (a renewed
- * certificate), where no earlier address is known, or where it could not be compared at all, it may be the same cluster, and no more is said than that.
+ * That the connection points at another cluster (or what the host calls what it reaches), by its name. It may be the same one, and no more is said than that, where the host does not know what it reached before, and where a cluster's address is not known to differ:
+ * its certificate can have been renewed, which the host cannot tell from another cluster. Anything else differs where the host says so.
  */
 const movedSentence = (connection: HostConnection): string => {
-  const { notice } = connection;
+  const { notice, reaches = 'cluster' } = connection;
   const name = labelOf(connection);
-  const otherAddress =
-    notice?.from !== undefined && notice.to !== undefined && notice.from !== notice.to;
-  return notice?.cause === 'replaced' || (notice?.cause !== 'unchecked' && otherAddress)
-    ? `${name} now points at another cluster.`
-    : `Could not check whether ${name} is the same cluster.`;
+  const { from, to } = notice ?? {};
+  const mayBeSame =
+    reaches === 'cluster' && (from === undefined || to === undefined || from === to);
+  return notice?.cause === 'replaced' || (notice?.cause !== 'unchecked' && !mayBeSame)
+    ? `${name} now points at another ${reaches}.`
+    : `Could not check whether ${name} is the same ${reaches}.`;
 };
 
-/** `movedSentence`, with its address: the one it had too, where this window knew it. */
+/** `movedSentence`, with the account or the address: the one it had too, where this window knew it. */
 const movedWords = (connection: HostConnection): string => {
-  const { notice } = connection;
+  const { notice, reaches } = connection;
   const moved = movedSentence(connection);
-  if (notice?.to === undefined) {
-    return moved;
+  const { from, to } = notice ?? {};
+  // Nothing else tells it from the notice that the person has read.
+  const again = notice?.again === true ? ' It changed again.' : '';
+  if (reaches === 'account') {
+    // The label is what the settings name. What signing in found can be another one.
+    const now = notice?.cause === 'replaced' ? undefined : to;
+    if (from !== undefined && from !== to) {
+      return `${moved} Was ${from}${now === undefined ? '' : `, now ${now}`}.${again}`;
+    }
+
+    return from === undefined && now !== undefined
+      ? `${moved} The account is now ${now}.${again}`
+      : `${moved}${again}`;
   }
 
-  if (notice.from === undefined) {
-    return `${moved} Its address is now ${notice.to}.`;
+  if (to === undefined) {
+    return `${moved}${again}`;
   }
 
-  return notice.from === notice.to
-    ? `${moved} Its address is still ${notice.to}.`
-    : `${moved} Was ${notice.from}, now ${notice.to}.`;
+  if (from !== undefined && from !== to) {
+    return `${moved} Was ${from}, now ${to}.`;
+  }
+
+  return `${moved} Its address is ${from === undefined ? 'now' : 'still'} ${to}.`;
 };
 
 const idOf = (plugin: string, key: string): string => JSON.stringify([plugin, key]);
@@ -190,10 +207,10 @@ export function createMoves(
     readonly write: SeenMoves['write'];
   },
 ): Moves {
-  // By connection: the move this window's person has seen (none of one that waits), the address it knows as the connection's, and what it still has to tell.
+  // By connection: the move this window's person has seen (none of one that waits), the address it knows as the connection's (or the `account`), and what it still has to tell.
   const moves = new Map<
     string,
-    { seen: string; at: string | undefined; notice: MoveNotice | undefined }
+    { seen: string; at: string | undefined; account: boolean; notice: MoveNotice | undefined }
   >();
   // Whether a tab of the window shows a page of the connection; `watch` says, before the first read is taken.
   let holds: (plugin: string, key: string) => boolean = () => false;
@@ -206,7 +223,12 @@ export function createMoves(
     // An entry of a connection that is neither listed nor shown by a tab says nothing any more.
     const seen = {
       ...Object.fromEntries(Object.entries(record.saved).filter(([id]) => holds(...partsOf(id)))),
-      ...Object.fromEntries([...moves].map(([id, one]) => [id, { seen: one.seen, at: one.at }])),
+      ...Object.fromEntries(
+        [...moves].map(([id, one]) => [
+          id,
+          { seen: one.seen, at: one.at, ...(one.account ? { account: true as const } : {}) },
+        ]),
+      ),
     };
     const text = JSON.stringify(seen);
     if (text !== written) {
@@ -218,7 +240,7 @@ export function createMoves(
   const notices = new WeakMap<HostConnection, ReactElement>();
   // What was listed before the first move had none.
   for (const { plugin, key } of list()) {
-    moves.set(idOf(plugin, key), { seen: '', at: undefined, notice: undefined });
+    moves.set(idOf(plugin, key), { seen: '', at: undefined, account: false, notice: undefined });
   }
 
   /** `entry` with what this window has to tell of its moves: a window that first reads an answered move has nothing to tell of it, and one that knew the connection before has, whoever answered. */
@@ -242,12 +264,21 @@ export function createMoves(
         (kept = {
           seen: waiting || unheard ? (was?.seen ?? '') : latest,
           at: was?.at,
+          account: was?.account === true,
           notice: undefined,
         }),
       );
     }
 
-    const to = addressOf(entry.labels);
+    // An address is no name of an account, nor the other way round: what was known by the other word is not said.
+    const account = entry.reaches === 'account';
+    if (kept.account !== account) {
+      kept.account = account;
+      kept.at = undefined;
+      kept.notice = kept.notice === undefined ? undefined : { ...kept.notice, from: undefined };
+    }
+
+    const to = systemOf(entry);
     if (kept.seen === latest) {
       kept.notice = undefined;
       kept.at = to;
@@ -257,14 +288,26 @@ export function createMoves(
       kept.notice = {
         ...kept.notice,
         id: latest,
-        from: kept.notice === undefined ? (addressOf(before?.labels) ?? kept.at) : kept.notice.from,
+        from:
+          kept.notice === undefined
+            ? ((before === undefined
+                ? undefined
+                : systemOf({ ...before, reaches: entry.reaches })) ?? kept.at)
+            : kept.notice.from,
         to,
         cause,
+        ...(kept.notice !== undefined &&
+        kept.notice.id !== latest &&
+        (to === undefined || kept.notice.to === to || cause === 'replaced')
+          ? { again: true as const }
+          : {}),
       };
     }
 
     // A connection that waits says why in every list of it.
-    const said = waiting ? { ...entry, reason: MOVED, face: MOVED_FACE } : entry;
+    const said = waiting
+      ? { ...entry, reason: movedElsewhere(entry.reaches), face: MOVED_FACE }
+      : entry;
     return kept.notice === undefined ? said : { ...said, notice: kept.notice };
   };
 
@@ -302,7 +345,8 @@ export function createMoves(
     const notice = moves.get(idOf(plugin, key))?.notice;
     if (notice !== undefined && notice.id !== move) {
       // It moved again while the answer was on its way, and nobody has answered for that here.
-      return { status: 'failed', state: 'failed', reason: MOVED, moved: true };
+      const reaches = list().find((one) => one.plugin === plugin && one.key === key)?.reaches;
+      return { status: 'failed', state: 'failed', reason: movedElsewhere(reaches), moved: true };
     }
 
     dismiss(plugin, key);
@@ -321,7 +365,7 @@ export function createMoves(
     refusal: (entry) =>
       entry?.moved === undefined
         ? undefined
-        : { status: 'failed', state: 'failed', reason: MOVED, moved: true },
+        : { status: 'failed', state: 'failed', reason: movedElsewhere(entry.reaches), moved: true },
     page: (entries, known, route) => {
       const shown = shownConnectionOf(entries, route);
       const connection =

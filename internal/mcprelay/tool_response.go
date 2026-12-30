@@ -93,6 +93,7 @@ func toolResponse(ctx context.Context, tool ToolInfo, args []byte, result *mcp.C
 		return nil, cancelErr
 	}
 	var failure toolResultError
+	var moved movedQuestionError
 	var refusal consentError
 	switch {
 	case errors.As(err, new(stoppedWriteError)):
@@ -102,6 +103,8 @@ func toolResponse(ctx context.Context, tool ToolInfo, args []byte, result *mcp.C
 		return errorResult(apperror.ForResource(err, "").Detail), nil
 	case errors.As(err, &failure):
 		return result, nil
+	case errors.As(err, &moved):
+		return errorResult(moved.message()), nil
 	case errors.As(err, &refusal):
 		return errorResult(refusal.message()), nil
 	case errors.Is(err, errAuthority), errors.Is(err, errResultRetired):

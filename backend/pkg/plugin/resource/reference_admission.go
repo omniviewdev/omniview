@@ -84,7 +84,7 @@ func (c *controller) renewed(
 	if was.System.ID != "" && now.ID != "" && was.System.Scheme == now.Scheme && was.System.ID != now.ID {
 		c.noteReplaced(pluginID, route.Connection, resourcev2.NewError(scopeCodeResetRequired, ""))
 		if c.targetMoved(pluginID, route.Connection) {
-			return reference, connectionMoved()
+			return reference, systemWords{c}.moved(pluginID, route.Connection)
 		}
 		// One that is not started has no notice, so nobody could answer those words. Its next check finds the other system.
 		return reference, resourcev2.NewError(scopeCodeResetRequired, "The connection reaches another system.")
