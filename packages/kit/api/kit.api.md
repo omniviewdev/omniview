@@ -1358,6 +1358,17 @@ export type DividerProps = {
 } & DataAttributes;
 
 // @public
+export function DocumentLayout(input: DocumentLayoutProps): JSX.Element;
+
+// @public (undocumented)
+export type DocumentLayoutProps = {
+    readonly label: string;
+    readonly outline: MarkdownOutline;
+    readonly facts?: ((isRoomy: boolean) => ReactNode) | undefined;
+    readonly children: ReactNode;
+} & DataAttributes;
+
+// @public
 export function Donut(input: DonutProps): JSX.Element;
 
 // @public (undocumented)

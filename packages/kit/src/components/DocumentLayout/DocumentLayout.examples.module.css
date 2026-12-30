@@ -1,0 +1,10 @@
+@layer ov.components {
+  .pane {
+    flex: 1 1 100%;
+    min-inline-size: 0;
+    block-size: 560px;
+  }
+  .pane[data-height='low'] {
+    block-size: 320px;
+  }
+}
