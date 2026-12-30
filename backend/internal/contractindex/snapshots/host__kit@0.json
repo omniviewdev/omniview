@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 85,
+  "revision": 86,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:6b2a8a95de4a67a17c6b1ee181635005775ac425cc404c4fd5ad93dd1cf34feb",
+  "digest": "sha256:4dda0aab0ff2fd8b14164731ebd65ba893940ff41db9f40ed187a89ca092888c",
   "items": [
     {
       "key": "export:AccessChip",
@@ -2132,6 +2132,14 @@
     {
       "key": "export:ObjectTreeProps",
       "since": 0
+    },
+    {
+      "key": "export:Outline",
+      "since": 86
+    },
+    {
+      "key": "export:OutlineProps",
+      "since": 86
     },
     {
       "key": "export:PENDING_DELAY_MS",
@@ -12752,6 +12760,14 @@
     {
       "key": "member:ObjectTreeProps.value",
       "since": 0
+    },
+    {
+      "key": "member:OutlineProps.label",
+      "since": 86
+    },
+    {
+      "key": "member:OutlineProps.outline",
+      "since": 86
     },
     {
       "key": "member:PageHeaderCommand.busy",

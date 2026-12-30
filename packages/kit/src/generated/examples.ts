@@ -83,6 +83,7 @@ import * as noticeModule from '../components/Notice/Notice.examples';
 import * as numberInputModule from '../components/NumberInput/NumberInput.examples';
 import * as objectTreeModule from '../components/ObjectTree/ObjectTree.examples';
 import * as outcomeStripModule from '../components/OutcomeStrip/OutcomeStrip.examples';
+import * as outlineModule from '../components/Outline/Outline.examples';
 import * as pageHeaderModule from '../components/PageHeader/PageHeader.examples';
 import * as pagedPickerModule from '../components/PagedPicker/PagedPicker.examples';
 import * as paneStackModule from '../components/PaneStack/PaneStack.examples';
@@ -235,6 +236,7 @@ export const partExamples = {
   NumberInput: numberInputModule,
   ObjectTree: objectTreeModule,
   OutcomeStrip: outcomeStripModule,
+  Outline: outlineModule,
   PageHeader: pageHeaderModule,
   PagedPicker: pagedPickerModule,
   PaneStack: paneStackModule,

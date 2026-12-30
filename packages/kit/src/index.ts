@@ -79,6 +79,7 @@ export * from './components/NavList';
 export * from './components/Notice';
 export * from './components/NumberInput';
 export * from './components/ObjectTree';
+export * from './components/Outline';
 export * from './components/PageHeader';
 export * from './components/PagedPicker';
 export * from './components/PaneStack';
