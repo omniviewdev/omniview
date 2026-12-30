@@ -463,7 +463,7 @@ it('keeps selected bulk controls, a firing alert fix and Retry warm during visib
   const keymap = await memoryBindings();
   provideKeymapBindings(window, keymap.bindings);
   const workspace = await openWindow();
-  const calls = workspace.traffic();
+  const started = workspace.traffic();
   const keymapReads = keymap.host.reads();
   fireEvent.click(workspace.selectAll);
   expect(workspace.selectAll).toBeChecked();
@@ -474,7 +474,11 @@ it('keeps selected bulk controls, a firing alert fix and Retry warm during visib
   expect(workspace.recordOf).toHaveBeenCalledTimes(2);
 
   workspace.report(0);
+  expect(workspace.traffic()).toEqual(started);
+  // The panel asks the host for the shells as it opens, once, and that is all that it asks.
   fireEvent.click(panelSwitch());
+  const calls = workspace.traffic();
+  expect(calls).toEqual({ ...started, byID: started.byID + 1 });
   // A tool's body is lazy: opened inside `act`, it is there when `act` returns. Outside, React holds the reveal for 300 ms and a query of the whole window is asked again and again meanwhile.
   await act(async () => {
     fireEvent.click(screen.getByRole('tab', { name: /^Problems/ }));

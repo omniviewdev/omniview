@@ -3,4 +3,9 @@
   .narrow {
     inline-size: min(520px, 100%);
   }
+
+  /* A view is given its height by the page it sits in. */
+  .page {
+    block-size: 160px;
+  }
 }

@@ -751,6 +751,33 @@ describe('the `+` of the real header', () => {
       document.querySelector('[data-shell-part="sessionAddChoice"]')?.getAttribute('aria-haspopup'),
     ).toBe('menu');
   });
+
+  it('asks the tool for its choice while the panel is open, and never while it is closed', () => {
+    const stop = vi.fn();
+    const subscribe = vi.fn(() => stop);
+    const none: readonly never[] = [];
+    const panel = staticPanel({
+      tools: [{ id: 'terminal', label: 'Terminal', icon: 'terminal', order: 10 }],
+      open: false,
+      start: {
+        terminal: {
+          label: 'New terminal',
+          open: () => ({ title: 'zsh', state: 'running' }),
+          menu: { label: 'Choose a shell', subscribe, getSnapshot: () => none },
+        },
+      },
+    });
+    render(<StaticShell registration={registration} panel={panel} />);
+    expect(subscribe).not.toHaveBeenCalled();
+    act(() => {
+      panel.store.show();
+    });
+    expect(subscribe).toHaveBeenCalledOnce();
+    act(() => {
+      panel.store.hide();
+    });
+    expect(stop).toHaveBeenCalledOnce();
+  });
 });
 
 describe('the mark a tool puts on a session tab (a bell rang in a terminal that is not shown, #697 step 3)', () => {

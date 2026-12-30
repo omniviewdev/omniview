@@ -161,7 +161,7 @@ func (c *controller) admitBoundOperationCatalog(ctx context.Context, pluginID st
 		return ctx, resourcev2.ResourceType{}, resourcev2.NewError("INVALID_REQUEST", "Request provider is not bound to this route.")
 	}
 	if authorities.byType[descriptor.Type].Authority != authority {
-		return ctx, resourcev2.ResourceType{}, resourcev2.NewError("RESET_REQUIRED", "Request authority is not current for this route.")
+		return ctx, resourcev2.ResourceType{}, errRouteChanged
 	}
 	if stamp != nil {
 		*stamp = admission.actionStamp(authorities.stamp, authorities.binding, authorities.authorityChanges)
@@ -768,11 +768,18 @@ func (c *controller) dispatchOnceMore(ctx, unread context.Context, pass writegat
 		return record, err
 	}
 	// What ends the write (ctx) does not end the look, and an end that has a yes lets nothing more start.
-	if ctx.Err() != nil || c.Runs().Refuses(source.plugin, request.Route.Connection) != nil {
-		return record, err
+	ended := func() bool {
+		return ctx.Err() != nil || actions.Stopped(ctx) || c.Runs().Refuses(source.plugin, request.Route.Connection) != nil
 	}
-	if pass, err = c.mayWrite(ctx, source.plugin, request.Route.Connection); err != nil {
-		return resourcev2.Record{}, actions.MarkRefused(err)
+	if ended() {
+		return record, actions.UnsentIfStopped(ctx, err)
+	}
+	pass, refused := c.mayWrite(ctx, source.plugin, request.Route.Connection)
+	switch {
+	case refused != nil:
+		return resourcev2.Record{}, actions.MarkRefused(refused)
+	case ended(): // The gate can wait too.
+		return record, actions.UnsentIfStopped(ctx, err)
 	}
 	return c.dispatchMutation(resourcev2.WithCatalogRevision(ctx, now.stamp.Revision), pass, source, mutator, request, now.descriptor)
 }

@@ -116,11 +116,15 @@ func (h actionHost) ConnectionMoved(pluginID, connectionID string) error {
 }
 
 func (h actionHost) Acquire(ctx context.Context, plugin string, route sdkresource.AccessRoute) (actions.Source, func(), error) {
+	own := route
+	if actions.OnBorrowedRoute(ctx) {
+		own.Connection = "" // What becomes of a connection of the plugin's own with the same id is nothing to the run: its loan is checked against the owner's.
+	}
 	// Its plugin would say only that the connection is not started.
-	if err := h.ConnectionMoved(plugin, route.Connection); err != nil {
+	if err := h.ConnectionMoved(plugin, own.Connection); err != nil {
 		return actions.Source{}, nil, err
 	}
-	provider, generation, sessionCtx, cleanup, err := h.ctrl.operationGeneration(ctx, plugin, route)
+	provider, generation, sessionCtx, cleanup, err := h.ctrl.operationGeneration(ctx, plugin, own)
 	if err != nil {
 		return actions.Source{}, nil, err
 	}

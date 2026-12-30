@@ -17,7 +17,8 @@
     min-inline-size: 0;
     padding-block-end: var(--ov-spacing-24);
     padding-inline-end: var(--ov-spacing-8);
-    overflow-y: auto;
+    /* The lane of the scrollbar is there before it is needed, so that a text that grows keeps its width. Not `scrollbar-gutter`: WebKit keeps no room by it on a Mac whose scrollbars are drawn over the page. */
+    overflow-y: scroll;
   }
   .text > .facts {
     padding-block-end: var(--ov-spacing-16);
@@ -39,7 +40,7 @@
   }
 
   /* What a person opens takes room from the outline, down to a few of its rows, and scrolls after that. */
-  .side > .facts {
+  .side > .beside {
     flex: 0 1 auto;
     min-block-size: 0;
     overflow-y: auto;

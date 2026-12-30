@@ -7,11 +7,14 @@ import { pathToFileURL } from 'node:url';
 
 const USAGE = 'Usage: node scripts/ci/action-budgets.mjs BASELINE CANDIDATE REQUIRED_BENCHMARKS';
 const MCP_PROJECTION = 'github.com/omniviewdev/omniview/internal/mcprelay BenchmarkMCPProjection';
-// A row fails when its median is more than 10% above the baseline's AND its samples differ from the baseline's at the level
-// benchstat calls significant (its Mann-Whitney U test at alpha 0.05): five samples on a shared runner can move a median
-// by much more than 10% with nothing changed. Logs rows allow no regression at all, not +10%: logs v2 is deleted only
-// when signals is no slower on any of them (docs/signals/budgets.md), so a logs row that is significantly slower fails
-// however small the difference. A row the baseline does not have yet (main as it was a day before) is new and not compared.
+// A row fails when its median is more than 10% above the baseline's AND every one of its samples is slower than every
+// sample of the baseline: five samples on a shared runner can move a median by much more than 10% with nothing changed,
+// and among some ninety rows overlapping samples reach benchstat's p < 0.05 (its Mann-Whitney U test) by chance on many
+// nights: p = 0.016 or 0.032, where samples that do not overlap give p = 0.008. Such a row passes with a warning on the
+// run, because the next night's baseline holds the change and no later run compares it. Logs rows allow no regression at
+// all, not +10%: logs v2 is deleted only when signals is no slower on any of them (docs/signals/budgets.md), so a logs row
+// that is slower at p < 0.05 fails however small the difference. A row the baseline does not have yet (main as it was a
+// day before) is new and not compared.
 const LOGS_PACKAGES = [
   'github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2',
   'github.com/omniviewdev/plugin-sdk/pkg/v2/logs',
@@ -186,14 +189,22 @@ function readMedians(file, required, mayLack = false) {
 function relativeFailure(key, baseline, candidate, baselineSamples, candidateSamples) {
   const before = baseline.numerator * candidate.denominator;
   const after = candidate.numerator * baseline.denominator;
-  if (after * 10n <= before * 11n || mannWhitneyP(baselineSamples, candidateSamples) >= ALPHA)
-    return;
+  if (after * 10n <= before * 11n) return;
+  const p = mannWhitneyP(baselineSamples, candidateSamples);
+  if (p >= ALPHA) return;
 
   const scaled = (after - before) * 10_000n;
   const hundredths = scaled / before;
   const tail = scaled % before === 0n ? '' : '…';
   const increase = `${hundredths / 100n}.${String(hundredths % 100n).padStart(2, '0')}${tail}`;
-  return `${key}: median ns/op ${baseline.text} -> ${candidate.text} (+${increase}%; limit +10%)`;
+  const row = `${key}: median ns/op ${baseline.text} -> ${candidate.text} (+${increase}%; limit +10%)`;
+  if (Math.min(...candidateSamples) > Math.max(...baselineSamples)) return row;
+  // A logs row is failed by its own rule, so it is not warned as passed. GitHub reads %25 in a workflow command as %.
+  if (!isLogsRow(key)) {
+    console.log(
+      `::warning title=Action benchmark budget::${row.replaceAll('%', '%25')}, p=${p.toFixed(3)}: the samples overlap, not failed`,
+    );
+  }
 }
 
 const isLogsRow = (key) =>

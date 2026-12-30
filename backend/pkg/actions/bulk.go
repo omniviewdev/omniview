@@ -512,6 +512,16 @@ func (p *bulkChildProof) consume(executionCtx, admissionCtx context.Context, inp
 	return nil
 }
 
+type batchOverKey struct{}
+
+// batchOver ends when what the members of a batch have begun is to be stopped, with the batch itself at the latest.
+func batchOver(ctx context.Context) context.Context {
+	if over, ok := ctx.Value(batchOverKey{}).(context.Context); ok {
+		return over
+	}
+	return ctx
+}
+
 func (p *bulkChildProof) dispatched() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -521,21 +531,28 @@ func (p *bulkChildProof) dispatched() bool {
 //nolint:gocognit // One loop, as the members end the batch and each other.
 func (h *Hub) runBulkChildren(ctx context.Context, pluginID string, requests []resourcev2.ActionRequest, pin bulkPin, approval *batchApproval, parent Recording, children []Recording, title string) {
 	defer approval.end()
+	batch := approval.batch
+	over, stopFollowing := context.WithCancel(ctx)
+	defer stopFollowing()
+	ctx = context.WithValue(ctx, batchOverKey{}, over)
+	batch.stopGently(stopFollowing)
 	var tally batchTally
 	reasons := batchReasons{total: len(requests), names: nil, order: nil}
 	stop := false
 	for i, request := range requests {
 		child := children[i]
-		if stop || ctx.Err() != nil || h.consentLifetime.Err() != nil {
+		if stop || batch.stopped.Load() || ctx.Err() != nil || h.consentLifetime.Err() != nil {
 			markBatchSkipped(child)
 			tally.skipped++
 			continue
 		}
+		batch.last.Store(i == len(requests)-1)
 		snapshot, sent := h.runBulkChild(ctx, pluginID, request, nil, child, pin, approval)
 		stop = countMember(&tally, &reasons, child, request.Reference.Address.ID, snapshot, sent)
 	}
 	tally.reason = reasons.String()
-	tally.stopped = ctx.Err() != nil || h.consentLifetime.Err() != nil
+	tally.own = tally.own || batch.stopped.Load()
+	tally.stopped = batch.stopped.Load() || ctx.Err() != nil || h.consentLifetime.Err() != nil
 	tally.finish(parent, title)
 }
 
@@ -553,6 +570,11 @@ func countMember(tally *batchTally, reasons *batchReasons, child Recording, name
 	if !sent && deniedBeforeDispatch(code) {
 		outcome = sdkaction.OutcomeDenied
 	}
+	if !sent && refusedForEnd(snapshot) {
+		tally.skipped++
+		tally.own = true
+		return true
+	}
 	if !sent && outcome == sdkaction.OutcomeCancelled {
 		tally.skipped++
 	} else {
@@ -569,6 +591,11 @@ func countMember(tally *batchTally, reasons *batchReasons, child Recording, name
 	// after dispatch does not roll back any effects. Skip the rest.
 	// A member that was ended from outside did not stop the batch, whose own stop ends ctx.
 	return outcome == sdkaction.OutcomeUnknown || code == actionResetRequired || sent && code == actionCancelledCode
+}
+
+// refusedForEnd says that a member was not sent as an end was allowed, which had asked about the batch: that is no failure of it.
+func refusedForEnd(snapshot ActionSnapshot) bool {
+	return snapshot.Event.Error != nil && snapshot.Event.Error.Code == apperror.CodeEnding
 }
 
 // revision, where set, is the one that the write is held to.
@@ -658,13 +685,17 @@ func (h *Hub) observeBulkStream(pluginID string, action preparedAction, recordin
 			return finishBulkChildPredispatch(ctx, recording, err), false, err
 		}
 	}
-	stopCancel := context.AfterFunc(ctx, func() {
+	// It has begun: a stop reaches it now, and before it would have cut the write that begins it.
+	stopCancel := context.AfterFunc(batchOver(ctx), func() {
 		if cancelErr := h.runs.requestCancellation(id); cancelErr != nil {
 			actionDiagnosticFromContext(ctx).record(ctx, "cancel", resourceOutcomeError, cancelErr)
 		}
 	})
 	defer stopCancel()
 	leaves := action.Request.ExpectedDescriptor.Cancellation == sdkaction.CancellationDetach
+	if counted := countedBatchIn(ctx); leaves && counted != nil && counted.last.Load() {
+		counted.answered() // What has begun goes on without the app, and nothing is left to send.
+	}
 	if h.awaitMember(id, batch.held, settled, leaves) {
 		request, _ := invocation.FromContext(ctx)
 		h.registerTrackedStreamStop(ctx, request, recording, id, leaves)
@@ -716,8 +747,7 @@ func (h *Hub) observeBulkUnary(pluginID string, action preparedAction, recording
 	}
 
 	if action.Request.ExpectedDescriptor.Cancellation == sdkaction.CancellationStop {
-		stop := context.AfterFunc(action.Context, bulkUnaryInterrupt(executionCtx, action, request, proof, cancel))
-		defer stop()
+		defer bulkUnaryInterrupt(executionCtx, action, request, proof, cancel)()
 	}
 
 	// Native cancellation requests a stop without cancelling observation.
@@ -736,15 +766,15 @@ func (h *Hub) observeBulkUnary(pluginID string, action preparedAction, recording
 	}
 }
 
-func bulkUnaryInterrupt(ctx context.Context, action preparedAction, request invocation.Request, proof *bulkChildProof, cancel context.CancelFunc) func() {
+func bulkUnaryInterrupt(ctx context.Context, action preparedAction, request invocation.Request, proof *bulkChildProof, cancel context.CancelFunc) func() bool {
 	canceller, ok := action.source.Provider.(resourcev2.ActionCanceller)
 	if !ok || action.Request.OperationID == "" {
 		// Legacy providers can only be interrupted through the call context.
-		// Cancellation of a sent call is observation loss, not a stop acknowledgment.
-		return cancel
+		// Cancellation of a sent call is observation loss, not a stop acknowledgment: it is for a call that did not answer in time.
+		return context.AfterFunc(action.Context, cancel)
 	}
 	stopNative := requestNativeCancellation(ctx, action.source.Lifetime, canceller, action.Request.OperationID, request.ID())
-	return func() {
+	return context.AfterFunc(batchOver(action.Context), func() {
 		if !proof.dispatched() {
 			cancel()
 			return
@@ -752,7 +782,7 @@ func bulkUnaryInterrupt(ctx context.Context, action preparedAction, request invo
 		if stopErr := stopNative(); stopErr != nil {
 			actionDiagnosticFromContext(ctx).record(ctx, "cancel", resourceOutcomeError, stopErr)
 		}
-	}
+	})
 }
 
 func finishBulkChildPredispatch(ctx context.Context, recording Recording, err error) ActionSnapshot {
@@ -763,7 +793,7 @@ func finishBulkChildPredispatch(ctx context.Context, recording Recording, err er
 }
 
 func recordBulkPredispatchSnapshot(recording Recording, snapshot ActionSnapshot) {
-	if snapshot.Event.Type == sdkaction.EventCancelled {
+	if snapshot.Event.Type == sdkaction.EventCancelled || refusedForEnd(snapshot) {
 		markBatchSkipped(recording)
 	} else {
 		recordPredispatchSnapshot(recording, snapshot)
@@ -782,7 +812,7 @@ type batchTally struct {
 	skipped   int
 	goesOn    int // Without the batch.
 	stopped   bool
-	// own says that the person stopped the run by the run's own Cancel, which the record does not say (`stoppedByPerson`).
+	// own says that the person stopped the run by the run's own Cancel or by an end, which the record does not say (`stoppedByPerson`).
 	own bool
 	// ofFixes is a fix of several findings, whose record says fixed, refused, left out and not tried: left is how many the
 	// question left out, and said what is said of them. It does not end green while one is not fixed.
@@ -891,14 +921,20 @@ func markBatchSkipped(child Recording) {
 }
 
 func finishBatchRefusal(ctx context.Context, parent Recording, children []Recording, err error) {
+	if endRefused(err) {
+		err = context.Canceled // The person who allowed the end is not told that the batch failed.
+	}
 	// The refusal belongs to the aggregate gate. No child reached its own gate.
 	for _, child := range children {
 		markBatchSkipped(child)
 	}
 	tally := batchTally{succeeded: 0, failed: 0, denied: 0, cancelled: 0, unknown: 0, skipped: len(children), goesOn: 0, stopped: false, own: false, reason: ""}
-	presentation := tally.presentation(parent.Current().Presentation.Title)
 	request, _ := invocation.FromContext(ctx)
 	snapshot := predispatchSnapshot(err, request.ID())
+	if problem := snapshot.Event.Error; problem != nil && snapshot.Event.Type == sdkaction.EventError {
+		tally.reason = problem.Detail
+	}
+	presentation := tally.presentation(parent.Current().Presentation.Title)
 	snapshot.Event.Activity = &presentation
 	recordPredispatchSnapshot(parent, snapshot)
 }

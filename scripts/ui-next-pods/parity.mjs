@@ -71,6 +71,7 @@ import {
   AVAILABLE_JSONPATH,
   compareAvailability,
   compareFacts,
+  recordRequests,
   refusedRequests,
 } from './unavailable.mjs';
 
@@ -207,7 +208,7 @@ export async function openWindow(browser, baseURL, options = {}) {
 }
 
 // From the empty window to the page of a connection, as a person goes: the plugin's row in the list of plugins that can be opened, and, when that opened the plugin's landing (plugin #289: a page of the plugin that belongs to no connection, so it has no scope lane: a table
-// of its connections beside the plugin's own sidebar, the navigator of its connections (plugin #292), landing.mjs), the connection of the context kubectl calls current, pressed there, in the table (the navigator lists the connection too, as a leaf, and a leaf is no button): the host starts it and turns the tab into its Overview, where the tree of the resources is. It is the same in every mode of the check: a plugin installed
+// of its connections beside the plugin's own sidebar, the navigator of its connections (plugin #292), landing.mjs), the connection of the context kubectl calls current, pressed there, in the table (the navigator lists the connection too, as a leaf, and a leaf is no button): the host starts it and opens its Overview in a new tab, the landing's staying as it is (#2699: a tab never changes its connection), where the tree of the resources is. It is the same in every mode of the check: a plugin installed
 // without its bundle is in the list too ("Did not load") and its row opens the page that names the failure, which is not the landing and is left as it is, and a host without the plugin has no row, so the window stays at its own list of plugins (the
 // page the check reads and finds wanting). Returns whether there was a row to press.
 export async function openConnection(page, kubeconfig) {
@@ -299,7 +300,7 @@ export async function readLandingDom(page) {
   }, LANDING_TABLE);
 }
 
-// A press on the connection's name in the landing's table: the name is a link whose plain press opens the connection (`connections.open` of the host, which starts the connection first when it is not connected and then turns the tab into its Overview). The press is scoped to the table: the landing's navigator lists the connection too, as a leaf, which a text of the name finds as well. A table that does not list the connection fails the check here, naming what it lists (landing.mjs, the `listed` rule): ParityError('LANDING_MISMATCH').
+// A press on the connection's name in the landing's table: the name is a link whose plain press opens the connection (`connections.open` of the host, which starts the connection first when it is not connected and then opens its Overview in a new tab). The press is scoped to the table: the landing's navigator lists the connection too, as a leaf, which a text of the name finds as well. A table that does not list the connection fails the check here, naming what it lists (landing.mjs, the `listed` rule): ParityError('LANDING_MISMATCH').
 export async function openFromLanding(page, context, timeoutMs = 20_000) {
   const link = landingTable(page).getByRole('link', { name: context, exact: true });
   try {
@@ -314,11 +315,14 @@ export async function openFromLanding(page, context, timeoutMs = 20_000) {
   }
 }
 
-// The landing, read again once the connection has been opened from it, which is the one assertion about it (landing.mjs): a person goes back to it with the tab's Back. The host started the connection, so the row of the context
+// The landing, read again once the connection has been opened from it, which is the one assertion about it (landing.mjs): a person goes back to it by its tab. The host started the connection, so the row of the context
 // kubectl calls current says Connected, and its Kubernetes column the version `kubectl version` reports for the server. The version comes through the plugin's facts, which can be a moment behind the state, so the page is read until it agrees or `timeoutMs`
 // has passed. Throws ParityError('LANDING_MISMATCH') with the last problems; returns the row.
 async function readOpenedLanding(page, { context, version, timeoutMs }) {
-  await page.getByRole('button', { name: 'Back', exact: true }).click({ timeout: timeoutMs });
+  await page
+    .getByRole('tablist', { name: 'Open tabs' })
+    .getByRole('tab', { name: LANDING_TAB, exact: true })
+    .click({ timeout: timeoutMs });
   const deadline = Date.now() + timeoutMs;
   let read;
   let problems;
@@ -679,11 +683,11 @@ export async function checkProblems({
   }
 }
 
-// The Overview a press on the connection in the plugin's landing opens says what kubectl says (overview.mjs): the window opened as the native app opens it, the plugin pressed and then its connection, one tab, the Overview, one heading that is
+// The Overview a press on the connection in the plugin's landing opens says what kubectl says (overview.mjs): the window opened as the native app opens it, the plugin pressed and then its connection, the Overview in a tab of its own beside the landing's, one heading that is
 // the connection's NAME (never its ID), the sidebar's Overview entry current, the Workloads table's Totals and
 // Failing counts and the Cluster rows equal to kubectl's (Needs attention is what the checks find, some of it only after minutes: `checkProblems`), and no fake zero while it loads: the page is sampled from the press until it has settled, and every frame is held to the rules of a page that has not finished
 // (a row that says Loading shows no None failing, a Cluster row that says Loading shows no number). kubectl is read before and after every reading of the
-// page, and a reading whose cluster moved is read again (the fixture's crash-looping Pod flips between words). Once the Overview agrees, the landing is read again after Back, which is the one assertion about it (landing.mjs): the connection of the current context is listed,
+// page, and a reading whose cluster moved is read again (the fixture's crash-looping Pod flips between words). Once the Overview agrees, the landing is read again from its tab, which is the one assertion about it (landing.mjs): the connection of the current context is listed,
 // Connected, with the version `kubectl version` reports for the server.
 // Throws ParityError('FIXTURE_MISSING') when the cluster is empty of the fixture (an Overview of an empty cluster agrees with kubectl too: the check must stop there), ParityError('OVERVIEW_MISMATCH') when the settled page does not
 // agree before the deadline (the page of a host without the plugin, and of a plugin without its bundle, are none of them an Overview), ParityError('OVERVIEW_LOADING') when a frame broke a rule of a page that is loading, and ParityError('LANDING_MISMATCH')
@@ -1335,16 +1339,16 @@ export async function listLogSessions(page, connectionID) {
   return sessions ?? [];
 }
 
-// The ID of the connection the check opens, the one the host's list of connections gives the current context (the log sessions are asked for by it).
-async function connectionIdOf(baseURL, kubeconfig) {
-  const { id } = await expectedLane({ baseURL, kubeconfig });
+// The connection the check opens: the ID the host's list of connections gives the current context (the log sessions are asked for by it) and the name a person reads, which is the context's (a session tab says it).
+async function connectionOf(baseURL, kubeconfig) {
+  const { id, context } = await expectedLane({ baseURL, kubeconfig });
   if (id === undefined) {
     throw new Error(
       'the host lists no connection for the current context, so its log sessions cannot be asked for',
     );
   }
 
-  return id;
+  return { id, context };
 }
 
 // The Logs tool on screen: the accessible names of its session tabs, and the rows of the session shown, as printed (the clock cell and the line cell; a marker where lines were dropped has no line cell).
@@ -1365,6 +1369,12 @@ async function readLogs(page) {
   });
 }
 
+// The Logs command of the Pod page on screen, in its header. The closed panel has a button of that name too (#2710: its tools), which opens the empty Logs tool, so the name alone does not say which is pressed.
+const podLogs = (page) =>
+  page
+    .locator('[data-page-slot]:visible [data-detail-part=header]')
+    .getByRole('button', { name: 'Logs', exact: true });
+
 // Closes the first Logs session tab, as a person does: its close control, shown on hover. A page with no session tab has nothing to close. The host closes the session's stream when the tab closes, over a call that
 // needs a moment to leave the page before the page itself may be closed.
 async function closeLogsTab(page) {
@@ -1382,7 +1392,7 @@ async function closeLogsTab(page) {
 }
 
 // The Logs of a Pod, opened the way a person opens them: the Pod's page (the click on its name in the Pods list), then the header's Logs command. A Pod of the Job `nightly-report` is Completed and wrote its lines
-// already, so the session in the host's Logs tool reads the whole log and every source of it ends (LOGS-MS: the session itself stays open, named for the Pod, and the strip says so): its rows must be the lines `kubectl logs --timestamps` prints (the page is given the UTC time zone, so the clocks compare as text),
+// already, so the session in the host's Logs tool reads the whole log and every source of it ends (LOGS-MS: the session itself stays open, named for the Pod and its connection, and the strip says so): its rows must be the lines `kubectl logs --timestamps` prints (the page is given the UTC time zone, so the clocks compare as text),
 // and the host holds one more log session while the tab is open and the same number as before once the tab is closed. This is the first real log stream of the new stack (docs/ui-next/status/P1b-3b.md).
 // Throws ParityError('FIXTURE_MISSING') when the Job has no Pod, ParityError('LOGS_MISMATCH') when the session does not agree before the deadline or the host's sessions do not follow the tab.
 export async function checkLogs({ browser, baseURL, kubeconfig, timeoutMs = 30_000 }) {
@@ -1414,21 +1424,18 @@ export async function checkLogs({ browser, baseURL, kubeconfig, timeoutMs = 30_0
   const expected = expectedLogs(
     await kubectl(kubeconfig, ['logs', '-n', pod.namespace, pod.name, '--timestamps']),
   );
-  const connectionID = await connectionIdOf(baseURL, kubeconfig);
+  const connection = await connectionOf(baseURL, kubeconfig);
   const page = await openPods(browser, baseURL, kubeconfig, { timezoneId: 'UTC' });
-  const count = async () => (await listLogSessions(page, connectionID)).length;
+  const count = async () => (await listLogSessions(page, connection.id)).length;
   try {
     const before = await count();
     const link = page.locator(linkTo(detailHref(pod))).first();
     await link.waitFor({ timeout: timeoutMs });
     await link.click();
-    // Playwright waits for the command to be enabled: the page enables it once the record of the Pod shows a container that ran.
-    await page
-      .getByRole('button', { name: 'Logs', exact: true })
-      .first()
-      .click({ timeout: timeoutMs });
+    // Playwright waits for the command to be there and enabled: the page enables it once the record of the Pod shows a container that ran.
+    await podLogs(page).click({ timeout: timeoutMs });
     const deadline = Date.now() + timeoutMs;
-    // What a reading says is wrong with the session: it is the only one, named for the Pod (LOGS-MS: the session of a Completed Pod stays open, so the name carries no state, logs.mjs `compareEnded`), its rows are kubectl's
+    // What a reading says is wrong with the session: it is the only one, named for the Pod and its connection (LOGS-MS: the session of a Completed Pod stays open, so the name carries no state, logs.mjs `compareEnded`), its rows are kubectl's
     // lines, and every source of it has ENDED (the log of a Completed Pod is read to its end).
     const problemsOf = (reading) => {
       if (reading.tabs.length !== 1) {
@@ -1438,7 +1445,7 @@ export async function checkLogs({ browser, baseURL, kubeconfig, timeoutMs = 30_0
       }
 
       const found = [
-        ...compareTabName(reading.tabs[0], pod.name, 'running'),
+        ...compareTabName(reading.tabs[0], pod.name, connection.context, 'running'),
         ...compareLogs(reading.rows, expected),
       ];
       return found.length === 0 ? compareEnded(reading.status) : found;
@@ -1481,7 +1488,13 @@ export async function checkLogs({ browser, baseURL, kubeconfig, timeoutMs = 30_0
       );
     }
 
-    return { read, expected, pod, sessions: { before, open, closed } };
+    return {
+      read,
+      expected,
+      pod,
+      connection: connection.context,
+      sessions: { before, open, closed },
+    };
   } finally {
     // A check that failed leaves no session running in the host: the tab is closed whatever happened (a page that closes by itself leaves the host's session open until the window retires).
     await closeLogsTab(page).catch(() => undefined);
@@ -1490,7 +1503,7 @@ export async function checkLogs({ browser, baseURL, kubeconfig, timeoutMs = 30_0
 }
 
 // The Logs command of a RUNNING Pod pressed twice (P1b-3d, A22: a session is its plugin and its target). The Pod is made for the check (`LOGS_RUNNING`: a busybox that writes a line a second and never ends); its page is
-// opened from the list as a person opens it and the header's Logs command is pressed twice. The first press opens the session and the second shows it: the Logs tool holds ONE tab, named for the Pod, and the SDK one
+// opened from the list as a person opens it and the header's Logs command is pressed twice. The first press opens the session and the second shows it: the Logs tool holds ONE tab, named for the Pod and its connection, and the SDK one
 // session more, not two; closing the tab closes the host's session. The first proof of a re-activation against a real cluster. The Pod is the check's own: a Pod of its name that is already there is neither used nor deleted,
 // and one the check makes is deleted whatever happens, its creation included (logs.mjs, `withOwnedPod`).
 // Throws ParityError('LOGS_MISMATCH') when the readings differ from what `compareRepress` (logs.mjs) says they must be.
@@ -1557,17 +1570,16 @@ async function pressTwice({ browser, baseURL, kubeconfig, timeoutMs = 60_000 }) 
   );
   let page;
   try {
-    const connectionID = await connectionIdOf(baseURL, kubeconfig);
+    const connection = await connectionOf(baseURL, kubeconfig);
     page = await openPods(browser, baseURL, kubeconfig, { timezoneId: 'UTC' });
-    const count = async () => (await listLogSessions(page, connectionID)).length;
+    const count = async () => (await listLogSessions(page, connection.id)).length;
     const before = await count();
     const link = page.locator(linkTo(detailHref(pod))).first();
     await link.waitFor({ timeout: timeoutMs });
     await link.click();
-    const press = () =>
-      page.getByRole('button', { name: 'Logs', exact: true }).first().click({ timeout: timeoutMs });
+    const press = () => podLogs(page).click({ timeout: timeoutMs });
     await press();
-    // The session is streaming once its tab is there and holds a line: its name is then the Pod's alone (a session that is starting has its state in its name).
+    // The session is streaming once its tab is there and holds a line: its name is then the Pod's and its connection's (a session that is starting has its state in its name).
     const deadline = Date.now() + timeoutMs;
     let reading = await readLogs(page);
     while ((reading.tabs.length === 0 || reading.rows.length === 0) && Date.now() < deadline) {
@@ -1575,7 +1587,7 @@ async function pressTwice({ browser, baseURL, kubeconfig, timeoutMs = 60_000 }) 
       reading = await readLogs(page);
     }
 
-    const first = { tabs: reading.tabs, sessions: await count() };
+    const first = { tabs: reading.tabs, rows: reading.rows.length, sessions: await count() };
     await press();
     // A session the second press wrongly opened shows within a moment: the page is read after one, and the host is asked after the page.
     await page.waitForTimeout(1_500);
@@ -1589,7 +1601,7 @@ async function pressTwice({ browser, baseURL, kubeconfig, timeoutMs = 60_000 }) 
     }
 
     const found = { before, first, second, closed: { sessions: closed } };
-    const problems = compareRepress(found, pod.name);
+    const problems = compareRepress(found, pod.name, connection.context);
     if (problems.length > 0) {
       throw new ParityError(
         'LOGS_MISMATCH',
@@ -1681,13 +1693,15 @@ async function readRate({ browser, baseURL, kubeconfig, timeoutMs = 90_000 }) {
     const link = page.locator(linkTo(detailHref(pod))).first();
     await link.waitFor({ timeout: timeoutMs });
     await link.click();
-    const logs = page.getByRole('button', { name: 'Logs', exact: true }).first();
+    const logs = podLogs(page);
     await logs.waitFor({ timeout: timeoutMs });
     await page.evaluate(() => {
       window.__strip = [];
+      // The numbers of the session on screen stand in the window's status bar (#2710), one element each: the state, the lines, the rate, what was dropped.
       const read = () =>
-        document.querySelector('[role=group][aria-label="Session status"] > span[aria-live]')
-          ?.textContent ?? '';
+        [...document.querySelectorAll('[data-ov-part=log-numbers] > span')]
+          .map((part) => part.textContent)
+          .join(' · ');
       document.addEventListener(
         'click',
         () => {
@@ -1919,36 +1933,6 @@ export async function readConnectionMetadata(
   return response.json();
 }
 
-// The requests a page makes that the host refuses (status 400 or more), each with what was asked and what the host answered, in the way the seam check records them (ui-next/plugins/e2e/seam.check.mjs, `watchRequests`). It is attached to
-// the page before the plugin's page is opened, so the first request of the first load is seen. The bodies are read in the background: `settled()` waits for them, and a check calls it before it closes the page.
-function recordRequests(page) {
-  const failures = [];
-  const bodies = [];
-  page.on('response', (response) => {
-    if (response.status() < 400) {
-      return;
-    }
-    const request = response.request();
-    const failure = {
-      status: response.status(),
-      method: request.method(),
-      path: new URL(response.url()).pathname,
-      asked: String(request.postData() ?? '').slice(0, 400),
-      answered: '',
-    };
-    failures.push(failure);
-    bodies.push(
-      response.text().then(
-        (body) => {
-          failure.answered = body.slice(0, 400);
-        },
-        () => undefined,
-      ),
-    );
-  });
-  return { failures, settled: () => Promise.all(bodies.splice(0)) };
-}
-
 // The cluster's own account of the API group that cannot answer: what `kubectl get apiservice` prints of its Available condition (unavailable.mjs), or `undefined` when the cluster has no such APIService.
 async function readAvailability(kubeconfig) {
   try {
@@ -2010,7 +1994,7 @@ export async function checkUnavailableGroup({
       agreed = await agreeWithKubectl(page, kubeconfig, timeoutMs);
     } catch (error) {
       await requests.settled();
-      const refused = refusedRequests(requests.failures);
+      const refused = refusedRequests(requests.failures, requests.closed);
       if (!(error instanceof ParityError) || refused.length === 0) {
         throw error;
       }
@@ -2021,7 +2005,7 @@ export async function checkUnavailableGroup({
       );
     }
     await requests.settled();
-    const refused = refusedRequests(requests.failures);
+    const refused = refusedRequests(requests.failures, requests.closed);
     if (refused.length > 0) {
       throw new ParityError(
         'REQUEST_REFUSED',

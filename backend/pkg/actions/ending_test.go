@@ -12,6 +12,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
@@ -330,16 +331,55 @@ func TestTheEndOfTheContextEndsTheQuestionAndTheWait(t *testing.T) {
 
 func TestARunOnALentConnectionCountsForBothPlugins(t *testing.T) {
 	run := &stoppableRun{plugin: "borrower", owner: "lender", connection: "c", label: "Upgrade", stopOpening: func() {}}
-	for _, scope := range []EndScope{{}, {"borrower", "", false}, {"borrower", "c", false}, {"lender", "", false}, {"lender", "c", false}} {
+	for _, scope := range []EndScope{{}, {"borrower", "", false}, {"lender", "", false}, {"lender", "c", false}} {
 		require.True(t, scope.cuts(run), "%+v", scope)
 	}
-	for _, scope := range []EndScope{{"lender", "another", false}, {"another", "c", false}} {
+	for _, scope := range []EndScope{{"borrower", "c", false}, {"lender", "another", false}, {"another", "c", false}} {
 		require.False(t, scope.cuts(run), "%+v", scope)
 	}
 	r := newRuns(nil)
 	r.holdScope(EndScope{"lender", "c", false})
 	require.Error(t, r.refuses("borrower", "lender", "c"))
 	require.NoError(t, r.refuses("borrower", "", "c"))
+
+	// The borrower has a connection of its own with the same id: its end is no end of the lender's.
+	r = newRuns(nil)
+	r.holdScope(EndScope{"borrower", "c", false})
+	require.Error(t, r.refuses("borrower", "", "c"))
+	require.NoError(t, r.refuses("borrower", "lender", "c"))
+}
+
+func TestARunOnALentConnectionStartsWhileTheBorrowersOwnOfTheSameIDEnds(t *testing.T) {
+	f := newTrackedStopFixture(t, sdkaction.CancellationStop, true)
+	target := invocation.Target{Provider: pipelineGuardPlugin, Connection: "conn-1"}
+	release := f.hub.runs.unhold(f.hub.runs.holdScope(EndScope{PluginID: pipelineGuardPlugin, ConnectionID: "conn-1"}))
+	_, err := f.hub.admitActionPolicy(f.owner, "resource.Action", target)
+	require.Equal(t, apperror.CodeEnding, apperror.ForResource(err, "").Code)
+	_, err = f.hub.admitActionPolicy(WithBorrowedRoute(f.owner), "resource.Action", target)
+	require.NoError(t, err)
+	// The write of a plan is on the connection of the plugin that it names.
+	_, err = f.hub.admitActionPolicy(WithBorrowedRoute(f.owner), applyAdmission, target)
+	require.Equal(t, apperror.CodeEnding, apperror.ForResource(err, "").Code)
+	release()
+	defer f.hub.runs.unhold(f.hub.runs.holdScope(EndScope{PluginID: pipelineGuardPlugin}))()
+	_, err = f.hub.admitActionPolicy(WithBorrowedRoute(f.owner), "resource.Action", target)
+	require.Equal(t, apperror.CodeEnding, apperror.ForResource(err, "").Code)
+}
+
+func TestTheEndOfAConnectionLeavesARunOnALentOneOfTheSameID(t *testing.T) {
+	f := startEndRun(t, sdkaction.CancellationStop)
+	f.hub.runs.mu.Lock()
+	for _, handle := range f.hub.runs.entries {
+		handle.stoppable.owner = "lender"
+	}
+	f.hub.runs.mu.Unlock()
+	endings := NewEndings(f.hub, nil) // Nobody is asked: what the end reaches is stopped.
+	release, ran, err := endings.PrepareConnection(t.Context(), pipelineGuardPlugin, "conn-1", "Disconnect", "disconnect")
+	require.NoError(t, err)
+	release()
+	require.Empty(t, f.stopped, "the lender's run was told to stop")
+	require.False(t, ran)
+	require.Len(t, endings.Running(EndScope{PluginID: "lender", ConnectionID: "conn-1"}), 1)
 }
 
 func TestAnAutomaticUpdateHoldsAPluginOnlyWhileNothingRunsThere(t *testing.T) {

@@ -141,7 +141,10 @@ async function scenePage(browser, origin, viewport, scene, query = '') {
 // Comparing a scene with the mock's reading. A rectangle is [x, y, w, h].
 const round = (value) => Math.round(value * 100) / 100;
 
-function compareScene(where, scene, mock, shell) {
+/** The keys of the mock's footer, in its order. What the first does is the row's. "Here" (Option Enter) went with the preview tabs: Enter opens in the tab on screen (#2699). */
+const MOCK_KEYS = ['Open', 'Here', 'New tab', 'Background tab', 'New window', 'Search inside'];
+
+function compareScene(where, scene, mock, shell, labels) {
   const problems = [];
   // What each comparison is OF, so that nothing is loosened without being counted. `full`: every one of the box's x, y, width and height. `content`: a box some axis of which follows the words or the rows of the
   // scene, which the mock's are not the fixture's (the chips and the input beside them, the first group, the context column). `keys`: a box some axis of which follows the TEXT OF A KEY, which is written for the
@@ -321,16 +324,27 @@ function compareScene(where, scene, mock, shell) {
     problems.push('the shell draws a trailing column the mock does not');
 
   // The keys of the footer: the same pairs, in the same places. A key's width is the width of its text (above): its height, where the first starts and the gap from one to the next are compared.
-  if (shell.hint.length !== mock.hint.length)
-    problems.push(`${shell.hint.length} keys in the footer, the mock's has ${mock.hint.length}`);
-  for (let index = 0; index < Math.min(shell.hint.length, mock.hint.length); index += 1) {
-    near(`footer key ${index + 1}`, mock.hint[index], shell.hint[index], [1, 3], 1, 'keys');
-    keyWidth(`footer key ${index + 1}`, mock.hint[index], shell.hint[index]);
-    if (index === 0) near('footer key 1', mock.hint[0], shell.hint[0], [0], 1, 'keys');
+  const keys = mock.hint
+    .map((rect, index) => ({
+      name: MOCK_KEYS[index],
+      rect,
+      gap: index === 0 ? null : gapAfter(mock.hint[index - 1], rect),
+    }))
+    .filter(({ name }) => name !== 'Here');
+  const said = labels.slice(1).join(', ');
+  const wanted = keys.slice(1).map(({ name }) => name);
+  if (shell.hint.length !== keys.length || said !== wanted.join(', '))
+    problems.push(
+      `${shell.hint.length} keys in the footer, not the mock's ${keys.length}: after the first ${said || 'none'}, not ${wanted.join(', ') || 'none'}`,
+    );
+  for (const [index, { rect, gap }] of keys.slice(0, shell.hint.length).entries()) {
+    near(`footer key ${index + 1}`, rect, shell.hint[index], [1, 3], 1, 'keys');
+    keyWidth(`footer key ${index + 1}`, rect, shell.hint[index]);
+    if (index === 0) near('footer key 1', rect, shell.hint[0], [0], 1, 'keys');
     else
       near(
         `footer key ${index + 1} gap`,
-        gapAfter(mock.hint[index - 1], mock.hint[index]),
+        gap,
         gapAfter(shell.hint[index - 1], shell.hint[index]),
         [0],
         1,
@@ -469,7 +483,16 @@ async function geometry(browser, engine, viewportName, viewport, origin, only) {
           );
       }
     }
-    const result = compareScene(where, scene, resizedReference(rows[scene].parts), shellParts);
+    const labels = await page
+      .locator('[data-palette-part="hint"] > span:last-child')
+      .allTextContents();
+    const result = compareScene(
+      where,
+      scene,
+      resizedReference(rows[scene].parts),
+      shellParts,
+      labels,
+    );
     for (const problem of result.problems) fail(`geometry ${where}`, problem);
     const paint = compareStyles(
       rows[scene].styles,

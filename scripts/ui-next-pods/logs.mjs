@@ -122,16 +122,17 @@ export async function withOwnedPod(
   return answer;
 }
 
-// The accessible name of the tab of a Pod's session when it is alone in the Logs tool. A22: a session draws its scope (here the connection) only to tell sessions of one title apart, so a lone session is named for the
-// Pod and nothing else while it runs. SCT1 (the mock's 16-ide-shell.md): the accessible name is the whole name and the state, so a session that has ended is `<pod>, ended`: a person who cannot see the strip's
+// The accessible name of the tab of a Pod's session. It says the Pod and its connection, whatever page is beside it (#2710: the strip holds the sessions of all connections, and the tab draws the connection's tile).
+// SCT1 (the mock's 16-ide-shell.md): the accessible name is the whole name and the state, so a session that has ended is `<pod> · <connection>, ended`: a person who cannot see the strip's
 // info glyph (it is decoration) learns from the name that the session ended. The mock's strip words the same state `<name>, exited`; the host's word for a stream that ended is `ended`.
-export function tabNameOf(podName, state) {
-  return state === 'ended' ? `${podName}, ended` : podName;
+export function tabNameOf(podName, connection, state) {
+  const name = `${podName} · ${connection}`;
+  return state === 'ended' ? `${name}, ended` : name;
 }
 
 // LOGS-MS (log contract v2): a session is the unit of the Logs tool and it outlives its sources. A Completed Pod's session reads the log to its end and every SOURCE ends, but the
 // session stays open (the window reopens it for Since and Previous, and a follow leaves it open), so its tab keeps the name of a running session and the strip says "Every source has ended". Before v2 the whole session ended and
-// its tab was named `<pod>, ended`. `status` is the text of the strip's status group.
+// its tab was named `ended`. `status` is the text of the strip's status group.
 export const SOURCES_ENDED = 'Every source has ended';
 export function compareEnded(status) {
   if (status === undefined || status === '') {
@@ -143,10 +144,10 @@ export function compareEnded(status) {
     : [`the strip says ${JSON.stringify(status)}, wanted ${JSON.stringify(SOURCES_ENDED)}`];
 }
 
-// A reading of the tab's name (`undefined` when the tool shows no tab) against the name it must have: both parts, the Pod and, for a session that has ended, its state, as one exact name. The name of the rule
-// before A22 (`<pod> · <connection>`) and an ended session named without its state are each a problem.
-export function compareTabName(name, podName, state) {
-  const wanted = tabNameOf(podName, state);
+// A reading of the tab's name (`undefined` when the tool shows no tab) against the name it must have: the Pod, its connection and, for a session that has ended, its state, as one exact name. A name without the
+// connection and an ended session named without its state are each a problem.
+export function compareTabName(name, podName, connection, state) {
+  const wanted = tabNameOf(podName, connection, state);
   if (name === undefined) {
     return [`there is no tab to name, wanted ${JSON.stringify(wanted)}`];
   }
@@ -156,26 +157,34 @@ export function compareTabName(name, podName, state) {
     : [`the session's tab is named ${JSON.stringify(name)}, wanted ${JSON.stringify(wanted)}`];
 }
 
-function lonePodTabProblems(when, tabs, podName) {
+function lonePodTabProblems(when, tabs, podName, connection) {
   if (tabs.length !== 1) {
     return [
       `${when} the Logs tool holds ${String(tabs.length)} tabs (${JSON.stringify(tabs)}), wanted the one`,
     ];
   }
 
-  return compareTabName(tabs[0], podName, 'running').map((problem) => `${when}: ${problem}`);
+  return compareTabName(tabs[0], podName, connection, 'running').map(
+    (problem) => `${when}: ${problem}`,
+  );
 }
 
-// The Logs command of a RUNNING Pod pressed twice shows its one session (A22: a session is its plugin and its target). `reading` is `{ before, first, second, closed }`: how many log sessions the host held for the page's window
+// The Logs command of a RUNNING Pod pressed twice shows its one session (A22: a session is its plugin and its target). `reading` is `{ before, first, second, closed }` (`first.rows` counts the lines on screen): how many log sessions the host held for the page's window
 // (the log service v2's `ListSessions`, asked from the page itself: the host lists the sessions of the window that asks) before the first press, then, after each step, the names of the Logs tool's tabs and how many sessions the host
-// held (`closed` has the count only). After the first press: one tab, named for the Pod, and one session more. After the second: the same one tab and the same number of sessions (a second stream would be one more). Once the tab is
+// held (`closed` has the count only). After the first press: one tab, named for the Pod and its connection, a line of the Pod, and one session more. After the second: the same one tab and the same number of sessions (a second stream would be one more). Once the tab is
 // closed: the number held before.
-export function compareRepress(reading, podName) {
+export function compareRepress(reading, podName, connection) {
   const { before, first, second, closed } = reading;
   const problems = [
-    ...lonePodTabProblems('after the first press', first.tabs, podName),
-    ...lonePodTabProblems('after the second press', second.tabs, podName),
+    ...lonePodTabProblems('after the first press', first.tabs, podName, connection),
+    ...lonePodTabProblems('after the second press', second.tabs, podName, connection),
   ];
+  if (!(first.rows > 0)) {
+    problems.push(
+      'after the first press the session shows no line, and the Pod writes one a second',
+    );
+  }
+
   if (first.sessions !== before + 1) {
     problems.push(
       `the SDK holds ${String(first.sessions)} sessions after the first press, wanted ${String(before + 1)}`,
@@ -246,10 +255,10 @@ export function busyPod(pod) {
 // What the strip says in place of a rate when none is known: the mock's words for a rate that is absent (cat-msg-c-eventbridge4.js, `EB.none('No rate')`).
 export const NO_RATE = 'No rate';
 
-// The strip's text (`1,000 lines · 4.9 lines/s · Following`) -> what it says: how many lines, and the rate as a number, 'none' when it says no rate, or undefined when it says neither (the strip is not on screen yet).
+// The strip's text, its parts joined (`Following · 1,000 lines · 4.9/s`) -> what it says: how many lines, and the rate as a number, 'none' when it says no rate, or undefined when it says neither (the strip is not on screen yet).
 export function readStrip(text) {
-  const lines = /^(?:[\d,]+ of )?([\d,]+) lines?/.exec(text);
-  const rate = /([\d,.]+) lines\/s/.exec(text);
+  const lines = /(?:^|· )(?:[\d,]+ of )?([\d,]+) lines?(?= ·|$)/.exec(text);
+  const rate = /(?:^|· )([\d,.]+)\/s(?= ·|$)/.exec(text);
   return {
     lines: lines === null ? undefined : Number(lines[1].replace(/,/g, '')),
     rate: text.includes(NO_RATE)

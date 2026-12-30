@@ -18,6 +18,7 @@ import { menuTrigger, useMenu } from '../Menu';
 import { PluginIcon } from '../PluginIcon';
 import type { StatusIndicator } from '../Status/roles';
 import { folded, leastWidth, wholeWidth } from './folded';
+import { PanelStop } from './panelStop';
 import styles from './Tabs.module.css';
 
 export type TabsItem = {
@@ -403,9 +404,17 @@ export type TabPanelProps = {
 /**
  * The one panel a strip switches: a tabpanel named by the selected tab. The caller draws the selected section inside it. The panel is a tab stop of its own, after the strip's one: a panel
  * whose first content is not a control (text, a status line, a skeleton) could not be reached from the keyboard otherwise, and the tabs pattern asks for the stop in that case (WAI-ARIA
- * Authoring Practices, Tabs). A panel that starts with a control has one stop more than it needs, and that is the pattern's own example.
+ * Authoring Practices, Tabs). A panel that starts with a control has one stop more than it needs, and that is the pattern's own example. Only a part that is all of the panel and scrolls in
+ * its place, such as a `DocumentLayout`, takes the stop: the panel's own would scroll nothing.
  */
 export function TabPanel({ id, selected, alone, children, ...rest }: TabPanelProps): ReactElement {
+  const [takers, setTakers] = useState(0);
+  const take = useCallback(() => {
+    setTakers((count) => count + 1);
+    return () => {
+      setTakers((count) => count - 1);
+    };
+  }, []);
   return (
     <div
       {...dataAttributes(rest)}
@@ -413,11 +422,12 @@ export function TabPanel({ id, selected, alone, children, ...rest }: TabPanelPro
       className={styles.panel}
       role={alone === true ? undefined : 'tabpanel'}
       aria-labelledby={alone === true ? undefined : tabId(id, selected)}
-      tabIndex={alone === true ? undefined : 0}
+      // Not a stop, and yet it keeps the focus that it has when the part arrives.
+      tabIndex={alone === true ? undefined : takers > 0 ? -1 : 0}
       data-ov-scroll-region=""
       data-ov-part="tab-panel"
     >
-      {children}
+      <PanelStop value={take}>{children}</PanelStop>
     </div>
   );
 }

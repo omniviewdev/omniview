@@ -1454,6 +1454,7 @@ const recordOpenedFile = (file: unknown, origin: unknown) => {
 
 /**
  * `?shells=bash=/bin/bash*,zsh=/usr/bin/zsh`: the shells the host says it found (`name=path`, a `*` after the path marks the default), which the `+`'s menu lists. Without it the page asks the runtime, as in the app (which this page has none of).
+ * `&shellsLate=1000`: the host says it so many milliseconds after it was asked.
  * The list is the host's answer to `ListTerminalShells`; choosing one starts a terminal through the page's own runtime, which this fixture does not have, so a probe that chooses a shell watches the request that the choice makes of the runtime (its POST to /wails/runtime).
  */
 const shellsAsked = params.get('shells');
@@ -1461,11 +1462,15 @@ const shells: ShellList | undefined =
   shellsAsked === null
     ? undefined
     : createShellList({
-        list: async () =>
-          shellsAsked.split(',').map((entry) => {
+        list: async () => {
+          await new Promise((resolve) =>
+            setTimeout(resolve, Number(params.get('shellsLate') ?? 0)),
+          );
+          return shellsAsked.split(',').map((entry) => {
             const [name = '', path = ''] = entry.split('=');
             return { name, path: path.replace(/\*$/, ''), default: path.endsWith('*') };
-          }),
+          });
+        },
         onChanged: () => () => undefined,
       });
 /**

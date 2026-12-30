@@ -45,7 +45,7 @@ func (s EndScope) covers(plugin, connection string) bool {
 // that declares neither the host cannot tell.
 type stoppableRun struct {
 	plugin, connection, label string
-	// owner is the plugin whose connection it is, for a run on a borrowed one: the end of either plugin's connection cuts it off.
+	// owner is the plugin whose connection it is, for a run on a borrowed one: the end of that connection cuts it off, and the end of either plugin's process.
 	owner string
 	// where names the connection for a person.
 	where     string
@@ -55,10 +55,18 @@ type stoppableRun struct {
 	order       uint64 // Of the start, set by track or await.
 	// awaited is a write whose answer is outstanding, which is all that is known of it.
 	awaited bool
+	// within is the batch that the run is a member of, or nil. It is part of what the batch is asked about, for as long as the batch counts.
+	within *stoppableRun
 }
 
 func (s EndScope) cuts(run *stoppableRun) bool {
-	return s.covers(run.plugin, run.connection) || run.owner != "" && s.covers(run.owner, run.connection)
+	return s.reaches(run.plugin, run.owner, run.connection)
+}
+
+// reaches says whether the end reaches a run of a plugin on a connection of owner, or on its own with none. The id of a connection is its owner's:
+// the running plugin may have another connection of the same id, whose end is not this one's. The end of either process reaches the run.
+func (s EndScope) reaches(plugin, owner, connection string) bool {
+	return s.covers(cmp.Or(owner, plugin), connection) || s.ConnectionID == "" && s.covers(plugin, connection)
 }
 
 // endHold admits no run in its scope. It is decided once the person allowed the end, and settled once its operations were waited for.
@@ -134,7 +142,7 @@ func (r *Runs) track(reservation *actionReservation, run *stoppableRun) error {
 // endingLocked refuses a run in a scope that ends. owner is the plugin whose connection the run borrows, or none.
 func (r *Runs) endingLocked(plugin, owner, connection string) error {
 	for hold := range r.ending {
-		if hold.scope.covers(plugin, connection) || owner != "" && hold.scope.covers(owner, connection) {
+		if hold.scope.reaches(plugin, owner, connection) {
 			return resourcev2.NewError(apperror.CodeEnding, "Nothing was started: what it runs on is being stopped or updated. Try again.")
 		}
 	}
@@ -284,18 +292,22 @@ type endedRun struct {
 
 func (r *Runs) stoppableLocked(scope EndScope) []endedRun {
 	var runs []endedRun
+	cuts := func(run *stoppableRun) bool {
+		_, counted := r.awaited[run.within]
+		return !counted && scope.cuts(run)
+	}
 	for reservation := range r.pending {
-		if run := reservation.stoppable; run != nil && scope.cuts(run) {
+		if run := reservation.stoppable; run != nil && cuts(run) {
 			runs = append(runs, endedRun{run, false})
 		}
 	}
 	for _, handle := range r.entries {
-		if run := handle.stoppable; run != nil && !handle.closing && !handle.snapshot.Terminal && scope.cuts(run) {
+		if run := handle.stoppable; run != nil && !handle.closing && !handle.snapshot.Terminal && cuts(run) {
 			runs = append(runs, endedRun{run, true})
 		}
 	}
 	for run := range r.awaited {
-		if scope.cuts(run) {
+		if cuts(run) {
 			runs = append(runs, endedRun{run, true})
 		}
 	}

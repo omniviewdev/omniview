@@ -1165,9 +1165,10 @@ func TestABatchMemberRefusedByAnEndAtItsSendIsNotRecordedAsSent(t *testing.T) {
 	})))
 	base, ok := f.hub.host.(diagnosticHost)
 	require.True(t, ok)
-	// After the yes the host names a connection only as a member is counted among what an end asks about: the end's yes comes there.
+	// After the yes the host names a connection only as the batch, and then each member, is counted among what an end asks about: the end's yes comes at the first member.
+	var counted atomic.Int32
 	f.hub.host = countingHost{diagnosticHost: base, named: func() {
-		if approved.Load() {
+		if approved.Load() && counted.Add(1) == 2 {
 			f.hub.runs.holdScope(EndScope{PluginID: "", ConnectionID: ""})
 		}
 	}}

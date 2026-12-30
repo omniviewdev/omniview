@@ -1,7 +1,7 @@
 import { IconButton, RovingGroup, tip } from '@omniviewdev/kit';
 import { hidePanel, togglePanelMaximized } from './focus';
 import { usePanel } from './context';
-import { useActiveTool, useSessionIds, useToolItem } from './hooks';
+import { useActiveTool, useOpen, useSessionIds, useToolItem } from './hooks';
 import { useRef } from 'react';
 import { useMaybeNotices } from '../notices/context';
 import { StripListSeat } from '../StripListSeat';
@@ -28,6 +28,7 @@ const loadAllSessions = async () => (await import('../stripLists')).AllSessions;
  */
 export function PanelHeader({ prefix, controls, maximized, platform }: PanelHeaderProps) {
   const { store, newSessionOf } = usePanel();
+  const open = useOpen();
   const tool = useActiveTool();
   const sessions = useSessionIds(tool);
   const add = tool === null ? undefined : newSessionOf(tool);
@@ -65,7 +66,8 @@ export function PanelHeader({ prefix, controls, maximized, platform }: PanelHead
           label={add.label}
           where={add.where}
           onStart={add.start}
-          {...(add.menu === undefined ? {} : { menu: add.menu })}
+          // A closed panel stays mounted, and asks the tool, and the tool the host, for nothing.
+          {...(add.menu === undefined || !open ? {} : { menu: add.menu })}
         />
       )}
       <div className={styles.actions} data-shell-part="panelActions">

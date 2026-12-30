@@ -531,9 +531,11 @@ export function createPanesSections({ check, note, report, runAxe }) {
     await plant();
     const said = await item.evaluate((one) => ({
       disabled: one.getAttribute('aria-disabled') === 'true',
+      // The button names an element that says it; the item of the menu says it itself.
       described: (one.getAttribute('aria-describedby') ?? '')
         .split(' ')
         .map((id) => document.getElementById(id)?.textContent ?? '')
+        .concat(one.getAttribute('aria-description') ?? '')
         .join(' ')
         .trim(),
     }));

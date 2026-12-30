@@ -221,6 +221,10 @@ func borrowedRoute(ctx context.Context) bool {
 	return marked
 }
 
+// OnBorrowedRoute says that the context is marked so. The connection of the route is then another plugin's, and one of the calling plugin with the
+// same id is not meant.
+func OnBorrowedRoute(ctx context.Context) bool { return borrowedRoute(ctx) }
+
 // catalogless says that the route has no catalog of the plugin to read: no connection (a plugin action) or a borrowed one.
 func catalogless(ctx context.Context, route resourcev2.AccessRoute) bool {
 	return route.Connection == "" || borrowedRoute(ctx)
@@ -292,7 +296,15 @@ func (g *liveGrants) close() {
 }
 
 // borrows says that the descriptor names another plugin's connection.
-func borrows(d *sdkaction.Descriptor) bool { return d != nil && d.ConnectionOwner != "" }
+func borrows(d *sdkaction.Descriptor) bool { return ownerOf(d) != "" }
+
+// ownerOf is the plugin whose connection the action borrows, or none.
+func ownerOf(d *sdkaction.Descriptor) string {
+	if d == nil {
+		return ""
+	}
+	return d.ConnectionOwner
+}
 
 // admitBorrowingDescriptor holds the declaration of an action that borrows a connection to what the host runs. The SDK
 // already refuses an owner outside the connection scope and an owner with a stream or a preview. The provider arm asks for

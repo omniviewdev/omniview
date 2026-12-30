@@ -194,7 +194,12 @@ func (a preparedAction) detachedLifetime() (context.Context, context.CancelFunc)
 }
 
 func (h *Hub) admitActionPolicy(ctx context.Context, operation string, target invocation.Target) (context.Context, error) {
-	if err := h.runs.refusesEnding(target); err != nil {
+	ends := target
+	if borrowedRoute(ctx) && operation != applyAdmission {
+		// It is another plugin's: checkStart and AwaitWrite know whose, and refuse a run on it that ends. A plan's write names the owner itself.
+		ends.Connection = ""
+	}
+	if err := h.runs.refusesEnding(ends); err != nil {
 		return ctx, err
 	}
 	checkCtx, span := startActionStage(ctx, actionPolicySpan)
@@ -211,11 +216,7 @@ func recheckActionPolicy(ctx context.Context) error {
 }
 
 func (h *Hub) checkStart(ctx context.Context, pluginID string, a preparedAction) error {
-	owner := ""
-	if a.Request.ExpectedDescriptor != nil {
-		owner = a.Request.ExpectedDescriptor.ConnectionOwner
-	}
-	if err := h.runs.refuses(pluginID, owner, a.Request.Route.Connection); err != nil {
+	if err := h.runs.refuses(pluginID, ownerOf(a.Request.ExpectedDescriptor), a.Request.Route.Connection); err != nil {
 		return err
 	}
 	if err := a.Check(ctx); err != nil {
@@ -414,12 +415,15 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 		action = again
 		send = catalogContext(send, action.Request.Route, action.observation.key.stamp.Revision)
 		// The first call was made, whatever becomes of this one.
-		if pass, replyErr = h.ownPass(send, pluginID, action); replyErr == nil {
-			value, reached, replyErr = h.callUnary(send, pluginID, action, pass, prepared, func() {})
-		} else {
-			reached = false
+		next, refused := h.ownPass(send, pluginID, action)
+		switch {
+		case refused != nil:
+			reached, replyErr = false, refused
+		case !Stopped(send): // The gate can wait too.
+			value, reached, replyErr = h.callUnary(send, pluginID, action, next, prepared, func() {})
 		}
 	}
+	replyErr = UnsentIfStopped(send, replyErr)
 	if !dispatched {
 		// The grant of a borrowed connection could not be made: nothing reached the plugin, as for any refusal before dispatch.
 		if observation != nil {

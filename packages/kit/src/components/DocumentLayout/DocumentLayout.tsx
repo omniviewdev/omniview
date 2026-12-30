@@ -1,11 +1,13 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { useScrolls } from '../../shared/useScrolls';
 import type { MarkdownOutline } from '../Markdown';
 import { Outline } from '../Outline';
+import { PanelStop } from '../Tabs/panelStop';
 import styles from './DocumentLayout.module.css';
 
 export type DocumentLayoutProps = {
-  /** Names the region that the document scrolls in, which is a Tab stop. */
+  /** Names the region that the document scrolls in, which is a Tab stop. The facts beside it are named `Facts, <label>` while they are one. */
   readonly label: string;
   /** From `useMarkdownOutline`, and given to the `Markdown` among the children. */
   readonly outline: MarkdownOutline;
@@ -30,7 +32,7 @@ type Pane = {
   readonly isShown: boolean;
 };
 
-function usePane(): readonly [(element: HTMLElement | null) => void, Pane] {
+function usePane(): readonly [(element: HTMLElement | null) => void, Pane, HTMLElement | null] {
   const [element, setElement] = useState<HTMLElement | null>(null);
   const [isWide, setWide] = useState(true);
   const [isShown, setShown] = useState(false);
@@ -57,7 +59,33 @@ function usePane(): readonly [(element: HTMLElement | null) => void, Pane] {
       observer.disconnect();
     };
   }, [element]);
-  return [setElement, { isWide, isShown }];
+  return [setElement, { isWide, isShown }, element];
+}
+
+/**
+ * What Tab reaches in the app's engine and leaves the keys to the facts: the engine passes over a link, a button, a checkbox or a radio that says nothing of its place, and a box that scrolls by itself keeps the keys for itself.
+ */
+const TAB_STOPS =
+  ':is([tabindex], input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea):not([tabindex="-1"], :disabled, [data-ov-scroll-region])';
+
+/** The facts beside the text, which scroll by themselves. While they do and hold nothing that takes the focus, they are a Tab stop. */
+function SideFacts({ label, children }: { readonly label: string; readonly children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const isStop = useScrolls(box, content, { children, focusable: TAB_STOPS });
+  return (
+    <div
+      ref={box}
+      className={styles.beside}
+      role={isStop ? 'region' : undefined}
+      aria-label={isStop ? `Facts, ${label}` : undefined}
+      data-ov-scroll-region=""
+      // Never without a place: WebKit drops the focus of a box that stops taking it, and the keys with it.
+      tabIndex={isStop ? 0 : -1}
+    >
+      <div ref={content}>{children}</div>
+    </div>
+  );
 }
 
 /**
@@ -67,7 +95,33 @@ function usePane(): readonly [(element: HTMLElement | null) => void, Pane] {
  * @icon panel-right-open
  */
 export function DocumentLayout({ label, outline, facts, children, ...rest }: DocumentLayoutProps) {
-  const [root, { isWide, isShown }] = usePane();
+  const [root, { isWide, isShown }, element] = usePane();
+  const takeStop = useContext(PanelStop);
+  // Only where it is all of the panel. Beside other things it is not what the page scrolls, and WebKit has no key then that scrolls the page from inside of it.
+  useLayoutEffect(() => {
+    const panel = element?.parentElement;
+    if (takeStop === undefined || panel?.dataset.ovPart !== 'tab-panel') {
+      return undefined;
+    }
+
+    let giveBack: (() => void) | undefined;
+    const look = () => {
+      if (panel.childNodes.length !== 1) {
+        giveBack?.();
+        giveBack = undefined;
+      } else {
+        giveBack ??= takeStop();
+      }
+    };
+
+    look();
+    const observer = new MutationObserver(look);
+    observer.observe(panel, { childList: true });
+    return () => {
+      observer.disconnect();
+      giveBack?.();
+    };
+  }, [element, takeStop]);
   const side = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const [isRoomy, decide] = useState<boolean>();
@@ -101,7 +155,7 @@ export function DocumentLayout({ label, outline, facts, children, ...rest }: Doc
       </div>
       {isWide ? (
         <div ref={side} className={styles.side}>
-          {cards}
+          {cards ? <SideFacts label={label}>{cards}</SideFacts> : null}
           <Outline outline={outline} />
         </div>
       ) : null}

@@ -11,9 +11,15 @@ const MANUAL = `# Manual\n\n${SECTIONS.map(
 export function BesideTheText() {
   const outline = useMarkdownOutline();
   return (
-    <div className={styles.frame}>
-      <div className={styles.text} role="group" aria-label="The text" tabIndex={0}>
-        <Markdown label="Manual" outline={outline} source={MANUAL} />
+    <div className={styles.frame} data-example-wide="">
+      <div
+        className={styles.text}
+        role="region"
+        aria-label="Manual"
+        tabIndex={0}
+        data-ov-scroll-region=""
+      >
+        <Markdown label="Text" outline={outline} source={MANUAL} />
       </div>
       <Outline outline={outline} />
     </div>

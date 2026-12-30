@@ -896,6 +896,8 @@ async function paint(browser, engine, viewportName, viewport, origin) {
             a.style === 'none'
           )
             continue;
+          // The engine's own ring takes its colour from the system: one on a Mac, another on the runner. No keyboard gets to the close control, so it has no ring of the window's.
+          else if (key === 'color' && at.endsWith('outline') && a.style === 'auto') continue;
           else if (b?.[key] !== value)
             fail(label, `${at}.${key}: pinned ${value} drawn ${b?.[key]}`);
         }
