@@ -36,7 +36,7 @@ export function galleryPaint(
   const properties = new Map(
     Object.entries(THEME_RADII[shape]).map(([role, radius]) => [
       `${THEME_TOKEN_PREFIX}radius-${role}`,
-      `${radius}px`,
+      radius,
     ]),
   );
   const rule = renderThemeRule(

@@ -132,12 +132,11 @@
     pointer-events: none;
   }
 
-  /* The square the tile shows, at the tile's own proportion of radius (10 of 40), and the rest of the picture dimmed round it. */
+  /* The square the tile shows, at the tile's own proportion of radius (`tile` is a share), and the rest of the picture dimmed round it. */
   .square {
     position: absolute;
     inset: 16px;
-    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the radius of the 40 px tile, at the size of the crop */
-    border-radius: calc(var(--ov-radius-group) * 3.2);
+    border-radius: var(--ov-radius-tile);
     /* stylelint-disable function-disallowed-list -- the one place that dims a picture: no token is a dimmed plane */
     box-shadow:
       0 0 0 1px var(--ov-identity-ink),

@@ -23,13 +23,15 @@
     --ov-spacing-16: 16px;
     --ov-spacing-20: 20px;
     --ov-spacing-24: 24px;
-    --ov-radius-mark: 3px;
+    --ov-radius-mark: 2px;
+    --ov-radius-small: 4px;
     --ov-radius-control: 6px;
     --ov-radius-group: 10px;
     --ov-radius-floating: 12px;
     --ov-radius-sheet: 12px;
-    --ov-radius-window: 18px;
+    --ov-radius-window: 17px;
     --ov-radius-pill: 999px;
+    --ov-radius-tile: 22%;
     --ov-radius-tab: 6px;
     --ov-radius-popup: 12px;
     --ov-radius-island: 12px;
@@ -1901,7 +1903,7 @@
     --ov-fill: var(--_float);
     --_group: var(--_float-group);
     --ov-radius-inner: max(0px, calc(var(--ov-radius-floating) - 1px));
-    --ov-radius-row: max(var(--ov-radius-mark), calc(var(--ov-radius-floating) - 4px));
+    --ov-radius-row: max(var(--ov-radius-mark), calc(var(--ov-radius-floating) - 5px));
     --ov-row-alternate: transparent;
     --ov-fg: var(--_sheet-fg);
     --ov-fg-muted: var(--_sheet-fg-muted);
@@ -1913,7 +1915,7 @@
   [data-ov-area='group'] {
     --ov-fill: var(--_group);
     --ov-radius-inner: max(0px, calc(var(--ov-radius-group) - 1px));
-    --ov-radius-row: max(var(--ov-radius-mark), calc(var(--ov-radius-group) - 4px));
+    --ov-radius-row: max(var(--ov-radius-mark), calc(var(--ov-radius-group) - 5px));
     --ov-row-alternate: transparent;
   }
   [data-ov-area='list'] {

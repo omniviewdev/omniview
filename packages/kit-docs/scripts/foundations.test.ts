@@ -207,15 +207,17 @@ describe('the scales', () => {
       [2, 4, 6, 8, 12, 16, 20, 24],
     );
     assert.deepEqual(
-      scales.radii.map(({ role, px }) => [role, px]),
+      scales.radii.map(({ role, value }) => [role, value]),
       [
-        ['mark', 3],
-        ['control', 6],
-        ['group', 10],
-        ['floating', 12],
-        ['sheet', 12],
-        ['window', 18],
-        ['pill', 999],
+        ['mark', '2px'],
+        ['small', '4px'],
+        ['control', '6px'],
+        ['group', '10px'],
+        ['floating', '12px'],
+        ['sheet', '12px'],
+        ['window', '17px'],
+        ['pill', '999px'],
+        ['tile', '22%'],
       ],
     );
     assert.deepEqual(

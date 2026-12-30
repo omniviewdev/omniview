@@ -154,8 +154,8 @@ export function compileDefinition(
       const property = `${THEME_TOKEN_PREFIX}radius-${role}`;
       const own = THEME_RADII.default[role as keyof typeof THEME_RADII.default];
       if (radius !== own) {
-        properties.set(property, `${radius}px`);
-        resets.set(property, `${own}px`);
+        properties.set(property, radius);
+        resets.set(property, own);
       }
     }
   }

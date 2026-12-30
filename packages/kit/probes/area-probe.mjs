@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, webkit } from 'playwright';
-import { radiiOf, SHAPE_SCALES } from '../tokens/manifest.ts';
+import { RADII } from '../tokens/manifest.ts';
 import { renderTokensCss } from '../tokens/render.ts';
 import { DEFAULT_THEME_ID, THEME_DEFINITIONS } from '../tokens/themes.ts';
 
@@ -20,7 +20,7 @@ const CONTROLS = {
   ],
   'clear-page': [
     'grounds',
-    ":root[data-ov-glass] #content { background: transparent !important; }",
+    ':root[data-ov-glass] #content { background: transparent !important; }',
   ],
   'painted-corner': [
     'join',
@@ -159,8 +159,8 @@ async function joinFindings(page, scale) {
   for (const { id } of THEME_DEFINITIONS.filter(
     (theme) => !theme.id.startsWith('high-contrast-'),
   )) {
-    for (const shape of Object.keys(SHAPE_SCALES)) {
-      const radius = radiiOf(shape).get('group');
+    for (const shape of Object.keys(RADII)) {
+      const radius = RADII[shape].group;
       await page.evaluate(
         ([theme, radius]) => {
           document.documentElement.setAttribute('data-ov-theme', theme);
@@ -246,7 +246,7 @@ for (const engine of [chromium, webkit]) {
 
     assert.deepEqual(heard, []);
     console.log(
-      `${engine.name()}: grounds and one-surface in ${THEME_DEFINITIONS.length} themes, solid and glass; the join in ${Object.keys(SHAPE_SCALES).length} shapes at 1x and 2x`,
+      `${engine.name()}: grounds and one-surface in ${THEME_DEFINITIONS.length} themes, solid and glass; the join in ${Object.keys(RADII).length} shapes at 1x and 2x`,
     );
   } finally {
     await browser.close();

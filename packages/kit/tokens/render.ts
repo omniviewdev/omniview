@@ -25,12 +25,13 @@ import {
   RADII,
   radiiOf,
   ROW_INSET,
-  SHAPE_SCALES,
   SHADOWS,
   SIDEBAR_ROW,
   SPACING,
   TEXT_SIZES,
   TOKEN_PREFIX,
+  type RadiusRole,
+  type RadiusShape,
 } from './manifest.ts';
 import type { ColorRole, ColorRoleGroup, Density } from './manifest.ts';
 import type { ThemeDefinition } from './schema.ts';
@@ -57,7 +58,7 @@ export function tokenNames(): readonly string[] {
     ...FONT_SIZES.map((size) => name(`fs-${size}`)),
     ...LINE_HEIGHTS.map((size) => name(`lh-${size}`)),
     ...SPACING.map((step) => name(`spacing-${step}`)),
-    ...[...Object.keys(RADII), ...NESTED_RADII, ...Object.keys(LEAVING_RADII)].map((role) =>
+    ...[...Object.keys(RADII.default), ...NESTED_RADII, ...Object.keys(LEAVING_RADII)].map((role) =>
       name(`radius-${role}`),
     ),
     ...HEIGHTS.map((height) => name(`height-${height}`)),
@@ -105,9 +106,9 @@ export function renderThemePalettes(themes: readonly ThemeDefinition[]): string 
     ([target, source, operation]) =>
       `  [${quote(target)}, ${quote(source)}${operation === undefined ? '' : `, ${quote(operation)}`}],`,
   );
-  const shapes = (Object.keys(SHAPE_SCALES) as Array<keyof typeof SHAPE_SCALES>).map(
+  const shapes = (Object.keys(RADII) as RadiusShape[]).map(
     (shape) =>
-      `  ${shape}: { ${Array.from(radiiOf(shape), ([role, radius]) => `${quote(role)}: ${radius}`).join(', ')} },`,
+      `  ${shape}: { ${Array.from(radiiOf(shape), ([role, radius]) => `${quote(role)}: ${quote(radius)}`).join(', ')} },`,
   );
   return [
     `// ${BANNER}`,
@@ -156,7 +157,7 @@ function areaRules(): string {
     [name('font-code'), 'var(--_font-code)'],
   ];
   // The corners of what lies in an area follow its own.
-  const corners = (role: keyof typeof RADII): ReadonlyArray<readonly [string, string]> => [
+  const corners = (role: RadiusRole): ReadonlyArray<readonly [string, string]> => [
     [name('radius-inner'), `max(0px, calc(var(${name(`radius-${role}`)}) - 1px))`],
     [
       name('radius-row'),
@@ -285,7 +286,7 @@ export function renderTokensCss(
           ...SPACING.map((step): [string, string] => [name(`spacing-${step}`), px(step)]),
           ...Array.from(radiiOf('default'), ([role, size]): [string, string] => [
             name(`radius-${role}`),
-            px(size),
+            size,
           ]),
           [name('radius-row'), `var(${name('radius-control')})`],
           [name('radius-inner'), `var(${name('radius-control')})`],
@@ -436,7 +437,7 @@ export function renderTokenNames(
   const asNumber = (value: string | number): string => String(value);
   const allNames = tokenNames();
   const textSizes = Object.keys(TEXT_SIZES);
-  const radiusRoles = [...Object.keys(RADII), ...NESTED_RADII];
+  const radiusRoles = [...Object.keys(RADII.default), ...NESTED_RADII];
   const durations = Object.entries(DURATIONS)
     .map(([role, ms]) => `${quote(role)}: ${ms}`)
     .join(', ');

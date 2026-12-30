@@ -229,9 +229,9 @@ function scaleValues(): Map<string, TokenValues> {
   for (const size of FONT_SIZES) constant(`fs-${size}`, px(size));
   for (const size of LINE_HEIGHTS) constant(`lh-${size}`, px(size));
   for (const step of SPACING) constant(`spacing-${step}`, px(step));
-  for (const [role, size] of radiiOf('default')) constant(`radius-${role}`, px(size));
+  for (const [role, size] of radiiOf('default')) constant(`radius-${role}`, size);
   // What follows from the area an element stands in, as it is where no area is set.
-  for (const role of NESTED_RADII) constant(`radius-${role}`, px(RADII.control));
+  for (const role of NESTED_RADII) constant(`radius-${role}`, px(RADII.default.control));
   for (const height of HEIGHTS) constant(`height-${height}`, px(height));
   constant('control-height', px(CONTROL_HEIGHT));
   // The width a field names is the width of its box, so the scale is what a column of fields is made of.
@@ -458,7 +458,7 @@ export type ScalesFile = {
   lineHeights: number[];
   variants: TextVariant[];
   spacing: { step: number; token: string; note: string }[];
-  radii: { role: string; px: number; token: string }[];
+  radii: { role: string; value: string; token: string }[];
   shadows: { role: string; token: string; value: string }[];
   durations: { role: string; ms: number; token: string }[];
   easings: { role: string; value: string; token: string }[];
@@ -494,11 +494,9 @@ export function buildScales({ revision, textCss, spacingNotes }: ScalesInput): S
       token: prefixed(`spacing-${step}`),
       note: spacingNotes[step]!,
     })),
-    radii: Object.entries(RADII).map(([role, size]) => ({
-      role,
-      px: size,
-      token: prefixed(`radius-${role}`),
-    })),
+    radii: Array.from(radiiOf('default'))
+      .filter(([role]) => role in RADII.default)
+      .map(([role, value]) => ({ role, value, token: prefixed(`radius-${role}`) })),
     shadows: Object.entries(SHADOWS).map(([role, value]) => ({
       role,
       token: prefixed(`shadow-${role}`),

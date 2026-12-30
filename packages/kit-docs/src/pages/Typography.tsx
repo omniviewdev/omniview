@@ -210,7 +210,7 @@ function Radii({
         tab and a popup stay in step wherever they are used.
       </p>
       <ul className="radii" role="list">
-        {file.radii.map(({ role, px, token }) => {
+        {file.radii.map(({ role, value, token }) => {
           const used = owners.get(token) ?? [];
           return (
             <li key={role}>
@@ -221,7 +221,7 @@ function Radii({
               />
               <strong>{role}</strong>
               <code>{token}</code>
-              <span>{px}px</span>
+              <span>{value}</span>
               <small className="muted">
                 {used.length === 0
                   ? 'No part reads it.'

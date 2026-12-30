@@ -40,7 +40,7 @@ const layoutCalc = `calc\\((?:${layoutName}|var\\(--_depth\\)|[\\d.\\s*+/-])+\\)
 const layout = `(?:${layoutName}|${layoutCalc})`;
 // A negative step of the scale: a part bleeds past its container's edge, or takes its focus gutter back from the layout around it.
 const bleed = `calc\\(-1 \\* ${spacing}\\)`;
-const radius = `var\\(--ov-radius-(?:${alternatives([...Object.keys(RADII), ...NESTED_RADII])})\\)`;
+const radius = `var\\(--ov-radius-(?:${alternatives([...Object.keys(RADII.default), ...NESTED_RADII])})\\)`;
 // One to four values of a shorthand, each a step of the scale (or one of the extras).
 // Any white space between two values: the formatter wraps a long shorthand onto a second line.
 const sides = (value) => `/^${value}(?:\\s+${value}){0,3}$/`;

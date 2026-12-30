@@ -409,56 +409,77 @@ export const SPACING = [2, 4, 6, 8, 12, 16, 20, 24] as const;
 export const FRAME_GAP = 5;
 
 /**
- * Radii by what the corner belongs to, in pixels (`--ov-radius-<role>`); `50%` (dots, avatars, rings) is a keyword, not a token.
+ * Radii by what the corner belongs to (`--ov-radius-<role>`), in every shape that a theme can choose: pixels, but for `tile`. `50%` (dots, rings) is a keyword,
+ * not a token. Each shape is a list and not a factor, so that a card never gets rounder than the page it lies on, and a square never a circle.
  *
- * - `window`: the system's own corner of a window. A theme does not change it.
- * - `sheet`: a page, a panel or an inspector. Its corner runs along the window's: the window's less the gap between them.
- * - `floating`: a menu, a popup, a dialog. `group`: a card on a sheet. `control`: what is pressed or typed in. `mark`: a small bar, a check box, a badge.
- * - `pill`: round ends at any height.
+ * - `mark`: a bar, a swatch or a cell up to 12 px. `small`: a box of 13 to 20 px, as a check box, a chip, a badge or a key cap.
+ * - `control`: 24 to 32 px, what is pressed or typed in. `group`: a card on a sheet. `floating`: a menu, a popup, a dialog.
+ * - `sheet`: a page, a panel or an inspector. Its corner runs along the window's: the window's less the gap between them, which no shape changes.
+ * - `window`: the system's own corner of a window. `pill`: round ends at any height. `tile`: the picture of a thing, a share of its size.
  *
- * Two are not here because they follow from where an element stands (`areaRules`): `row`, a highlight that lies in its area at a small distance, and
- * `inner`, what fills a bordered box to its line. Inner is outer less the distance, never less than `mark` for a row.
+ * Two are not here because they follow from where an element stands (`areaRules`): `row`, a highlight that lies in its area near the edge, and `inner`,
+ * what fills a bordered box to its line. Inner is outer less the distance. An element that is round and no area must not use them.
  */
+const WINDOW_RADIUS = 17;
+const SHEET_RADIUS = WINDOW_RADIUS - FRAME_GAP;
 export const RADII = {
-  mark: 3,
-  control: 6,
-  group: 10,
-  floating: 12,
-  sheet: 12,
-  window: 18,
-  pill: 999,
+  sharp: {
+    mark: 1,
+    small: 2,
+    control: 3,
+    group: 5,
+    floating: 6,
+    sheet: SHEET_RADIUS,
+    window: WINDOW_RADIUS,
+    pill: 999,
+    tile: '11%',
+  },
+  default: {
+    mark: 2,
+    small: 4,
+    control: 6,
+    group: 10,
+    floating: 12,
+    sheet: SHEET_RADIUS,
+    window: WINDOW_RADIUS,
+    pill: 999,
+    tile: '22%',
+  },
+  round: {
+    mark: 2,
+    small: 5,
+    control: 8,
+    group: 12,
+    floating: 14,
+    sheet: SHEET_RADIUS,
+    window: WINDOW_RADIUS,
+    pill: 999,
+    tile: '30%',
+  },
 } as const;
-/** The distance of a highlight from the edge of the area it lies in. */
-export const ROW_INSET = 4;
+export type RadiusShape = keyof typeof RADII;
+export type RadiusRole = keyof typeof RADII.default;
+/** The distance of a highlight from the outer edge of the area it lies in: a line of 1 px and a step of 4. */
+export const ROW_INSET = 5;
 /** Radii that follow from the area (`--ov-radius-row`, `--ov-radius-inner`). */
 export const NESTED_RADII = ['row', 'inner'] as const;
-/** Radii that no shape of a theme changes: the system draws the one, and the other is round already. */
-const FIXED_RADII: ReadonlySet<string> = new Set(['window', 'pill']);
-
 /** The names of radii that installed plugins still read, each the role it was. */
 export const LEAVING_RADII = {
   tab: 'control',
   popup: 'floating',
   island: 'sheet',
-} as const satisfies Record<string, keyof typeof RADII>;
+} as const satisfies Record<string, RadiusRole>;
 
-/** The factor of each shape that a theme can choose. */
-export const SHAPE_SCALES = { sharp: 0.5, default: 1, round: 1.5 } as const;
-
-/** Every radius of one shape by name, those that leave last. A sheet's never passes the corner that runs along the window's. */
-export function radiiOf(shape: keyof typeof SHAPE_SCALES): ReadonlyMap<string, number> {
-  const scaled = new Map<string, number>(
-    Object.entries(RADII).map(([role, radius]) => [
-      role,
-      FIXED_RADII.has(role) ? radius : radius * SHAPE_SCALES[shape],
-    ]),
-  );
-  scaled.set('sheet', Math.min(scaled.get('sheet') ?? 0, RADII.window - FRAME_GAP));
-  for (const [former, role] of Object.entries(LEAVING_RADII)) {
-    scaled.set(former, scaled.get(role) ?? 0);
-  }
-
-  return scaled;
+/** Every radius of one shape by name, as CSS writes it; those that leave last. */
+export function radiiOf(shape: RadiusShape): ReadonlyMap<string, string> {
+  const radii: Record<RadiusRole, number | string> = RADII[shape];
+  const css = (role: RadiusRole): string =>
+    typeof radii[role] === 'number' ? `${radii[role]}px` : radii[role];
+  const roles = Object.keys(radii) as RadiusRole[];
+  return new Map([
+    ...roles.map((role): [string, string] => [role, css(role)]),
+    ...Object.entries(LEAVING_RADII).map(([former, role]): [string, string] => [former, css(role)]),
+  ]);
 }
 
 /** The one scale of heights for controls and bars, in pixels (`--ov-height-N`): a control in a row, a control, a bar, the row over a window. */
