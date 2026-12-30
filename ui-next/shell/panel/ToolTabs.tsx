@@ -86,7 +86,7 @@ function ToolTab({ id, stop, selected, controls, prefix }: ToolTabProps) {
       aria-label={tabName(item.label, badge)}
       {...tip(tipOf(id, item, badge))}
       aria-selected={selected}
-      aria-controls={controls}
+      aria-controls={selected ? controls : undefined}
       tabIndex={stop ? 0 : -1}
       data-tab-id={id}
       data-shell-focus={stop ? '' : undefined}

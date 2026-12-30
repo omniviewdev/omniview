@@ -604,6 +604,45 @@ describe('a damaged session is repaired, never discarded (ch16 S32, CO-20)', () 
   });
 });
 
+describe('an empty tab that an older build saved again as Home', () => {
+  const world = () => {
+    const made = makeWorld();
+    const afterLast = () => ({ plugin: 'host', contribution: 'home' });
+    return { ...made, contributions: { ...made.contributions, afterLast } };
+  };
+  const home = (id: string, extra: Record<string, unknown> = {}) =>
+    saved(id, 'home', { preview: false, ...extra }, 'host');
+  const order = (tabs: unknown[], active: string) => {
+    const { state } = restored(doc(tabs, active), world());
+    expect(state.active).toBe(active);
+    return state.order;
+  };
+
+  it('is dropped beside another Home, and the one on screen stays', () => {
+    expect(order([home('h'), saved('p', 'instances'), home('e')], 'h')).toEqual(['h', 'p']);
+    expect(order([home('h'), saved('p', 'instances'), home('e')], 'e')).toEqual(['p', 'e']);
+    expect(order([home('h'), saved('p', 'instances'), home('e')], 'p')).toEqual(['h', 'p']);
+  });
+
+  it('stays where this build saved the session: the person has two open', () => {
+    const own = [saved('h', 'home', {}, 'host'), saved('e', 'home', {}, 'host')];
+    expect(order(own, 'h')).toEqual(['h', 'e']);
+  });
+
+  it('stays alone, and where the person did something with it', () => {
+    const history = { entries: [route('instances'), route('home', {}, 'host')], index: 1 };
+    expect(order([saved('p', 'instances'), home('e')], 'p')).toEqual(['p', 'e']);
+    expect(order([home('pin', { pinned: true }), home('back', { history })], 'pin')).toEqual([
+      'pin',
+      'back',
+    ]);
+    expect(order([home('e'), saved('p', 'instances'), home('back', { history })], 'p')).toEqual([
+      'p',
+      'back',
+    ]);
+  });
+});
+
 describe('mutation fuzz: 600 damaged sessions always start sound', () => {
   it('never throws, and leaves a sound strip whose tab on screen exists', () => {
     const world = makeWorld();

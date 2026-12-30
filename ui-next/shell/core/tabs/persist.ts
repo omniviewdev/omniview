@@ -254,7 +254,11 @@ export function restoreTabs(raw: unknown, options: RestoreOptions): RestoreResul
     }
   });
 
-  const kept = settle(read, plugins, problems);
+  const kept = settle(
+    withoutSpareHomes(read, migrated.value, plugins, problems),
+    plugins,
+    problems,
+  );
   const left = migrated.value.active === null ? leftOf(migrated.value.left, plugins) : undefined;
   if (kept.length === 0 && (left === undefined || tabs.length > 0)) {
     return { ok: false, reason: 'empty', detail: 'no saved tab could be read' };
@@ -305,6 +309,36 @@ function leftOf(saved: unknown, plugins: Plugins): TabRoute | undefined {
   const asked = normaliseTabRoute(saved);
   const back = asked === undefined ? false : plugins.restore(asked);
   return back === false ? undefined : back;
+}
+
+/**
+ * Without the Home tabs that nobody did anything with, all but one, where an older build saved the session: it knows no empty tab and keeps one as Home (`serialise`). Its tabs say whether they are a preview, which none
+ * says today, so two Homes that a person has open in this build stay. The one on screen stays, else one that was used.
+ */
+function withoutSpareHomes(
+  read: readonly Tab[],
+  { tabs, active }: Record<string, unknown>,
+  plugins: Plugins,
+  problems: string[],
+): readonly Tab[] {
+  if (!(tabs as unknown[]).some((entry) => isPlainObject(entry) && 'preview' in entry)) {
+    return read;
+  }
+
+  const homes = read.filter(({ location: { route } }) => {
+    const home = plugins.afterLast(route);
+    return home && sameRoute(home, route);
+  });
+  const used = (tab: Tab) => tab.flags.pinned || tab.history.entries.length > 1;
+  const stays = homes.find((tab) => tab.id === active) ?? homes.find(used) ?? homes[0];
+  return read.filter((tab) => {
+    const spare = homes.includes(tab) && tab !== stays && !used(tab);
+    if (spare) {
+      problems.push('Home was open twice');
+    }
+
+    return !spare;
+  });
 }
 
 /** The pinned zone first, one tab beside the pins of an area, one tab per singleton page: the rules a sound strip keeps, applied to what was read. */

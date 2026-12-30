@@ -24,7 +24,7 @@ type TabProps = {
   readonly stop: boolean;
   /** The tab on screen. */
   readonly active: boolean;
-  /** The shell's id prefix for the tabs' DOM ids, and the id of the one page region every tab controls. */
+  /** The shell's id prefix for the tabs' DOM ids, and the id of the one page region, which the tab on screen controls. */
   readonly prefix: string;
   readonly panelId: string;
   /** The id of the strip's one menu, which the face is a context trigger of. */
@@ -168,7 +168,8 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
         id={tabDomId(prefix, id)}
         className={styles.tab}
         aria-selected={active}
-        aria-controls={panelId}
+        // The one page region is the selected tab's alone: WebKit reports every tab whose panel holds the focus as selected.
+        aria-controls={active ? panelId : undefined}
         aria-keyshortcuts="Delete"
         aria-label={tabName(item)}
         aria-description={item.note}
